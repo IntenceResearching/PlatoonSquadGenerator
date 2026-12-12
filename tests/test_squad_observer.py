@@ -34,6 +34,34 @@ class ObserverTests(unittest.TestCase):
     def ev(self, source): return self.lua.eval(source)
     def runlua(self, source): return self.lua.execute(source)
 
+    def test_completion_notification_is_only_for_accepted_candidates(self):
+        self.runlua("""
+          got={}; c=assert(Core.New({maxTrackedUnits=10,maxBufferedUnits=10}))
+          o=assert(Observer.New(c,'all',function(root,id,obj,bp) table.insert(got,{root,id,obj,bp}) end))
+          f=unit(30,1,'factory'); assert(o:Configure(f,1,{{blueprint='tank',count=1}}))
+          a=unit(301,1,'tank'); b=unit(302,1,'other')
+          start(f,a); finish(f,a); start(f,b); finish(f,b)
+        """)
+        self.assertEqual(self.ev('table.getn(got)'),1)
+        self.assertEqual(self.ev('got[1][1]'),30)
+        self.assertEqual(self.ev('got[1][2]'),301)
+        self.assertTrue(self.ev('rawequal(got[1][3],a)'))
+        self.assertEqual(self.ev('got[1][4]'),'tank')
+
+    def test_notification_exception_invalidates_entire_observation(self):
+        self.runlua("""
+          c=assert(Core.New({maxTrackedUnits=10,maxBufferedUnits=10}))
+          o=assert(Observer.New(c,'all',function() error('failed') end))
+          f=unit(30,1,'factory'); assert(o:Configure(f,1,{{blueprint='tank',count=1}}))
+          a=unit(301,1,'tank'); start(f,a); finish(f,a)
+        """)
+        self.assertTrue(self.ev('o.invalid'))
+        self.assertEqual(self.ev('c.invalid'),'callback_error')
+        self.assertEqual(self.ev('c.groups[30].state'),'SUSPENDED')
+
+    def test_notification_requires_function(self):
+        self.assertEqual(self.ev("Observer.New(core,'all','not a callback')"),(None,'invalid_arguments'))
+
     def test_callbacks_pair_only_registered_builders(self):
         self.runlua("a=unit(100,1); b=unit(101,1); start(root,a); start(assistant,b); finish(root,a); finish(assistant,b)")
         ids, status = self.ev('core:Preview(10)')

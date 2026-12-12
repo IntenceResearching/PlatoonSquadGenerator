@@ -14,10 +14,11 @@ local function Read(unit)
     return { id = id, owner = owner, blueprint = bp.BlueprintId }
 end
 
-function Observer.New(core, allUnitsCategory)
+function Observer.New(core, allUnitsCategory, onCollected)
+    if onCollected ~= nil and type(onCollected) ~= 'function' then return nil, 'invalid_arguments' end
     if type(core) ~= 'table' or allUnitsCategory == nil then return nil, 'invalid_arguments' end
     return setmetatable({ core = core, category = allUnitsCategory, factories = {},
-        roots = {}, pending = {}, invalid = false }, Methods)
+        roots = {}, pending = {}, invalid = false, onCollected = onCollected }, Methods)
 end
 
 function Methods:Invalidate(reason)
@@ -136,7 +137,16 @@ function Methods:Event(kind, rec, factory, unit)
     end
     local fraction = unit:GetFractionComplete()
     local accepted, why = self.core:OnBuilt(rec.id, data.id, data.owner, data.blueprint, fraction, true)
-    if accepted then self.pending[data.id] = nil end
+    if accepted then
+        self.pending[data.id] = nil
+        -- Give the orchestrator the *same* object that was paired at start.
+        -- An exception is caught by the outer callback wrapper, invalidating
+        -- observation instead of leaving an apparently complete tracking set.
+        -- This notification does not establish roll-off or guard continuity.
+        if why == 'collected_not_ready' and self.onCollected then
+            self.onCollected(rec.root, data.id, unit, data.blueprint)
+        end
+    end
     return accepted, why
 end
 
