@@ -23,11 +23,25 @@ local function DenseSize(value)
     if actual ~= size then return nil end
     return size
 end
+local function ParseTemplate(template)
+    local size = DenseSize(template)
+    if not size or size == 0 then return nil end
+    local required, order = {}, {}
+    for _, entry in ipairs(template) do
+        if type(entry) ~= 'table' or type(entry.blueprint) ~= 'string' or entry.blueprint == ''
+            or not ValidCount(entry.count) or required[entry.blueprint] then return nil end
+        required[entry.blueprint] = entry.count
+        table.insert(order, entry.blueprint)
+    end
+    return required, order
+end
+
 local function Suspend(group, reason)
     if group and group.state ~= 'SUSPENDED' then
         group.state = 'SUSPENDED'
         group.reason = reason
         group.selection = nil
+        group.templateChange = nil
     end
 end
 
@@ -74,19 +88,105 @@ function Methods:Configure(root, owner, template)
         return false, 'invalid_configuration'
     end
     if self.groups[root] or self.bindings[root] then return false, 'root_busy' end
-    local required, order = {}, {}
-    for _, entry in ipairs(template) do
-        if type(entry) ~= 'table' or type(entry.blueprint) ~= 'string' or entry.blueprint == '' or not ValidCount(entry.count) or required[entry.blueprint] then
-            return false, 'invalid_template'
-        end
-        required[entry.blueprint] = entry.count
-        table.insert(order, entry.blueprint)
-    end
-    local group = { root = root, owner = owner, state = 'COLLECTING', reason = nil,
+    local required, order = ParseTemplate(template)
+    if not required then return false, 'invalid_template' end
+    local group = { root = root, owner = owner, state = 'COLLECTING', reason = nil, paused = false,
         required = required, blueprintOrder = order, units = {}, buffer = {}, buffered = 0 }
     self.groups[root] = group
     self.bindings[root] = { root = root, owner = owner }
     return true, 'configured'
+end
+
+
+-- Pause affects selection in this model only. Observed construction continues
+-- to be recorded; this does NOT pause or resume a factory in the game.
+function Methods:Pause(root)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    if group.paused then return true, 'already_paused' end
+    group.selection = nil
+    group.templateChange = nil
+    group.paused = true
+    return true, 'paused_model_only'
+end
+
+function Methods:Resume(root)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    if not group.paused then return true, 'already_running' end
+    group.templateChange = nil
+    group.paused = false
+    return true, 'resumed_model_only'
+end
+
+-- Experimental policy, not a gameplay/UI contract. A preview records the
+-- requested template and exact number of old candidates; callers must show
+-- this summary before explicit confirmation. There are still no engine orders.
+function Methods:PrepareTemplateChange(root, template)
+    if self.invalid then return nil, nil, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return nil, nil, 'group_unavailable' end
+    if not group.paused then return nil, nil, 'pause_required' end
+    -- A new request supersedes any earlier preview, even when it is invalid.
+    group.templateChange = nil
+    local required, order = ParseTemplate(template)
+    if not required then return nil, nil, 'invalid_template' end
+    -- Only tests whether any tracked build is pending; no selection by order.
+    for _, start in pairs(self.starts) do
+        if start.root == root then return nil, nil, 'build_in_progress' end
+    end
+    local size = DenseSize(group.buffer)
+    if not size or group.buffered ~= size or self.bufferedCount < size then
+        Suspend(group, 'buffer_inconsistent')
+        return nil, nil, 'buffer_inconsistent'
+    end
+    local token = {}
+    group.templateChange = { token = token, required = required, order = order, size = size }
+    return token, { releasedCount = size }, 'preview_model_only'
+end
+
+-- This commits only model state after an explicit affirmative confirmation;
+-- the token becomes stale after observed changes. It cannot validate unseen
+-- engine state or prove that the UI actually showed the summary.
+function Methods:ApplyTemplateChange(root, token, confirmed)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    if not group.paused then return false, 'pause_required' end
+    if confirmed ~= true then return false, 'confirmation_required' end
+    local change = group.templateChange
+    if not change or not rawequal(change.token, token) then return false, 'template_change_stale' end
+    for _, start in pairs(self.starts) do
+        if start.root == root then group.templateChange = nil; return false, 'template_change_stale' end
+    end
+    local size = DenseSize(group.buffer)
+    if not size or size ~= change.size or group.buffered ~= size or self.bufferedCount < size then
+        Suspend(group, 'buffer_inconsistent')
+        return false, 'buffer_inconsistent'
+    end
+    local found = {}
+    for _, entry in ipairs(group.buffer) do
+        if type(entry) ~= 'table' or not ValidId(entry.id) or not entry.active
+            or group.units[entry.id] ~= entry or found[entry.id] then
+            Suspend(group, 'buffer_inconsistent')
+            return false, 'buffer_inconsistent'
+        end
+        found[entry.id] = true
+    end
+    for id, entry in pairs(group.units) do
+        if type(entry) ~= 'table' or not found[id] or entry.id ~= id or not entry.active then
+            Suspend(group, 'buffer_inconsistent')
+            return false, 'buffer_inconsistent'
+        end
+    end
+    for _, entry in ipairs(group.buffer) do entry.active = false end
+    group.required, group.blueprintOrder = change.required, change.order
+    group.units, group.buffer, group.buffered, group.selection = {}, {}, 0, nil
+    group.templateChange = nil
+    self.bufferedCount = self.bufferedCount - size
+    return true, 'replaced_model_only', size
 end
 
 -- Binding is an input from a future trusted sim adapter; no map scan, no Guard
@@ -106,6 +206,7 @@ function Methods:BindFactory(root, factory, owner)
     end
     if self.groups[factory] then return false, 'factory_is_other_root' end
     target.selection = nil
+    target.templateChange = nil
     self.bindings[factory] = { root = root, owner = owner }
     return true, 'bound'
 end
@@ -150,6 +251,7 @@ function Methods:OnStart(factory, unit, owner, blueprint, originVerified)
         return false, 'tracked_budget_exceeded'
     end
     group.selection = nil
+    group.templateChange = nil
     self.sequence = self.sequence + 1
     self.trackedCount = self.trackedCount + 1
     self.starts[unit] = { factory = factory, root = binding.root, owner = owner, blueprint = blueprint, seq = self.sequence }
@@ -171,6 +273,7 @@ function Methods:OnBuilt(factory, unit, owner, blueprint, fraction, originVerifi
     end
     if group.state ~= 'COLLECTING' then return false, 'group_suspended' end
     group.selection = nil
+    group.templateChange = nil
     if not start or not binding or binding.root ~= start.root or factory ~= start.factory or
         owner ~= start.owner or blueprint ~= start.blueprint or originVerified ~= true then
         Suspend(group, 'origin_unknown')
@@ -206,6 +309,7 @@ function Methods:RemoveUnit(root, unit)
     local entry = group.units[unit]
     if not entry then return false, 'not_collected' end
     group.selection = nil
+    group.templateChange = nil
     entry.active = false
     for i = 1, table.getn(group.buffer) do
         if group.buffer[i] == entry then
@@ -246,6 +350,7 @@ function Methods:ReserveSelection(root)
     if self.invalid then return nil, nil, 'observation_invalid' end
     local group = self.groups[root]
     if not group or group.state ~= 'COLLECTING' then return nil, nil, 'group_unavailable' end
+    if group.paused then return nil, nil, 'group_paused' end
     if group.selection then return nil, nil, 'selection_pending' end
     local ids, reason = self:Preview(root)
     if not ids then return nil, nil, reason end
@@ -278,6 +383,7 @@ function Methods:CommitSelection(root, token)
     if self.invalid then return false, 'observation_invalid' end
     local group = self.groups[root]
     if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    if group.paused then return false, 'group_paused' end
     local selection = group.selection
     if not selection or not rawequal(selection.token, token) then return false, 'selection_stale' end
     local selectionSize, bufferSize = DenseSize(selection.entries), DenseSize(group.buffer)
