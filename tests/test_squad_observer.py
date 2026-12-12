@@ -41,6 +41,33 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(status, 'composition_only_not_ready')
         self.assertEqual(self.ev('obs:Audit(10)'), (True, 'snapshot_only'))
 
+    def test_string_ids_like_observed_faf_callbacks_stay_in_separate_groups(self):
+        # Synthetic objects with the decimal-string ID shape seen in game;
+        # no real game log or native objects are embedded in the test.
+        self.runlua("""          c2=assert(Core.New({maxTrackedUnits=50,maxBufferedUnits=50}))
+          o2=assert(Observer.New(c2,'all'))
+          r1=unit('10',1,'factory'); a1=unit('11',1,'factory'); a1.guard=r1
+          r2=unit('20',1,'factory'); a2=unit('21',1,'factory'); a2.guard=r2
+          assert(o2:Configure(r1,1,{{blueprint='tank',count=2}})); assert(o2:Bind('10',a1))
+          assert(o2:Configure(r2,1,{{blueprint='tank',count=1}})); assert(o2:Bind('20',a2))
+          u1=unit('101',1); u2=unit('102',1); u3=unit('103',1)
+          start(r1,u1); start(a1,u2); start(a2,u3)
+          finish(a2,u3); finish(r1,u1); finish(a1,u2)
+        """)
+        first, first_status = self.ev("c2:Preview('10')")
+        second, second_status = self.ev("c2:Preview('20')")
+        self.assertEqual(list(first.values()), ['101','102'])
+        self.assertEqual(list(second.values()), ['103'])
+        self.assertEqual(first_status, 'composition_only_not_ready')
+        self.assertEqual(second_status, 'composition_only_not_ready')
+
+    def test_assistant_transfer_is_detected_when_next_event_arrives(self):
+        self.runlua("""          other=unit(20,1); assert(obs:Configure(other,1,{{blueprint='tank',count=1}}))
+          a=unit(100,1); start(assistant,a); assistant.guard=other; finish(assistant,a)
+        """)
+        self.assertEqual(self.ev('core.groups[10].reason'), 'factory_or_guard_changed')
+        self.assertIsNone(self.ev('core.groups[20].units[100]'))
+
     def test_other_guard_rejected_without_enrollment(self):
         self.runlua('other=unit(20,1); outsider=unit(21,1); outsider.guard=other')
         self.assertEqual(self.ev('obs:Bind(10,outsider)'), (False, 'guard_not_verified'))
