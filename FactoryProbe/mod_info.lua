@@ -1,0 +1,12 @@
+name = "Platoon Factory Probe (diagnostic)"
+uid = "platoon_factory_probe_01"
+version = 1
+copyright = "Copyright 2026; diagnostic research prototype."
+description = "Opt-in factory production diagnostics. No automated orders. See the accompanying test instructions."
+author = "IntenceResearching"
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = {}

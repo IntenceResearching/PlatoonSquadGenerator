@@ -1,0 +1,102 @@
+"""Unit-level mocks only; these do not emulate FAF engine or validate multiplayer."""
+import unittest
+from pathlib import Path
+
+from lupa.lua51 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+PROBE = (ROOT / 'FactoryProbe/lua/sim/factory_probe.lua').read_text()
+HOOK = (ROOT / 'FactoryProbe/hook/lua/SimCallbacks.lua').read_text()
+UI_HOOK = (ROOT / 'FactoryProbe/hook/lua/keymap/misckeyactions.lua').read_text()
+
+PRELUDE = r'''
+logs = {}
+LOG = function(s) table.insert(logs, s) end
+WARN = function(s) table.insert(logs, s) end
+categories = {FACTORY = 'FACTORY', ALLUNITS = 'ALLUNITS'}
+function EntityCategoryContains(category, unit) return unit.factory ~= false end
+function GetGameTick() return 42 end
+function makeunit(id)
+  local u = {EntityId = id, army = 1, callbacks = {}, Dead = false, queue = {}}
+  function u:GetEntityId() return self.EntityId end
+  function u:GetArmy() return self.army end
+  function u:GetBlueprint() return {BlueprintId = 'factory_bp'} end
+  function u:GetCommandQueue() return self.queue end
+  function u:GetGuardedUnit() return self.guard end
+  function u:IsPaused() return false end
+  function u:IsUnitState(name) return true end
+  function u:GetFractionComplete() return 1 end
+  function u:AddOnStartBuildCallback(fn) self.callbacks.start = self.callbacks.start or {}; table.insert(self.callbacks.start, fn) end
+  function u:AddOnUnitBuiltCallback(fn, category) self.callbacks.built = self.callbacks.built or {}; table.insert(self.callbacks.built, fn) end
+  function u:AddUnitCallback(fn, name) self.callbacks[name] = self.callbacks[name] or {}; table.insert(self.callbacks[name], fn) end
+  return u
+end
+function fire(u, kind, arg)
+  for _, fn in ipairs(u.callbacks[kind] or {}) do fn(u, arg) end
+end
+'''
+
+class ProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(PRELUDE)
+        self.lua.execute(PROBE)
+
+    def runlua(self, script):
+        return self.lua.execute(script)
+
+    def test_start_event_stop_and_no_duplicate_registration(self):
+        self.runlua('u=makeunit(11); built=makeunit(12); Start({u}); Start({u}); fire(u,"start",built); Stop({u}); fire(u,"built",built)')
+        self.assertEqual(self.lua.eval('table.getn(u.callbacks.start)'), 1)
+        self.assertEqual(self.lua.eval('table.getn(u.callbacks.built)'), 1)
+        lines = list(self.lua.globals().logs.values())
+        self.assertEqual(sum('event=start_build_callback' in x for x in lines), 1)
+        self.assertFalse(any('event=unit_built_callback' in x for x in lines))
+        self.assertTrue(any('callbacks_remain_inactive=true' in x for x in lines))
+
+    def test_queue_truncation_is_explicit(self):
+        self.runlua('u=makeunit(1); for i=1,30 do u.queue[i]={commandType=7,blueprintId="bp"..i} end; Snapshot({u})')
+        line = self.lua.globals().logs[1]
+        self.assertIn('queue_n=30', line)
+        self.assertIn('TRUNCATED', line)
+        self.assertNotIn('bp25', line)
+        self.assertIn('repeat=unknown', line)
+
+    def test_failure_isolated_from_engine_callback(self):
+        self.runlua('u=makeunit(1); Start({u}); LOG=function() error("broken log") end; fire(u,"start",makeunit(2))')
+
+    def test_capture_and_army_change_disable_trace(self):
+        self.runlua('u=makeunit(1); Start({u}); fire(u,"OnCaptured"); fire(u,"start",makeunit(2)); Start({u}); u.army=2; fire(u,"start",makeunit(2))')
+        self.assertFalse(any('event=start_build_callback' in x for x in self.lua.globals().logs.values()))
+
+    def test_no_artificial_cap_for_100_factories(self):
+        self.runlua('us={}; for i=1,101 do us[i]=makeunit(i) end; Start(us)')
+        self.assertIn('selected_factories=101', self.lua.globals().logs[102])
+        self.assertEqual(self.lua.eval('table.getn(us[101].callbacks.start)'), 1)
+
+    def test_callback_error_and_log_cap_counted(self):
+        self.runlua('u=makeunit(1); Start({u}); for i=1,2002 do fire(u,"built",makeunit(2)) end; Stop({u})')
+        line = self.lua.globals().logs[len(self.lua.globals().logs)]
+        self.assertIn('written=2000', line)
+        self.assertIn('dropped=3', line)
+
+    def test_sim_hook_passes_secure_selection_and_survives_import_error(self):
+        self.runlua('Callbacks={}; __active_mods={{uid="platoon_factory_probe_01",location="/mod"}}; SecureUnits=function(units) return {units[1]} end; import=function() return {Start=Start,Stop=Stop,Snapshot=Snapshot} end')
+        self.runlua(HOOK)
+        self.runlua('u=makeunit(1); v=makeunit(2); Callbacks.PlatoonProbeStart({}, {u,v})')
+        self.assertEqual(self.lua.eval('u.callbacks.start ~= nil'), True)
+        self.assertEqual(self.lua.eval('v.callbacks.start == nil'), True)
+        self.runlua('import=function() error("failure") end')
+        self.runlua(HOOK)
+        self.runlua('Callbacks.PlatoonProbeStart({}, {u})')
+        self.assertIn('callback_error', self.lua.globals().logs[len(self.lua.globals().logs)])
+
+    def test_ui_uses_selection_boolean(self):
+        self.runlua('calls={}; SimCallback=function(data,flag) table.insert(calls,{data=data,flag=flag}) end')
+        self.runlua(UI_HOOK)
+        self.runlua('PlatoonProbeStart(); PlatoonProbeSnapshot(); PlatoonProbeStop()')
+        self.assertTrue(self.lua.eval('calls[1].flag and calls[2].flag and calls[3].flag'))
+        self.assertEqual(self.lua.eval('calls[2].data.Func'), 'PlatoonProbeSnapshot')
+
+if __name__ == '__main__':
+    unittest.main()
