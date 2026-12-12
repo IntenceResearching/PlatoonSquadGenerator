@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROBE = (ROOT / 'FactoryProbe/lua/sim/factory_probe.lua').read_text()
 HOOK = (ROOT / 'FactoryProbe/hook/lua/SimCallbacks.lua').read_text()
 UI_HOOK = (ROOT / 'FactoryProbe/hook/lua/keymap/misckeyactions.lua').read_text()
+KEY_REFRESH = (ROOT / 'FactoryProbe/hook/lua/ui/game/gamemain.lua').read_text()
 
 PRELUDE = r'''
 logs = {}
@@ -107,6 +108,31 @@ class ProbeTests(unittest.TestCase):
         self.runlua(HOOK)
         self.runlua('Callbacks.PlatoonProbeStart({}, {u})')
         self.assertIn('callback_error', self.lua.globals().logs[len(self.lua.globals().logs)])
+
+    def test_keymap_refresh_only_uses_existing_probe_bindings(self):
+        self.runlua("""
+        applied=nil
+        IN_AddKeyMapTable=function(map) applied=map end
+        import=function(path)
+          if path == '/lua/keymap/keymapper.lua' then
+            return {GetCurrentKeyMap=function() return {Num1='platoon_probe_start', Num2='platoon_probe_stop', X='other_action'} end}
+          end
+          return {keyActions={platoon_probe_start={action='start'}, platoon_probe_stop={action='stop'}, other_action={action='other'}}}
+        end
+        """)
+        self.runlua(KEY_REFRESH)
+        self.assertEqual(self.lua.eval('applied.Num1.action'), 'start')
+        self.assertEqual(self.lua.eval('applied.Num2.action'), 'stop')
+        self.assertTrue(self.lua.eval('applied.X == nil'))
+        self.assertIn('bindings=2', self.lua.globals().logs[len(self.lua.globals().logs)])
+
+    def test_keymap_refresh_handles_missing_actions_and_errors(self):
+        self.runlua("IN_AddKeyMapTable=function() error('should not install') end; import=function() return {GetCurrentKeyMap=function() return {} end, keyActions={}} end")
+        self.runlua(KEY_REFRESH)
+        self.assertIn('bindings=0', self.lua.globals().logs[len(self.lua.globals().logs)])
+        self.runlua("import=function() error('failed import') end")
+        self.runlua(KEY_REFRESH)
+        self.assertIn('keymap_refresh_error', self.lua.globals().logs[len(self.lua.globals().logs)])
 
     def test_ui_uses_selection_boolean(self):
         self.runlua('calls={}; SimCallback=function(data,flag) table.insert(calls,{data=data,flag=flag}) end')
