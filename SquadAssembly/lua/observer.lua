@@ -157,4 +157,6 @@ function Methods:Audit(rootId)
     return true, 'snapshot_only'
 end
 
+-- FAF import exposes the module environment, not this chunk return value.
+function GetObserver() return Observer end
 return Observer

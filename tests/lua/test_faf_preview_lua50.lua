@@ -11,6 +11,12 @@ local module = loadmodule('SquadAssembly/lua/squad_core.lua')
 assert(type(module.GetCore) == 'function')
 local core = module.GetCore()
 assert(type(core.CandidateFromQueue) == 'function')
+local observerModule = loadmodule('SquadAssembly/lua/observer.lua')
+assert(type(observerModule.GetObserver) == 'function')
+assert(type(observerModule.GetObserver().New) == 'function')
+local planModule = loadmodule('SquadAssembly/lua/dispatch_plan.lua')
+assert(type(planModule.GetDispatchPlan) == 'function')
+assert(type(planModule.GetDispatchPlan().New) == 'function')
 local preview = loadmodule('SquadAssembly/lua/sim/preview.lua')
 Sync = {}; ArmyBrains = {{Human=true}}; categories = {FACTORY='factory'}
 EntityCategoryContains = function(cat, u) return cat == 'factory' and u.factory end
