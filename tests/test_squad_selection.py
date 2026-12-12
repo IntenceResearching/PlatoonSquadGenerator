@@ -101,6 +101,12 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.ev('m:CommitSelection(10,token)'),(False,'selection_inconsistent'))
         self.assertEqual(self.ev('m.bufferedCount'),3)
 
+    def test_corruption_in_surplus_candidate_also_prevents_commit(self):
+        self.runlua("first(); produce(10,104,'tank'); token=m:ReserveSelection(10); m.groups[10].units[104]=nil")
+        self.assertEqual(self.ev('m:CommitSelection(10,token)'),(False,'selection_inconsistent'))
+        self.assertEqual(self.ev('m.bufferedCount'),4)
+        self.assertTrue(self.ev('m.groups[10].units[101] ~= nil'))
+
     def test_missing_buffer_entry_stops_without_partial_consumption(self):
         self.runlua('first(); token=m:ReserveSelection(10); table.remove(m.groups[10].buffer,2)')
         self.assertEqual(self.ev('m:CommitSelection(10,token)'),(False,'selection_inconsistent'))

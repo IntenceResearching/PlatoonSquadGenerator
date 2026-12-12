@@ -42,6 +42,7 @@ local function Suspend(group, reason)
         group.reason = reason
         group.selection = nil
         group.templateChange = nil
+        group.release = nil
     end
 end
 
@@ -128,6 +129,7 @@ function Methods:Pause(root)
     if group.paused then return true, 'already_paused' end
     group.selection = nil
     group.templateChange = nil
+    group.release = nil
     group.paused = true
     return true, 'paused_model_only'
 end
@@ -138,6 +140,7 @@ function Methods:Resume(root)
     if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
     if not group.paused then return true, 'already_running' end
     group.templateChange = nil
+    group.release = nil
     group.paused = false
     return true, 'resumed_model_only'
 end
@@ -152,6 +155,7 @@ function Methods:PrepareTemplateChange(root, template)
     if not group.paused then return nil, nil, 'pause_required' end
     -- A new request supersedes any earlier preview, even when it is invalid.
     group.templateChange = nil
+    group.release = nil
     local required, order = ParseTemplate(template)
     if not required then return nil, nil, 'invalid_template' end
     -- Only tests whether any tracked build is pending; no selection by order.
@@ -228,6 +232,7 @@ function Methods:BindFactory(root, factory, owner)
     if self.groups[factory] then return false, 'factory_is_other_root' end
     target.selection = nil
     target.templateChange = nil
+    target.release = nil
     self.bindings[factory] = { root = root, owner = owner }
     return true, 'bound'
 end
@@ -273,6 +278,7 @@ function Methods:OnStart(factory, unit, owner, blueprint, originVerified)
     end
     group.selection = nil
     group.templateChange = nil
+    group.release = nil
     self.sequence = self.sequence + 1
     self.trackedCount = self.trackedCount + 1
     self.starts[unit] = { factory = factory, root = binding.root, owner = owner, blueprint = blueprint, seq = self.sequence }
@@ -295,6 +301,7 @@ function Methods:OnBuilt(factory, unit, owner, blueprint, fraction, originVerifi
     if group.state ~= 'COLLECTING' then return false, 'group_suspended' end
     group.selection = nil
     group.templateChange = nil
+    group.release = nil
     if not start or not binding or binding.root ~= start.root or factory ~= start.factory or
         owner ~= start.owner or blueprint ~= start.blueprint or originVerified ~= true then
         Suspend(group, 'origin_unknown')
@@ -331,6 +338,7 @@ function Methods:RemoveUnit(root, unit)
     if not entry then return false, 'not_collected' end
     group.selection = nil
     group.templateChange = nil
+    group.release = nil
     entry.active = false
     for i = 1, table.getn(group.buffer) do
         if group.buffer[i] == entry then
@@ -342,6 +350,92 @@ function Methods:RemoveUnit(root, unit)
     group.buffered = group.buffered - 1
     self.bufferedCount = self.bufferedCount - 1
     return true, 'removed_without_orders'
+end
+
+
+-- Model a player's explicit wish to withdraw selected tracked units. Selection
+-- must be dense, unambiguous and belong to this group; it is NOT permission to
+-- issue an engine order, and no order/action is represented by this API.
+function Methods:PrepareRelease(root, ids)
+    if self.invalid then return nil, nil, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return nil, nil, 'group_unavailable' end
+    -- A new manual attempt invalidates any competing model handoff or previous
+    -- release, even if the proposed selection is ultimately rejected.
+    group.selection, group.templateChange, group.release = nil, nil, nil
+    local n = DenseSize(ids)
+    if not n or n == 0 then return nil, nil, 'invalid_selection' end
+    local entries, copy, seen = {}, {}, {}
+    for _, id in ipairs(ids) do
+        if not ValidId(id) or seen[id] then return nil, nil, 'invalid_selection' end
+        local entry = group.units[id]
+        if not entry or not entry.active then return nil, nil, 'unit_not_in_group' end
+        seen[id] = true
+        table.insert(entries, entry)
+        table.insert(copy, id)
+    end
+    local token = {}
+    group.release = { token=token, entries=entries }
+    return token, copy, 'release_prepared_model_only'
+end
+
+function Methods:CancelRelease(root, token)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    if not group.release or not rawequal(group.release.token, token) then return false, 'release_stale' end
+    group.release = nil
+    return true, 'release_cancelled_no_orders'
+end
+
+-- Removes the selected model entries as a single bookkeeping update after
+-- revalidation; actual engine operations can still partially succeed/fail.
+-- A future integration must NOT use this as proof a manual order was issued.
+function Methods:CommitRelease(root, token)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    local release = group.release
+    if not release or not rawequal(release.token, token) then return false, 'release_stale' end
+    local n, bufferSize = DenseSize(release.entries), DenseSize(group.buffer)
+    if not n or n == 0 or not bufferSize or group.buffered ~= bufferSize or self.bufferedCount < bufferSize then
+        Suspend(group, 'release_inconsistent'); return false, 'release_inconsistent'
+    end
+    local selected, seen, seenBuffer, remaining, found = {}, {}, {}, {}, 0
+    for _, entry in ipairs(release.entries) do
+        if type(entry) ~= 'table' or not ValidId(entry.id) or not entry.active
+            or group.units[entry.id] ~= entry or selected[entry.id] then
+            Suspend(group, 'release_inconsistent'); return false, 'release_inconsistent'
+        end
+        selected[entry.id] = entry
+    end
+    for _, entry in ipairs(group.buffer) do
+        if type(entry) ~= 'table' or not ValidId(entry.id) or not entry.active
+            or group.units[entry.id] ~= entry or seenBuffer[entry.id] then
+            Suspend(group, 'release_inconsistent'); return false, 'release_inconsistent'
+        end
+        seenBuffer[entry.id] = true
+        if selected[entry.id] then
+            if selected[entry.id] ~= entry or seen[entry.id] then
+                Suspend(group, 'release_inconsistent'); return false, 'release_inconsistent'
+            end
+            seen[entry.id] = true; found = found + 1
+        else
+            table.insert(remaining, entry)
+        end
+    end
+    if found ~= n then Suspend(group, 'release_inconsistent'); return false, 'release_inconsistent' end
+    for id, entry in pairs(group.units) do
+        if not seenBuffer[id] or type(entry) ~= 'table' or entry.id ~= id then
+            Suspend(group, 'release_inconsistent'); return false, 'release_inconsistent'
+        end
+    end
+    for _, entry in ipairs(release.entries) do entry.active=false; group.units[entry.id]=nil end
+    group.buffer = remaining
+    group.buffered = group.buffered - found
+    self.bufferedCount = self.bufferedCount - found
+    group.release, group.selection, group.templateChange = nil, nil, nil
+    return true, 'released_model_only_no_orders'
 end
 
 -- Returns candidate IDs in completion order only. It does not mark the set as
@@ -372,6 +466,7 @@ function Methods:ReserveSelection(root)
     local group = self.groups[root]
     if not group or group.state ~= 'COLLECTING' then return nil, nil, 'group_unavailable' end
     if group.paused then return nil, nil, 'group_paused' end
+    if group.release then return nil, nil, 'release_pending' end
     if group.selection then return nil, nil, 'selection_pending' end
     local ids, reason = self:Preview(root)
     if not ids then return nil, nil, reason end
@@ -409,13 +504,14 @@ function Methods:CommitSelection(root, token)
     if not selection or not rawequal(selection.token, token) then return false, 'selection_stale' end
     local selectionSize, bufferSize = DenseSize(selection.entries), DenseSize(group.buffer)
     if not selectionSize or selectionSize == 0 or not bufferSize or group.buffered ~= bufferSize
-        or self.bufferedCount < selectionSize then
+        or self.bufferedCount < bufferSize then
         Suspend(group, 'selection_inconsistent')
         return false, 'selection_inconsistent'
     end
     local selected, actual = {}, {}
     for _, entry in ipairs(selection.entries) do
-        if not entry.active or group.units[entry.id] ~= entry or selected[entry.id]
+        if type(entry) ~= 'table' or not ValidId(entry.id) or not entry.active
+            or group.units[entry.id] ~= entry or selected[entry.id]
             or not group.required[entry.blueprint] then
             Suspend(group, 'selection_inconsistent')
             return false, 'selection_inconsistent'
@@ -431,8 +527,14 @@ function Methods:CommitSelection(root, token)
     end
     -- Validate full buffer membership before mutating anything, including the
     -- absence of duplicate references. Never silently accept partial state.
-    local remaining, found, foundCount = {}, {}, 0
+    local remaining, found, seenBuffer, foundCount = {}, {}, {}, 0
     for _, entry in ipairs(group.buffer) do
+        if type(entry) ~= 'table' or not ValidId(entry.id) or not entry.active
+            or group.units[entry.id] ~= entry or seenBuffer[entry.id] then
+            Suspend(group, 'selection_inconsistent')
+            return false, 'selection_inconsistent'
+        end
+        seenBuffer[entry.id] = true
         if selected[entry.id] then
             if selected[entry.id] ~= entry or found[entry.id] then
                 Suspend(group, 'selection_inconsistent')
@@ -448,6 +550,12 @@ function Methods:CommitSelection(root, token)
         Suspend(group, 'selection_inconsistent')
         return false, 'selection_inconsistent'
     end
+    for id, entry in pairs(group.units) do
+        if not seenBuffer[id] or type(entry) ~= 'table' or entry.id ~= id then
+            Suspend(group, 'selection_inconsistent')
+            return false, 'selection_inconsistent'
+        end
+    end
     for _, entry in ipairs(selection.entries) do
         entry.active = false
         group.units[entry.id] = nil
@@ -458,5 +566,8 @@ function Methods:CommitSelection(root, token)
     group.selection = nil
     return true, 'committed_model_only_no_orders'
 end
+
+-- FAF import() returns a module environment rather than this return value.
+function GetCore() return Core end
 
 return Core
