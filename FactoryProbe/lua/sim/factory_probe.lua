@@ -116,13 +116,14 @@ end
 
 function Start(units)
     local accepted, ineligible, invalid = 0, 0, 0
-    local invalidIdType, invalidArmyType = "none", "none"
+    local invalidArmyType = "none"
     local secured = table.getn(units or {})
     for _, factory in ipairs(units or {}) do
         if Eligible(factory) then
-            local id = Id(factory)
+            -- Active is keyed by the entity itself, not by its displayed ID.
+            -- Do not reject valid factories based on the type of a diagnostic ID.
             local army = Read(function() return factory:GetArmy() end)
-            if type(id) == "number" and type(army) == "number" then
+            if type(army) == "number" then
                 local marker = factory[Marker]
                 if not marker then
                     marker = { start = false, built = false, failed = false, killed = false, captured = false, given = false }
@@ -158,7 +159,7 @@ function Start(units)
                 accepted = accepted + 1
             else
                 invalid = invalid + 1
-                invalidIdType, invalidArmyType = type(id), type(army)
+                invalidArmyType = type(army)
             end
         else
             ineligible = ineligible + 1
@@ -166,7 +167,7 @@ function Start(units)
     end
     LOG("[PSG_PROBE] action=start selected_factories=" .. accepted
         .. " secured=" .. secured .. " ineligible=" .. ineligible .. " invalid=" .. invalid
-        .. " invalid_id_type=" .. invalidIdType .. " invalid_army_type=" .. invalidArmyType
+        .. " invalid_army_type=" .. invalidArmyType
         .. " written=" .. Written .. " dropped=" .. Dropped)
 end
 

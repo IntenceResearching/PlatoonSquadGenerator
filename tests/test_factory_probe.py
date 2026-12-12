@@ -95,6 +95,13 @@ class ProbeTests(unittest.TestCase):
         self.assertIn('secured=1 ineligible=0 invalid=1', lines[2])
         self.assertIn('invalid_army_type=string', lines[2])
 
+    def test_start_accepts_string_diagnostic_id(self):
+        self.runlua('u=makeunit(1); u.GetEntityId=function() return "2" end; Start({u}); fire(u,"start",makeunit(3)); Stop({u})')
+        lines = list(self.lua.globals().logs.values())
+        self.assertTrue(any('event=trace_start' in line and 'factory=2' in line for line in lines))
+        self.assertTrue(any('event=start_build_callback' in line for line in lines))
+        self.assertTrue(any('action=stop stopped=1' in line for line in lines))
+
     def test_no_artificial_cap_for_100_factories(self):
         self.runlua('us={}; for i=1,101 do us[i]=makeunit(i) end; Start(us)')
         self.assertIn('selected_factories=101', self.lua.globals().logs[102])
