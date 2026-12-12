@@ -1,0 +1,11 @@
+name = "Platoon Factory Probe Auto 07 (diagnostic)"
+uid = "platoon_factory_probe_auto_07"
+version = 7
+author = "IntenceResearching"
+description = "Automatic, temporary factory research in one-human test games. No game orders."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = { "platoon_factory_probe_01", "platoon_factory_probe_auto_06" }
