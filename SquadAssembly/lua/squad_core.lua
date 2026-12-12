@@ -27,6 +27,7 @@ local function Suspend(group, reason)
     if group and group.state ~= 'SUSPENDED' then
         group.state = 'SUSPENDED'
         group.reason = reason
+        group.selection = nil
     end
 end
 
@@ -104,6 +105,7 @@ function Methods:BindFactory(root, factory, owner)
         return false, 'factory_reassigned'
     end
     if self.groups[factory] then return false, 'factory_is_other_root' end
+    target.selection = nil
     self.bindings[factory] = { root = root, owner = owner }
     return true, 'bound'
 end
@@ -147,6 +149,7 @@ function Methods:OnStart(factory, unit, owner, blueprint, originVerified)
         self:InvalidateObservation('tracked_budget_exceeded')
         return false, 'tracked_budget_exceeded'
     end
+    group.selection = nil
     self.sequence = self.sequence + 1
     self.trackedCount = self.trackedCount + 1
     self.starts[unit] = { factory = factory, root = binding.root, owner = owner, blueprint = blueprint, seq = self.sequence }
@@ -159,7 +162,15 @@ function Methods:OnBuilt(factory, unit, owner, blueprint, fraction, originVerifi
     local start = self.starts[unit]
     local group = start and self.groups[start.root] or (binding and self.groups[binding.root])
     if not group then return false, 'factory_or_start_unknown' end
+    -- A completion attributed to another group is ambiguous even when the
+    -- original group was already suspended. Do not let the other continue.
+    if start and binding and start.root ~= binding.root then
+        Suspend(group, 'origin_unknown')
+        Suspend(self.groups[binding.root], 'origin_unknown')
+        return false, 'origin_unknown'
+    end
     if group.state ~= 'COLLECTING' then return false, 'group_suspended' end
+    group.selection = nil
     if not start or not binding or binding.root ~= start.root or factory ~= start.factory or
         owner ~= start.owner or blueprint ~= start.blueprint or originVerified ~= true then
         Suspend(group, 'origin_unknown')
@@ -194,6 +205,7 @@ function Methods:RemoveUnit(root, unit)
     if not group then return false, 'invalid_group' end
     local entry = group.units[unit]
     if not entry then return false, 'not_collected' end
+    group.selection = nil
     entry.active = false
     for i = 1, table.getn(group.buffer) do
         if group.buffer[i] == entry then
@@ -226,6 +238,98 @@ function Methods:Preview(root)
         if needed[bp] > 0 then return nil, 'composition_incomplete' end
     end
     return result, 'composition_only_not_ready'
+end
+
+-- A bookkeeping-only transaction. The opaque token is valid for this model,
+-- this group and this selection only. No readiness or authorization is implied.
+function Methods:ReserveSelection(root)
+    if self.invalid then return nil, nil, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return nil, nil, 'group_unavailable' end
+    if group.selection then return nil, nil, 'selection_pending' end
+    local ids, reason = self:Preview(root)
+    if not ids then return nil, nil, reason end
+    local token, entries = {}, {}
+    for _, id in ipairs(ids) do
+        local entry = group.units[id]
+        if not entry or not entry.active then
+            Suspend(group, 'selection_inconsistent')
+            return nil, nil, 'selection_inconsistent'
+        end
+        table.insert(entries, entry)
+    end
+    group.selection = { token = token, entries = entries }
+    return token, ids, 'reserved_model_only'
+end
+
+function Methods:CancelSelection(root, token)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    if not group.selection or not rawequal(group.selection.token, token) then return false, 'selection_stale' end
+    group.selection = nil
+    return true, 'cancelled_without_orders'
+end
+
+-- Simulates a successful handoff by removing exactly the selected entries
+-- from bookkeeping. This is NOT a dispatch, an authorization, a live validity
+-- check or an atomic transaction with the engine. No gameplay orders are made.
+function Methods:CommitSelection(root, token)
+    if self.invalid then return false, 'observation_invalid' end
+    local group = self.groups[root]
+    if not group or group.state ~= 'COLLECTING' then return false, 'group_unavailable' end
+    local selection = group.selection
+    if not selection or not rawequal(selection.token, token) then return false, 'selection_stale' end
+    local selectionSize, bufferSize = DenseSize(selection.entries), DenseSize(group.buffer)
+    if not selectionSize or selectionSize == 0 or not bufferSize or group.buffered ~= bufferSize
+        or self.bufferedCount < selectionSize then
+        Suspend(group, 'selection_inconsistent')
+        return false, 'selection_inconsistent'
+    end
+    local selected, actual = {}, {}
+    for _, entry in ipairs(selection.entries) do
+        if not entry.active or group.units[entry.id] ~= entry or selected[entry.id]
+            or not group.required[entry.blueprint] then
+            Suspend(group, 'selection_inconsistent')
+            return false, 'selection_inconsistent'
+        end
+        selected[entry.id] = entry
+        actual[entry.blueprint] = (actual[entry.blueprint] or 0) + 1
+    end
+    for _, blueprint in ipairs(group.blueprintOrder) do
+        if actual[blueprint] ~= group.required[blueprint] then
+            Suspend(group, 'selection_inconsistent')
+            return false, 'selection_inconsistent'
+        end
+    end
+    -- Validate full buffer membership before mutating anything, including the
+    -- absence of duplicate references. Never silently accept partial state.
+    local remaining, found, foundCount = {}, {}, 0
+    for _, entry in ipairs(group.buffer) do
+        if selected[entry.id] then
+            if selected[entry.id] ~= entry or found[entry.id] then
+                Suspend(group, 'selection_inconsistent')
+                return false, 'selection_inconsistent'
+            end
+            found[entry.id] = true
+            foundCount = foundCount + 1
+        else
+            table.insert(remaining, entry)
+        end
+    end
+    if foundCount ~= selectionSize then
+        Suspend(group, 'selection_inconsistent')
+        return false, 'selection_inconsistent'
+    end
+    for _, entry in ipairs(selection.entries) do
+        entry.active = false
+        group.units[entry.id] = nil
+    end
+    group.buffer = remaining
+    group.buffered = group.buffered - foundCount
+    self.bufferedCount = self.bufferedCount - foundCount
+    group.selection = nil
+    return true, 'committed_model_only_no_orders'
 end
 
 return Core

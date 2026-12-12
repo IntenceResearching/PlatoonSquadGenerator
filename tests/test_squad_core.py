@@ -76,6 +76,12 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.lua.eval("select(2,model:OnBuilt(11,101,1,'tank',1,true))"), 'origin_unknown')
         self.assertEqual(self.lua.eval('model.groups[10].state'), 'SUSPENDED')
 
+    def test_wrong_group_built_suspends_other_even_if_origin_already_suspended(self):
+        self.runlua("assert(model:Configure(20,1,{{blueprint='tank',count=1}})); assert(model:OnStart(10,101,1,'tank',true)); assert(model:InvalidateGroup(10,'earlier_problem'))")
+        self.assertEqual(self.lua.eval("select(2,model:OnBuilt(20,101,1,'tank',1,true))"), 'origin_unknown')
+        self.assertEqual(self.lua.eval('model.groups[10].reason'), 'earlier_problem')
+        self.assertEqual(self.lua.eval('model.groups[20].reason'), 'origin_unknown')
+
     def test_reassigning_assistant_suspends_both_groups(self):
         self.runlua("assert(model:Configure(20,1,{{blueprint='tank',count=1}})); assert(model:OnStart(11,101,1,'tank',true))")
         self.assertEqual(self.lua.eval('select(2,model:BindFactory(20,11,1))'), 'factory_reassigned')

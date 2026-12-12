@@ -68,6 +68,22 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(self.ev('core.groups[10].reason'), 'factory_or_guard_changed')
         self.assertIsNone(self.ev('core.groups[20].units[100]'))
 
+    def test_callback_change_cancels_model_reservation(self):
+        self.runlua("""          a=unit(100,1); b=unit(101,1); start(root,a); finish(root,a)
+          start(assistant,b); finish(assistant,b); token=core:ReserveSelection(10)
+          c=unit(102,1); start(root,c)
+        """)
+        self.assertEqual(self.ev('core:CommitSelection(10,token)'), (False,'selection_stale'))
+        self.assertEqual(self.ev('core.bufferedCount'), 2)
+
+    def test_guard_change_blocks_model_reservation_commit(self):
+        self.runlua("""          a=unit(100,1); b=unit(101,1); start(root,a); finish(root,a)
+          start(assistant,b); finish(assistant,b); token=core:ReserveSelection(10)
+          assistant.guard=unit(20,1); assert(not obs:Audit(10))
+        """)
+        self.assertEqual(self.ev('core:CommitSelection(10,token)'), (False,'group_unavailable'))
+        self.assertEqual(self.ev('core.bufferedCount'), 2)
+
     def test_other_guard_rejected_without_enrollment(self):
         self.runlua('other=unit(20,1); outsider=unit(21,1); outsider.guard=other')
         self.assertEqual(self.ev('obs:Bind(10,outsider)'), (False, 'guard_not_verified'))
