@@ -1,0 +1,11 @@
+name = "Platoon Factory Probe Auto 11 (diagnostic)"
+uid = "platoon_factory_probe_auto_11"
+version = 11
+author = "IntenceResearching"
+description = "Temporary one-human diagnostic of factory queues and pause state. No orders."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = { "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10" }
