@@ -69,6 +69,27 @@ function Core.CandidateFromQueue(queue)
     return list, 'candidate_requires_confirmation'
 end
 
+
+-- Compare only the blueprint counts of a *snapshot candidate* with a supplied
+-- template. Repeat may rotate the queue, and the engine may temporarily expose
+-- incomplete data; neither result proves whether the player edited the queue.
+-- This helper is informational and deliberately does not change model state.
+function Core.CompareQueueCandidate(template, queue)
+    local required, order = ParseTemplate(template)
+    if not required then return nil, 'invalid_template' end
+    local candidate, why = Core.CandidateFromQueue(queue)
+    if not candidate then return nil, why end
+    local observed, observedOrder = ParseTemplate(candidate)
+    if not observed then return nil, 'invalid_candidate' end
+    for _, blueprint in ipairs(order) do
+        if observed[blueprint] ~= required[blueprint] then return false, 'different_counts_not_proof' end
+    end
+    for _, blueprint in ipairs(observedOrder) do
+        if observed[blueprint] ~= required[blueprint] then return false, 'different_counts_not_proof' end
+    end
+    return true, 'same_counts_not_proof'
+end
+
 -- Limits are explicit memory budgets, never a cap on assistants or on team size.
 -- Overflow invalidates observation; a new observation session is required.
 function Core.New(limits)
