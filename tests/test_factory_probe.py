@@ -62,6 +62,23 @@ class ProbeTests(unittest.TestCase):
         self.assertNotIn('bp25', line)
         self.assertIn('repeat=unknown', line)
 
+    def test_missing_optional_entities_do_not_raise_inside_pcall(self):
+        self.runlua('''
+        oldpcall=pcall; errors=0
+        pcall=function(fn, ...) local ok,value=oldpcall(fn,...); if not ok then errors=errors+1 end; return ok,value end
+        u=makeunit(1); Snapshot({u})
+        ''')
+        self.assertEqual(self.lua.globals().errors, 0)
+        line = self.lua.globals().logs[1]
+        self.assertIn('guard=none', line)
+        self.assertIn('current=none', line)
+        self.assertIn('current_bp=none', line)
+
+    def test_optional_read_error_is_reported_without_entity_access(self):
+        self.runlua('u=makeunit(1); u.GetGuardedUnit=function() error("no guard api") end; Snapshot({u})')
+        self.assertIn('guard=unavailable', self.lua.globals().logs[1])
+        self.assertIn('current=none', self.lua.globals().logs[1])
+
     def test_failure_isolated_from_engine_callback(self):
         self.runlua('u=makeunit(1); Start({u}); LOG=function() error("broken log") end; fire(u,"start",makeunit(2))')
 

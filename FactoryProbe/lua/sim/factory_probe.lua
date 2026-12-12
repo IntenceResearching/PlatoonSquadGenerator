@@ -52,8 +52,14 @@ local function Emit(event, factory, built)
         return
     end
     local queueCount, queue = Queue(factory)
-    local current = Read(function() return factory.UnitBeingBuilt end)
-    local guard = Read(function() return factory:GetGuardedUnit() end)
+    -- nil means no entity; never pass an error sentinel to entity methods.
+    local currentOk, current = pcall(function() return factory.UnitBeingBuilt end)
+    local guardOk, guard = pcall(function() return factory:GetGuardedUnit() end)
+    local currentId, currentBp, guardId = "unavailable", "unavailable", "unavailable"
+    if currentOk then
+        currentId, currentBp = Id(current), Blueprint(current)
+    end
+    if guardOk then guardId = Id(guard) end
     local tick = Read(function() return GetGameTick() end)
     local fraction = "none"
     if built then fraction = Read(function() return built:GetFractionComplete() end) end
@@ -63,9 +69,9 @@ local function Emit(event, factory, built)
     LOG("[PSG_PROBE] event=" .. Clean(event)
         .. " tick=" .. Clean(tick) .. " factory=" .. Clean(Id(factory))
         .. " army=" .. Clean(army) .. " factory_bp=" .. Clean(Blueprint(factory))
-        .. " guard=" .. Clean(Id(guard)) .. " building=" .. Clean(building)
-        .. " paused=" .. Clean(paused) .. " current=" .. Clean(Id(current))
-        .. " current_bp=" .. Clean(Blueprint(current))
+        .. " guard=" .. Clean(guardId) .. " building=" .. Clean(building)
+        .. " paused=" .. Clean(paused) .. " current=" .. Clean(currentId)
+        .. " current_bp=" .. Clean(currentBp)
         .. " built=" .. Clean(Id(built)) .. " built_bp=" .. Clean(Blueprint(built))
         .. " fraction=" .. Clean(fraction) .. " queue_n=" .. Clean(queueCount)
         .. " queue=" .. queue .. " repeat=unknown")
