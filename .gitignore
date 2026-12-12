@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+
+# User-supplied voice recordings stay local, not in the main tree.
+audio/
