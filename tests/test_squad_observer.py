@@ -1,0 +1,101 @@
+"""Mock callback bridge tests; not evidence of real FAF lifecycle or MP safety."""
+from pathlib import Path
+import unittest
+from lupa.lua51 import LuaRuntime
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class ObserverTests(unittest.TestCase):
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.lua.globals().Core = self.lua.execute((ROOT / 'SquadAssembly/lua/squad_core.lua').read_text())
+        self.lua.globals().Observer = self.lua.execute((ROOT / 'SquadAssembly/lua/observer.lua').read_text())
+        self.lua.execute('''
+            function unit(id, owner, bp)
+                local u = {id=id, army=owner, bp=bp or 'tank', callbacks={}, guard=nil, fraction=1}
+                function u:GetEntityId() return self.id end
+                function u:GetArmy() return self.army end
+                function u:GetBlueprint() return {BlueprintId=self.bp} end
+                function u:GetGuardedUnit() return self.guard end
+                function u:GetFractionComplete() return self.fraction end
+                function u:AddOnStartBuildCallback(fn) self.callbacks.start=fn end
+                function u:AddOnUnitBuiltCallback(fn, cat) assert(cat == 'all'); self.callbacks.built=fn end
+                function u:AddUnitCallback(fn, name) self.callbacks[name]=fn end
+                return u
+            end
+            core=assert(Core.New({maxTrackedUnits=1000,maxBufferedUnits=1000}))
+            obs=assert(Observer.New(core, 'all'))
+            root=unit(10,1,'factory'); assistant=unit(11,1,'factory'); assistant.guard=root
+            assert(obs:Configure(root,1,{{blueprint='tank',count=2}}))
+            assert(obs:Bind(10,assistant))
+            function start(factory, built) factory.callbacks.start(factory,built) end
+            function finish(factory, built) factory.callbacks.built(factory,built) end
+        ''')
+    def ev(self, source): return self.lua.eval(source)
+    def runlua(self, source): return self.lua.execute(source)
+
+    def test_callbacks_pair_only_registered_builders(self):
+        self.runlua("a=unit(100,1); b=unit(101,1); start(root,a); start(assistant,b); finish(root,a); finish(assistant,b)")
+        ids, status = self.ev('core:Preview(10)')
+        self.assertEqual(list(ids.values()), [100,101])
+        self.assertEqual(status, 'composition_only_not_ready')
+        self.assertEqual(self.ev('obs:Audit(10)'), (True, 'snapshot_only'))
+
+    def test_other_guard_rejected_without_enrollment(self):
+        self.runlua('other=unit(20,1); outsider=unit(21,1); outsider.guard=other')
+        self.assertEqual(self.ev('obs:Bind(10,outsider)'), (False, 'guard_not_verified'))
+        self.assertIsNone(self.ev('core.bindings[21]'))
+
+    def test_changed_guard_suspends_before_collecting(self):
+        self.runlua('a=unit(100,1); start(assistant,a); assistant.guard=unit(20,1); finish(assistant,a)')
+        self.assertEqual(self.ev('core.groups[10].reason'), 'factory_or_guard_changed')
+        self.assertEqual(self.ev('core:Preview(10)'), (None, 'group_unavailable'))
+
+    def test_changed_owner_or_dead_factory_suspend(self):
+        self.runlua('assistant.army=2')
+        self.assertEqual(self.ev('obs:Audit(10)'), (False, 'factory_or_guard_changed'))
+        self.assertEqual(self.ev('core.groups[10].state'), 'SUSPENDED')
+
+    def test_different_object_with_same_id_suspends(self):
+        self.runlua('a=unit(100,1); b=unit(100,1); start(root,a); finish(root,b)')
+        self.assertEqual(self.ev('core.groups[10].reason'), 'unit_identity_unknown')
+
+    def test_completion_without_start_suspends(self):
+        self.runlua('finish(root,unit(100,1))')
+        self.assertEqual(self.ev('core.groups[10].reason'), 'unit_identity_unknown')
+
+    def test_cross_group_ambiguous_identity_suspends_both(self):
+        self.runlua("other=unit(20,1); assert(obs:Configure(other,1,{{blueprint='tank',count=1}})); start(root,unit(100,1)); finish(other,unit(100,1))")
+        self.assertEqual(self.ev('core.groups[10].state'), 'SUSPENDED')
+        self.assertEqual(self.ev('core.groups[20].state'), 'SUSPENDED')
+
+    def test_invalid_callback_object_invalidates_all(self):
+        self.runlua('root.callbacks.start(unit(10,1),unit(100,1))')
+        self.assertEqual(self.ev('core.invalid'), 'callback_factory_ambiguous')
+        self.assertEqual(self.ev('core:Preview(10)'), (None, 'observation_invalid'))
+
+    def test_partial_registration_failure_invalidates_observation(self):
+        self.runlua("other=unit(20,1); function other:AddOnUnitBuiltCallback() error('boom') end")
+        self.assertEqual(self.ev("obs:Configure(other,1,{{blueprint='tank',count=1}})"), (False, 'configure_error'))
+        self.assertEqual(self.ev('core.invalid'), 'configure_error')
+        self.runlua('other.callbacks.start(other,unit(100,1))')
+        self.assertIsNone(self.ev('core.starts[100]'))
+
+    def test_bad_getter_fails_closed_and_does_not_escape_callback(self):
+        self.runlua("a=unit(100,1); function a:GetBlueprint() error('bad') end; start(root,a)")
+        self.assertEqual(self.ev('core.invalid'), 'callback_error')
+
+    def test_factory_removal_and_build_failure_suspend(self):
+        self.runlua("assistant.callbacks.OnFailedToBuild(assistant)")
+        self.assertEqual(self.ev('core.groups[10].reason'), 'build_failed')
+
+    def test_more_than_100_direct_assistants(self):
+        self.runlua('for i=1000,1100 do local f=unit(i,1); f.guard=root; assert(obs:Bind(10,f)) end')
+        self.assertEqual(self.ev('core.bindings[1100].root'), 10)
+
+    def test_no_orders(self):
+        source = (ROOT / 'SquadAssembly/lua/observer.lua').read_text()
+        for value in ['IssueMove(', 'IssueForm', 'IssueClear', 'ForkThread', 'GetUnitsAroundPoint']:
+            self.assertNotIn(value, source)
+
+if __name__ == '__main__': unittest.main()
