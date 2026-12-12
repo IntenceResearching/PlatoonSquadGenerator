@@ -84,6 +84,26 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(self.ev('core:CommitSelection(10,token)'), (False,'group_unavailable'))
         self.assertEqual(self.ev('core.bufferedCount'), 2)
 
+    def test_candidate_to_observed_group_uses_fixed_counts_and_bound_factories(self):
+        # Synthetic scenario shaped like the paused snapshot in game_28259895.
+        # It is not a replay, proof of a complete native queue, or a game test.
+        self.runlua("""          c2=assert(Core.New({maxTrackedUnits=50,maxBufferedUnits=50}))
+          o2=assert(Observer.New(c2,'all'))
+          main=unit('10',1,'factory'); helper=unit('13',1,'factory'); helper.guard=main
+          q={{commandType=7,blueprintId='uel0105'},{commandType=7,blueprintId='uel0101'},{commandType=7,blueprintId='uel0101'}}
+          candidate=assert(Core.CandidateFromQueue(q)); assert(o2:Configure(main,1,candidate)); assert(o2:Bind('10',helper))
+          -- A later queue edit does not silently revise the confirmed template.
+          q[4]={commandType=7,blueprintId='uel0201'}
+          scout1=unit('101',1,'uel0101'); scout2=unit('102',1,'uel0101'); eng=unit('103',1,'uel0105')
+          start(main,scout1); finish(main,scout1); start(helper,eng); finish(helper,eng)
+          start(helper,scout2); finish(helper,scout2)
+          token,ids,status=c2:ReserveSelection('10')
+        """)
+        self.assertEqual(list(self.lua.globals().ids.values()), ['101','103','102'])
+        self.assertEqual(self.lua.globals().status,'reserved_model_only')
+        self.assertIsNone(self.ev("c2.groups['10'].required['uel0201']"))
+        self.assertEqual(self.ev("c2:CommitSelection('10',token)"),(True,'committed_model_only_no_orders'))
+
     def test_other_guard_rejected_without_enrollment(self):
         self.runlua('other=unit(20,1); outsider=unit(21,1); outsider.guard=other')
         self.assertEqual(self.ev('obs:Bind(10,outsider)'), (False, 'guard_not_verified'))
