@@ -1,6 +1,6 @@
 name = "Platoon Factory Probe (diagnostic)"
 uid = "platoon_factory_probe_01"
-version = 3
+version = 4
 copyright = "Copyright 2026; diagnostic research prototype."
 description = "Opt-in factory production diagnostics. No automated orders. See the accompanying test instructions."
 author = "IntenceResearching"

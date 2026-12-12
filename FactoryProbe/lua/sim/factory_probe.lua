@@ -115,7 +115,9 @@ local function Eligible(unit)
 end
 
 function Start(units)
-    local accepted = 0
+    local accepted, ineligible, invalid = 0, 0, 0
+    local invalidIdType, invalidArmyType = "none", "none"
+    local secured = table.getn(units or {})
     for _, factory in ipairs(units or {}) do
         if Eligible(factory) then
             local id = Id(factory)
@@ -154,10 +156,18 @@ function Start(units)
                 Active[factory] = { army = army }
                 Emit("trace_start", factory, nil)
                 accepted = accepted + 1
+            else
+                invalid = invalid + 1
+                invalidIdType, invalidArmyType = type(id), type(army)
             end
+        else
+            ineligible = ineligible + 1
         end
     end
-    LOG("[PSG_PROBE] action=start selected_factories=" .. accepted .. " written=" .. Written .. " dropped=" .. Dropped)
+    LOG("[PSG_PROBE] action=start selected_factories=" .. accepted
+        .. " secured=" .. secured .. " ineligible=" .. ineligible .. " invalid=" .. invalid
+        .. " invalid_id_type=" .. invalidIdType .. " invalid_army_type=" .. invalidArmyType
+        .. " written=" .. Written .. " dropped=" .. Dropped)
 end
 
 function Snapshot(units)

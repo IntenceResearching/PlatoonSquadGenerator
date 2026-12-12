@@ -87,6 +87,14 @@ class ProbeTests(unittest.TestCase):
         self.runlua('u=makeunit(1); Start({u}); fire(u,"OnCaptured"); fire(u,"start",makeunit(2)); Start({u}); u.army=2; fire(u,"start",makeunit(2))')
         self.assertFalse(any('event=start_build_callback' in x for x in self.lua.globals().logs.values()))
 
+    def test_start_reports_empty_ineligible_and_invalid_separately(self):
+        self.runlua('Start({}); u=makeunit(1); u.factory=false; Start({u}); v=makeunit(2); v.GetArmy=function() return "bad" end; Start({v})')
+        lines = list(self.lua.globals().logs.values())
+        self.assertIn('secured=0 ineligible=0 invalid=0', lines[0])
+        self.assertIn('secured=1 ineligible=1 invalid=0', lines[1])
+        self.assertIn('secured=1 ineligible=0 invalid=1', lines[2])
+        self.assertIn('invalid_army_type=string', lines[2])
+
     def test_no_artificial_cap_for_100_factories(self):
         self.runlua('us={}; for i=1,101 do us[i]=makeunit(i) end; Start(us)')
         self.assertIn('selected_factories=101', self.lua.globals().logs[102])
