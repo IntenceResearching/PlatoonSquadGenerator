@@ -10,6 +10,12 @@ package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
 
 class PreviewPackageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Historical ZIPs are no longer tracked. A clean checkout must build
+        # this local artifact before checking its members.
+        package.main()
+
     def test_archive_contains_exact_tracked_files(self):
         with ZipFile(package.ARCHIVE) as archive:
             self.assertIsNone(archive.testzip())
