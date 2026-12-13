@@ -244,3 +244,44 @@ class PlaytestRuntimeTests(unittest.TestCase):
         text = self.ev('rt:Status(1)')
         self.assertIn('tank: 1/2', text)
         self.assertIn('РАБОТА', text)
+
+
+    def test_game_28262988_late_first_rally_can_finish_configuration(self):
+        self.runlua("""
+          action('patrol',{}, {100,0,100}); action('patrol',{}, {120,0,120})
+          message=action('toggle'); assert(g.paused)
+          produced={}
+          for i=1,5 do produced[i]=build(root,100+i) end
+          rallyMessage=action('rally',{}, {50,0,50})
+          assert(g.rally and table.getn(g.units)==5)
+          action('toggle'); now=30; rt:Tick()
+          for _,u in ipairs(produced) do arrive(u) end
+          rt:Tick(); rt:Tick()
+        """)
+        self.assertIn('Не задана точка сбора',self.ev('message'))
+        self.assertEqual(self.ev('g.sent'),2)
+        self.assertEqual(self.ev('table.getn(g.units)'),1)
+
+    def test_missing_step_reports_rally_and_route_separately(self):
+        self.assertIn('Точка сбора',self.ev('rt:NextStep(1)'))
+        self.runlua("action('rally',{}, {50,0,50})")
+        self.assertIn('маршрут пуст',self.ev("action('toggle')"))
+        self.assertIn('Move/Patrol',self.ev('rt:NextStep(1)'))
+        self.runlua("action('patrol',{}, {100,0,100})")
+        self.assertIn('Готово к запуску',self.ev('rt:NextStep(1)'))
+
+    def test_existing_rally_with_unit_already_sent_there_cannot_relocate(self):
+        self.runlua("setup(); a=build(root,101); now=30; rt:Tick(); action('toggle'); action('rally',{}, {80,0,80})")
+        self.assertEqual(self.ev('g.rally[1]'),50)
+        self.assertEqual(self.ev('a.q[1].x'),50)
+
+    def test_bind_root_and_assistant_then_repeat_is_idempotent(self):
+        self.runlua("a=make(11,true); a.guard=root; action('bind',{root,a}); action('bind',{a})")
+        self.assertEqual(self.ev('table.getn(g.factories)'),2)
+        self.assertIsNone(self.ev('g.fault'))
+
+    def test_bind_reports_root_only_and_missing_guard(self):
+        self.assertIn('только главная',self.ev("action('bind',{root})"))
+        self.runlua('a=make(11,true)')
+        self.assertIn('обычный Guard',self.ev("action('bind',{a})"))
+        self.assertEqual(self.ev('table.getn(g.factories)'),1)

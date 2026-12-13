@@ -138,6 +138,7 @@ class PlaytestUITests(unittest.TestCase):
               return d
             end
             function c:SetText(t) self.text=t end
+            function c:GetStringAdvance(t) return string.len(t)*4 end
             function c:DisableHitTest() self.noHit=true end
             function c:EnableHitTest() self.noHit=false end
             function c:UseAlphaHitTest(v) self.alphaHit=v end
@@ -206,6 +207,16 @@ class PlaytestUITests(unittest.TestCase):
               end,
               ShowInfoDialog=function(parent,text) dialog=text end,
             } end
+            if path=='/lua/maui/text.lua' then return {WrapText=function(text,width,measure)
+              local lines={}; local line=''
+              for word in string.gfind(text,'%S+') do
+                local nextLine=line=='' and word or line .. ' ' .. word
+                if measure(nextLine)>width and line~='' then table.insert(lines,line); line=word
+                else line=nextLine end
+              end
+              if line~='' then table.insert(lines,line) end
+              return lines
+            end} end
             if path=='/lua/maui/layouthelpers.lua' then return layout end
             if path=='/lua/maui/group.lua' then return {Group=function(parent) overlay=control(parent); return overlay end} end
             if path=='/lua/maui/bitmap.lua' then return {Bitmap=function(parent) background=control(parent); return background end} end
@@ -278,3 +289,18 @@ class PlaytestUITests(unittest.TestCase):
         self.runlua('SimCallback=function() error("test_send_failure") end; click(buttons["Состав / открыть"])')
         self.assertIn('click_failed action=configure', self.ev('messages[table.getn(messages)]'))
         self.assertEqual(self.ev('stockEvents'), 0)
+
+
+    def test_actionable_feedback_wraps_into_visible_lines(self):
+        message='Не задана точка сбора. Нажмите «Точка сбора», затем ЛКМ по карте. Маршрут не заменяет сбор.'
+        self.lua.globals().feedback_message=message
+        self.runlua("""
+          Update({army=1,text='status',message=feedback_message})
+          visible={}
+          for i=table.getn(labels)-4,table.getn(labels) do
+            if labels[i].text~='' then table.insert(visible,labels[i].text) end
+          end
+          visibleText=table.concat(visible,' ')
+        """)
+        self.assertEqual(self.ev('visibleText'),message)
+        self.assertGreater(self.ev('table.getn(visible)'),1)
