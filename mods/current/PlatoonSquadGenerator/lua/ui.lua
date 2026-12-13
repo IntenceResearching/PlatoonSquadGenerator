@@ -528,6 +528,7 @@ function Create(metadata)
             args.nativeRepeat=u:IsRepeatQueue()
         end
         Send(enabled and 'production_disable' or 'production_enable',nil,args)
+        S.notice:SetText(T(enabled and 'production_stopping' or 'production_starting'))
     end)
     S.nativeRouteStatus=Text(page,'',4,122,10); S.Layout.SetWidth(S.nativeRouteStatus,332); S.nativeRouteStatus:SetNewClipToWidth(true)
     S.productionStatus=Text(page,'',4,108,10); S.Layout.SetWidth(S.productionStatus,332); S.productionStatus:SetNewClipToWidth(true)

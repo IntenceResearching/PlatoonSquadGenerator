@@ -95,11 +95,11 @@ class ManagerProductionTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(cleared)'), 0)
         self.assertEqual(self.ev('result.key'), 'production_unresolved')
 
-    def test_pause_and_no_route_never_order(self):
+    def test_factory_pause_still_waits_but_missing_route_does_not_block_build(self):
         self.prepare()
         self.runlua('root.paused=true; rt:Tick(); assert(g.production.status=="factory_paused"); root.paused=false; g.route={}; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(orders)'), 0)
-        self.assertEqual(self.ev('g.production.status'), 'waiting_setup')
+        self.assertEqual(self.ev('table.getn(orders)'), 1)
+        self.assertEqual(self.ev('g.production.status'), 'waiting_native')
 
     def test_failed_build_stops_orders_without_command_changes(self):
         self.prepare()

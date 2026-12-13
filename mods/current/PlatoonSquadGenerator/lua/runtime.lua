@@ -288,7 +288,7 @@ function Methods:SavePlans(g,plans,immediate)
     if same and size(self:Route(g))==0 then immediate=true end
     -- Keep an in-progress composition stable; new sequence starts after dispatch.
     if not immediate and not g.completed and size(g.units)>0 and size(g.template)>0 then g.pendingPlans=clean; g.revision=(g.revision or 0)+1; return Msg('plans_pending') end
-    if g.production and g.production.enabled then g.production.blocked='plan_changed' end
+    if g.production and g.production.enabled and (g.production.issuedCalls or 0)>0 then g.production.blocked='plan_changed' end
     g.plans=clean; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
     if g.completed then g.paused=false end
     g.completed=false; g.revision=(g.revision or 0)+1; self:Activate(g)
@@ -382,6 +382,7 @@ function Methods:TickGroup(g)
         if g.nativeSamples>=3 then
             g.nativeRally=native; g.nativeCandidate=nil; g.nativeSamples=0
             if not g.rally or distance(native,g.rally)>1 then
+                if size(g.units)>0 and g.production and g.production.enabled then g.production.blocked='rally_changed' end
                 g.released=g.released+size(g.units); g.units={}; g.rally=native
                 self:Trace(g,'native_rally_adopted',g.root)
             end
@@ -400,10 +401,12 @@ function Methods:TickGroup(g)
                 self:Trace(g,'native_rally_tracking',u)
             elseif e.phase=='rally' and not rallyQueue(u,e.rally) then
                 keep=false; g.released=g.released+1
+                if g.production and g.production.enabled then g.production.blocked='candidate_released' end
                 self:Trace(g,'external_queue_released',u)
             end
             if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>radius^2 then
                 keep=false; g.released=g.released+1
+                if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
                 self:Trace(g,'native_rally_timeout',u)
             end
         end
@@ -471,6 +474,7 @@ function Methods:StartProduction(g,nativeRepeat)
         if not rec.object.GetNumBuildOrders then return Msg('production_queue_unknown') end
         local n=rec.object:GetNumBuildOrders(categories.ALLUNITS)
         if type(n)~='number' or n~=n or n<0 or n>64 then return Msg('production_queue_unknown') end
+        if n>0 then return Msg('production_queue_busy') end
         local q=queue(rec.object)
         for _,c in ipairs(q) do
             if rawequal(rec.object,g.root) or c.commandType~=15 then return Msg('production_queue_busy') end
@@ -494,7 +498,11 @@ function Methods:ProductionTick(g)
         return
     end
     if not g.enabled or g.fault or not own(g.root,g.army) then p.blocked='group_fault'; p.status=p.blocked; return end
-    if g.completed or g.paused or size(g.template)==0 or size(self:Route(g))==0 or not g.rally then p.status='waiting_setup'; return end
+    -- Demand production and dispatch readiness are independent. A native
+    -- factory route need not be re-entered in the temporary mod route editor.
+    if g.completed then p.status='list_completed'; return end
+    if g.paused then p.status='group_paused'; return end
+    if size(g.template)==0 then p.status='waiting_plan'; return end
     if g.root:IsPaused() then p.status='factory_paused'; return end
     if not IssueBuildFactory or not IsCommandDone then p.blocked='api_unavailable'; p.status=p.blocked; return end
     if p.waiting then
@@ -527,7 +535,7 @@ function Methods:ProductionTick(g)
     end
     -- Do not append into a nonempty queue, even a same-blueprint manual edit.
     -- Existing commitments are allowed to finish; unknown additions block issue.
-    if size(q)>0 then p.status='waiting_queue'; return end
+    if size(q)>0 or total>0 then p.status='waiting_queue'; return end
     for _,item in ipairs(g.template) do
         local n=item.count-(counts[item.blueprint] or 0)
         if n>0 then
@@ -536,12 +544,16 @@ function Methods:ProductionTick(g)
             p.issuedCalls=p.issuedCalls+1
             self.productionLocks[g.root]=p
             p.status='issuing'
+            if p.issuedCalls<=256 then
+                LOG('[PSG_PLAYTEST] group=' .. g.id .. ' event=production_request blueprint=' .. item.blueprint
+                    .. ' count=' .. n .. ' plan=' .. g.planIndex .. ' repeat=' .. g.planRepeat)
+            end
             local ok,handle=pcall(IssueBuildFactory,{g.root},item.blueprint,n)
             if not ok or not handle then p.blocked='unknown_result'; p.status=p.blocked; return end
             p.waiting=handle; p.status='waiting_native'; return
         end
     end
-    p.status='waiting_squad'
+    p.status=not g.rally and 'waiting_rally' or size(self:Route(g))==0 and 'waiting_dispatch_route' or 'waiting_squad'
 end
 -- Passive sim-side scanner: explicit registered factories/current candidates
 -- only. Scan BEFORE lifecycle dispatch so an inherited queue transition can be
@@ -858,6 +870,7 @@ function Methods:Action(army, action, units, point, data)
             -- candidates have received no orders from us. Do not relocate units
             -- already tracked at an established native rally.
             -- Existing approaches retain their orders, but leave our buffer.
+            if size(g.units)>0 and g.production and g.production.enabled then g.production.blocked='rally_changed' end
             g.released=g.released+size(g.units); g.units={}
             -- Native factory rally only: no extra Move to produced units.
             IssueClearFactoryCommands({g.root})
