@@ -1,0 +1,11 @@
+name = "Squad Assembly — preview only"
+uid = "platoon_squad_assembly_preview_01"
+version = 1
+author = "IntenceResearching"
+description = "Experimental single-player queue preview. No automatic squad dispatch or gameplay orders."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = { "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10", "platoon_factory_probe_auto_11" }
