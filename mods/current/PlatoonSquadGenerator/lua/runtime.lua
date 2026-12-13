@@ -18,6 +18,45 @@ local function queue(u)
     if type(q) ~= 'table' then error('queue_unavailable') end
     return q
 end
+-- Value snapshot of the inherited queue (type + coordinates + blueprint/target).
+-- Captured on first observation, after engine inheritance (same tick as built).
+local function captureBaseline(u)
+    local q = queue(u)
+    local out = {}
+    for i = 1, size(q) do
+        local c = q[i]
+        if type(c) ~= 'table' then return nil end
+        table.insert(out, {commandType=c.commandType, x=c.x, y=c.y, z=c.z,
+            blueprintId=c.blueprintId, targetId=c.targetId})
+    end
+    return out
+end
+-- Clean = current queue is a suffix of baseline (engine consumed a prefix).
+-- Any extra entry (Shift) or different entry (plain replacement, Stop) is manual.
+local function queueClean(baseline, u)
+    if type(baseline) ~= 'table' then return false end
+    local q = queue(u)
+    if size(q) > size(baseline) then return false end
+    local offset = size(baseline) - size(q)
+    for i = 1, size(q) do
+        local c, b = q[i], baseline[offset + i]
+        if type(c) ~= 'table' or type(b) ~= 'table' then return false end
+        if c.commandType ~= b.commandType then return false end
+        if type(c.x) ~= 'number' or type(b.x) ~= 'number'
+            or math.abs(c.x - b.x) >= 0.5 then return false end
+        if type(c.z) ~= 'number' or type(b.z) ~= 'number'
+            or math.abs(c.z - b.z) >= 0.5 then return false end
+        if c.blueprintId ~= b.blueprintId then return false end
+        if c.targetId ~= b.targetId then return false end
+    end
+    return true
+end
+-- Best-effort block toggle. Returns true on success. Never throws.
+local function setBlocked(u, blocked)
+    if not u or not u.SetBlockCommandQueue then return false end
+    local ok = pcall(function() u:SetBlockCommandQueue(blocked) end)
+    return ok
+end
 local function candidate(q)
     if type(q) ~= 'table' or size(q) == 0 or size(q) > 128 then return nil end
     local entries = 0
@@ -150,9 +189,16 @@ function Methods:Advance(g)
     self:Activate(g)
     local kept={}
     for _,e in ipairs(g.units) do
-        if self:Wanted(g,e.blueprint) then table.insert(kept,e) else g.released=g.released+1 end
+        if self:Wanted(g,e.blueprint) then table.insert(kept,e)
+        else if e.blocked then setBlocked(e.object,false); e.blocked=false end g.released=g.released+1 end
     end
     g.units=kept
+end
+-- Unblock every held unit in the group (cleanup never clears queues).
+function Methods:UnblockAll(g)
+    for _,e in ipairs(g.units) do
+        if e.blocked then setBlocked(e.object,false); e.blocked=false end
+    end
 end
 function Methods:Buildable(g,bp)
     if type(bp)~='string' or string.len(bp)==0 or string.len(bp)>64 then return false end
@@ -203,7 +249,10 @@ function Methods:SavePlans(g,plans,immediate)
     if not immediate and size(g.units)>0 and size(g.template)>0 then g.pendingPlans=clean; return Msg('plans_pending') end
     g.plans=clean; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1; self:Activate(g)
     local kept={}
-    for _,e in ipairs(g.units) do if self:Wanted(g,e.blueprint) then table.insert(kept,e) else g.released=g.released+1 end end
+    for _,e in ipairs(g.units) do
+        if self:Wanted(g,e.blueprint) then table.insert(kept,e)
+        else if e.blocked then setBlocked(e.object,false); e.blocked=false end g.released=g.released+1 end
+    end
     g.units=kept
     return Msg('plans_saved')
 end
@@ -270,14 +319,17 @@ local function rallyQueue(u, p)
         and math.abs(c.x-p[1]) < 0.5 and math.abs(c.z-p[3]) < 0.5
         and (c.commandType == 2 or c.commandType == 4)
 end
--- No-preemption dispatch gate: only an empty queue is dispatchable without
--- touching player orders. Any non-empty queue (inherited approach, inherited
--- Patrol tail, or manual order) blocks formation dispatch for that unit.
+-- Block-window hold (user-approved, existing engine only): freeze the unit
+-- on rally approach so the inherited Patrol tail cannot start, release
+-- immediately on any manual intervention. Manual orders during the block
+-- are delayed by at most one service tick (10 ticks) until the diff releases
+-- the unit. This is the ONLY existing-engine hold; without it units leak
+-- via inherited Patrol. Baseline + per-tick suffix diff distinguishes
+-- engine progression (prefix consumption) from manual replacement/addition.
 local function queueEmpty(u)
     return size(queue(u)) == 0
 end
 -- Read-only queue signature for diagnostics (types + coordinates, bounded).
--- Never used for control decisions; enables in-game probes D1-D6/P1-P9.
 local function queueSignature(u)
     local q = queue(u)
     local parts = {}
@@ -313,6 +365,7 @@ function Methods:TickGroup(g)
         if g.nativeSamples>=3 then
             g.nativeRally=native; g.nativeCandidate=nil; g.nativeSamples=0
             if not g.rally or distance(native,g.rally)>1 then
+                self:UnblockAll(g)
                 g.released=g.released+size(g.units); g.units={}; g.rally=native
                 self:Trace(g,'native_rally_adopted',g.root)
             end
@@ -325,28 +378,66 @@ function Methods:TickGroup(g)
         local u = e.object
         local keep = own(u, g.army) and u:GetFractionComplete() == 1
         if keep and g.rally then
+            -- Capture inherited baseline on first observation (inheritance is
+            -- engine-side same tick as built, before this TickGroup).
+            if e.baseline == nil then
+                e.baseline = captureBaseline(u)
+                e.blocked = false
+                if e.baseline then
+                    self:Trace(g,'baseline_observed',u)
+                    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=baseline_observed unit=' .. tostring(u:GetEntityId()) .. ' queue=' .. queueSignature(u))
+                end
+            end
             if e.phase=='exit' and GetGameTick()-e.tick>=20 and not u:IsUnitState('Attached')
-                and distance(position(u),position(e.producer))>=36 and rallyQueue(u,g.rally) then
+                and distance(position(u),position(e.producer))>=36
+                and (rallyQueue(u,g.rally) or queueClean(e.baseline,u)) then
                 e.phase='rally'; e.rally={g.rally[1],g.rally[2],g.rally[3]}
                 self:Trace(g,'native_rally_tracking',u)
-            elseif e.phase=='rally' and not rallyQueue(u,e.rally) then
-                keep=false; g.released=g.released+1
-                self:Trace(g,'external_queue_released',u)
+                -- Freeze on approach: inherited Patrol tail cannot start.
+                -- Manual orders during block are delayed <=1 service tick.
+                if not e.blocked and queueClean(e.baseline,u) then
+                    if setBlocked(u,true) then
+                        e.blocked=true
+                        self:Trace(g,'hold_blocked',u)
+                        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=hold_blocked unit=' .. tostring(u:GetEntityId()) .. ' queue=' .. queueSignature(u))
+                    else
+                        -- Cannot hold: release without touching queue.
+                        keep=false; g.released=g.released+1
+                        self:Trace(g,'hold_unavailable_released',u)
+                    end
+                elseif not e.blocked and not queueClean(e.baseline,u) then
+                    keep=false; g.released=g.released+1
+                    self:Trace(g,'external_queue_released',u)
+                end
+            elseif e.phase=='rally' then
+                if e.blocked then
+                    -- Per-tick diff: any non-suffix change is manual.
+                    if not queueClean(e.baseline,u) then
+                        setBlocked(u,false); e.blocked=false
+                        keep=false; g.released=g.released+1
+                        self:Trace(g,'manual_intervention_released',u)
+                        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=manual_intervention_released unit=' .. tostring(u:GetEntityId()) .. ' queue=' .. queueSignature(u))
+                    end
+                elseif not rallyQueue(u,e.rally) then
+                    keep=false; g.released=g.released+1
+                    self:Trace(g,'external_queue_released',u)
+                end
             end
             if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>radius^2 then
+                if e.blocked then setBlocked(u,false); e.blocked=false end
                 keep=false; g.released=g.released+1
                 self:Trace(g,'native_rally_timeout',u)
             end
-            -- Read-only baseline diagnostics: log queue transitions (bounded by
-            -- Trace budget). No Issue* calls; never used for control.
             if keep then
                 local sig = queueSignature(u)
                 if e.lastQueueSig ~= sig then
                     e.lastQueueSig = sig
                     self:Trace(g,'queue_observed',u)
-                    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=queue_observed unit=' .. tostring(u:GetEntityId()) .. ' phase=' .. tostring(e.phase) .. ' queue=' .. sig)
+                    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=queue_observed unit=' .. tostring(u:GetEntityId()) .. ' phase=' .. tostring(e.phase) .. ' blocked=' .. tostring(e.blocked==true) .. ' queue=' .. sig)
                 end
             end
+        elseif not keep and e.blocked then
+            setBlocked(u,false); e.blocked=false
         end
         if keep then table.insert(kept,e) end
     end
@@ -354,19 +445,16 @@ function Methods:TickGroup(g)
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
-    local blockedNonEmpty = 0
+    local waitingHold = 0
     for _, e in ipairs(g.units) do
         if e.phase == 'rally' and distance(position(e.object),g.rally) <= radius^2
             and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
-            if queueEmpty(e.object) then
+            if e.blocked and queueClean(e.baseline,e.object) then
                 if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
                 counts[e.blueprint] = (counts[e.blueprint] or 0)+1
                 table.insert(chosen,e.object); selected[e.object]=true
-            elseif rallyQueue(e.object,g.rally) then
-                -- Approach still in progress (single rally Move). Wait for the
-                -- engine to consume it; do not clear or append formation orders
-                -- behind an unproven queue.
-                blockedNonEmpty = blockedNonEmpty + 1
+            else
+                waitingHold = waitingHold + 1
             end
         end
     end
@@ -374,26 +462,33 @@ function Methods:TickGroup(g)
         g.lastReadiness=GetGameTick()
         local parts={}
         for _,t in ipairs(g.template) do table.insert(parts,t.blueprint .. ':' .. tostring(counts[t.blueprint] or 0) .. '/' .. tostring(t.count)) end
-        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)) .. ' blocked_nonempty=' .. tostring(blockedNonEmpty))
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)) .. ' waiting_hold=' .. tostring(waitingHold))
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
-    -- Race guard: re-verify emptiness immediately before issuing. If any
-    -- chosen unit gained a queue entry since selection (manual order, Stop,
-    -- or late inheritance), abort the whole batch without touching queues.
-    for _, u in ipairs(chosen) do
-        if not queueEmpty(u) then
-            self:Trace(g,'dispatch_aborted_queue_changed',u)
+    -- Race guard: re-verify hold + cleanliness immediately before issuing.
+    -- On manual race, unblock and release the offender, abort batch.
+    for _, e in ipairs(g.units) do
+        if selected[e.object] and not (e.blocked and queueClean(e.baseline,e.object)) then
+            setBlocked(e.object,false); e.blocked=false
+            local kept2={}
+            for _, x in ipairs(g.units) do if x ~= e then table.insert(kept2,x) end end
+            g.units=kept2; g.released=g.released+1
+            self:Trace(g,'dispatch_aborted_queue_changed',e.object)
             return
         end
     end
+    -- Unblock BEFORE clear/form so a partial native error cannot leak a block.
+    -- Same-tick clear+form prevents inherited Patrol from starting.
+    for _, u in ipairs(chosen) do setBlocked(u,false) end
+    for _, e in ipairs(g.units) do if selected[e.object] then e.blocked=false end end
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     g.units=kept
-    -- No-preemption: chosen queues are verified EMPTY. Issue formation orders
-    -- directly without IssueClearCommands, which would erase any manual order
-    -- (including Stop type 1) that arrived after selection. Explicit
-    -- release_move remains the only path that clears, by user request.
+    -- Chosen queues are verified inherited-only (baseline suffix). Clear is
+    -- safe here: no manual orders present. Explicit release_move remains the
+    -- only other clear path, by user request.
+    IssueClearCommands(chosen)
     for _, step in ipairs(route) do
         if step.action == 'patrol' then IssueFormPatrol(chosen,step.position,g.formation,0)
         else IssueFormMove(chosen,step.position,g.formation,0) end
@@ -438,6 +533,7 @@ function Methods:Action(army, action, units, point, data)
     local g = self.current[army]
     if not g or not g.enabled then return Msg('m08') end
     if action == 'disable' then
+        self:UnblockAll(g)
         g.enabled=false; g.units={}
         for _, rec in ipairs(g.factories) do rec.pending=nil end
         return Msg('m09')
@@ -454,6 +550,7 @@ function Methods:Action(army, action, units, point, data)
         if type(data.plans)~='table' then return Msg('invalid_plan') end
         if size(data.plans)>0 then return self:SavePlans(g,data.plans,true) end
         g.plans={}; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
+        self:UnblockAll(g)
         g.released=g.released+size(g.units); g.units={}; self:Activate(g)
         return Msg('plans_deleted')
     end
@@ -513,6 +610,7 @@ function Methods:Action(army, action, units, point, data)
             -- candidates have received no orders from us. Do not relocate units
             -- already tracked at an established native rally.
             -- Existing approaches retain their orders, but leave our buffer.
+            self:UnblockAll(g)
             g.released=g.released+size(g.units); g.units={}
             -- Native factory rally only: no extra Move to produced units.
             IssueClearFactoryCommands({g.root})
@@ -555,7 +653,10 @@ function Methods:Action(army, action, units, point, data)
             selected[u]=true
         end
         local kept={}
-        for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
+        for _, e in ipairs(g.units) do
+            if not selected[e.object] then table.insert(kept,e)
+            elseif e.blocked then setBlocked(e.object,false); e.blocked=false end
+        end
         g.units=kept; g.released=g.released+size(units)
         if action=='release_move' then
             -- The user explicitly requested replacing these selected units'
@@ -578,7 +679,7 @@ function Methods:Metrics(g)
         metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
         local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
         metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=metrics.radius^2 and queueEmpty(e.object) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
+        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=metrics.radius^2 and e.blocked and queueClean(e.baseline,e.object) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
     end
     metrics.missing={}; metrics.items={}
     for _,t in ipairs(g.template) do

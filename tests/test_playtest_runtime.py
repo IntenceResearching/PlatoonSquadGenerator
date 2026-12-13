@@ -41,6 +41,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
             function u:IsPaused() return self.paused end
             function u:GetFractionComplete() return self.fraction end
             function u:IsUnitState(s) return s=='Attached' and self.attached end
+            function u:SetBlockCommandQueue(b) self.blocked=b end
             function u:AddUnitCallback(fn,kind)
               self.callbacks[kind]=self.callbacks[kind] or {}
               table.insert(self.callbacks[kind],fn)
