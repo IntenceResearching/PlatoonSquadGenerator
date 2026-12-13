@@ -1,6 +1,6 @@
-name = "Squad Assembly — Gameplay Playtest 01"
+name = "Squad Assembly — Gameplay Playtest 02"
 uid = "platoon_squad_assembly_playtest_01"
-version = 1
+version = 2
 author = "IntenceResearching"
 description = "Experimental single-player factory squad assembly and route dispatch. Actual gameplay orders. Use a disposable test game."
 selectable = true

@@ -86,34 +86,97 @@ class PlaytestUITests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute('''
-          buttons={}; labels={}; sent={}; stockEvents=0
-          function control()
-            local c={}
-            for _,k in ipairs({'Width','Height'}) do c[k]={Set=function() end} end
+          buttons={}; labels={}; sent={}; stockEvents=0; controls={}; messages={}
+          function slot(value)
+            return setmetatable({value=value, Set=function(self,v) self.value=v end},
+              {__call=function(self)
+                if type(self.value)=='function' or type(self.value)=='table' then return self.value() end
+                return self.value
+              end})
+          end
+          function control(parent)
+            local c={parent=parent}
+            c.Left=slot(0); c.Top=slot(0); c.Width=slot(136); c.Height=slot(26)
+            c.Right=slot(function() return c.Left()+c.Width() end)
+            c.Bottom=slot(function() return c.Top()+c.Height() end)
+            c.Depth=slot(parent and parent.Depth()+1 or 0)
+            function c:GetTopmostDepth()
+              local d=self.Depth()
+              for _,v in ipairs(controls) do d=math.max(d,v.Depth()) end
+              return d
+            end
             function c:SetText(t) self.text=t end
-            function c:DisableHitTest() end
+            function c:DisableHitTest() self.noHit=true end
+            function c:EnableHitTest() self.noHit=false end
+            function c:UseAlphaHitTest(v) self.alphaHit=v end
+            function c:SetSolidColor(v) self.color=v end
             function c:Hide() self.hidden=true end
             function c:Show() self.hidden=false end
             function c:SetNewClipToWidth(v) assert(type(v)=='boolean') end
+            table.insert(controls,c)
             return c
           end
-          frame=control()
+          frame=control(); frame.Width:Set(1568); frame.Height:Set(882)
           function GetFrame() return frame end
           function GetFocusArmy() return 1 end
           function GetMouseWorldPos() return {42,0,99} end
-          function LOG(s) end
-          function WARN(s) error(s) end
+          function LOG(s) table.insert(messages,s) end
+          function WARN(s) table.insert(messages,s) end
           function SimCallback(data,selection) assert(selection==true); table.insert(sent,data) end
-          view={HandleEvent=function(self,event) stockEvents=stockEvents+1; return 'stock' end}
+          view=control(frame); view.Width:Set(1568); view.Height:Set(882); view.Depth:Set(100)
+          view.HandleEvent=function(self,event) stockEvents=stockEvents+1; return 'stock' end
+          function hidden(c)
+            return c.hidden or (c.parent and hidden(c.parent))
+          end
+          function dispatch(x,y,event)
+            local best=false
+            for _,c in ipairs(controls) do
+              if c~=frame and not hidden(c) and not c.noHit and x>=c.Left() and x<c.Right()
+                and y>=c.Top() and y<c.Bottom() and (not best or c.Depth()>best.Depth()) then best=c end
+            end
+            if best and best.HandleEvent then return best:HandleEvent(event) end
+          end
+          function click(c)
+            local x,y=c.Left()+c.Width()/2,c.Top()+c.Height()/2
+            dispatch(x,y,{Type='ButtonPress',Modifiers={Left=true}})
+            dispatch(x,y,{Type='ButtonRelease',Modifiers={Left=true}})
+          end
+          local layout={}
+          function layout.ScaleNumber(n) return math.floor(n*0.8) end
+          function layout.SetWidth(c,w) c.Width:Set(layout.ScaleNumber(w)) end
+          function layout.SetDimensions(c,w,h) c.Width:Set(layout.ScaleNumber(w)); c.Height:Set(layout.ScaleNumber(h)) end
+          function layout.AtLeftTopIn(c,p,x,y)
+            c.Left:Set(function() return p.Left()+layout.ScaleNumber(x) end)
+            c.Top:Set(function() return p.Top()+layout.ScaleNumber(y) end)
+          end
+          function layout.AtRightIn(c,p,x)
+            c.Left:Set(function() return p.Right()-layout.ScaleNumber(x)-c.Width() end)
+          end
+          function layout.AtRightTopIn(c,p,x,y)
+            layout.AtRightIn(c,p,x)
+            c.Top:Set(function() return p.Top()+layout.ScaleNumber(y) end)
+          end
+          function layout.FillParent(c,p)
+            c.Left:Set(p.Left); c.Top:Set(p.Top); c.Width:Set(p.Width); c.Height:Set(p.Height)
+          end
           function import(path)
             if path=='/lua/ui/uiutil.lua' then return {
               bodyFont='font',
-              CreateText=function(parent,text) local c=control(); c.text=text; table.insert(labels,c); return c end,
-              CreateButtonWithDropshadow=function(parent,texture,text) local c=control(); buttons[text]=c; return c end,
+              CreateText=function(parent,text) local c=control(parent); c.text=text; table.insert(labels,c); return c end,
+              CreateButtonWithDropshadow=function(parent,texture,text)
+                local c=control(parent); buttons[text]=c
+                c.HandleEvent=function(self,event)
+                  if event.Type=='ButtonPress' then self.pressed=true
+                  elseif event.Type=='ButtonRelease' and self.pressed then self.pressed=false; self:OnClick() end
+                  return true
+                end
+                return c
+              end,
               ShowInfoDialog=function(parent,text) dialog=text end,
             } end
-            if path=='/lua/maui/layouthelpers.lua' then return {AtLeftTopIn=function() end} end
-            if path=='/lua/maui/group.lua' then return {Group=function() return control() end} end
+            if path=='/lua/maui/layouthelpers.lua' then return layout end
+            if path=='/lua/maui/group.lua' then return {Group=function(parent) overlay=control(parent); return overlay end} end
+            if path=='/lua/maui/bitmap.lua' then return {Bitmap=function(parent) background=control(parent); return background end} end
             if path=='/lua/ui/game/worldview.lua' then return {GetWorldViews=function() return {main=view} end} end
             error(path)
           end
@@ -154,3 +217,32 @@ class PlaytestUITests(unittest.TestCase):
     def test_release_move_has_actual_ui_entry(self):
         self.runlua("buttons['Вывести и Move'].OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
         self.assertEqual(self.ev('sent[1].Args.action'), 'release_move')
+
+    def test_actual_hit_routing_buttons_above_world_and_selection_not_cleared(self):
+        self.runlua("click(buttons['Состав / открыть']); click(buttons['Подробный статус'])")
+        self.assertEqual(self.ev('table.getn(sent)'), 1)
+        self.assertEqual(self.ev('sent[1].Args.action'), 'configure')
+        self.assertIsNotNone(self.ev('dialog'))
+        self.assertEqual(self.ev('stockEvents'), 0)
+        self.assertGreater(self.ev('overlay.Depth()'), self.ev('view.Depth()'))
+
+    def test_panel_right_position_and_background_consumes_empty_space(self):
+        self.assertGreater(self.ev('overlay.Left()'), 1200)
+        self.assertLess(self.ev('overlay.Right()'), 1568)
+        self.assertGreater(self.ev('overlay.Top()'), 300)
+        self.runlua('dispatch(overlay.Left()+2,overlay.Bottom()-2,{Type="ButtonPress",Modifiers={Left=true}})')
+        self.assertEqual(self.ev('stockEvents'), 0)
+        self.assertGreater(self.ev('buttons["Пуск / пауза"].Depth()'), self.ev('background.Depth()'))
+
+    def test_blank_map_keeps_stock_handling_and_hidden_panel_does_not_block(self):
+        self.runlua('dispatch(100,400,{Type="ButtonPress",Modifiers={Left=true}})')
+        self.assertEqual(self.ev('stockEvents'), 1)
+        self.runlua('click(buttons["Auto squads"]); dispatch(overlay.Left()+2,overlay.Top()+2,{Type="ButtonPress",Modifiers={Left=true}})')
+        self.assertEqual(self.ev('stockEvents'), 2)
+        self.runlua('click(buttons["Auto squads"])')
+        self.assertFalse(self.ev('overlay.hidden'))
+
+    def test_click_failure_is_reported_instead_of_silent(self):
+        self.runlua('SimCallback=function() error("test_send_failure") end; click(buttons["Состав / открыть"])')
+        self.assertIn('click_failed action=configure', self.ev('messages[table.getn(messages)]'))
+        self.assertEqual(self.ev('stockEvents'), 0)

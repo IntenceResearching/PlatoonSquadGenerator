@@ -12,7 +12,11 @@ local function Publish(message)
     Sync.SquadAssemblyPlaytest={army=army, text=runtime:Status(army), message=message}
 end
 function Request(Runtime, source, action, units, point)
-    if not Authorized(source) then return end
+    if not Authorized(source) then
+        WARN('[PSG_PLAYTEST] request_rejected unauthorized_source')
+        return
+    end
+    LOG('[PSG_PLAYTEST] request action=' .. tostring(action))
     if not runtime then
         runtime=Runtime.New(); army=source
         ForkThread(function()
