@@ -730,6 +730,14 @@ function Methods:Action(army, action, units, point, data)
         if not addressed then return Msg('group_unavailable') end
         if data.expectedRevision~=nil and data.expectedRevision~=addressed.revision then return Msg('revision_conflict') end
     end
+    if (action=='plans_save' or action=='plans_delete') and data.editorEntityId~=nil then
+        if not addressed or size(units)~=1 or not own(units[1],army)
+            or units[1]:GetEntityId()~=data.editorEntityId then return Msg('editor_selection_mismatch') end
+        local binding=self.bindings[units[1]]
+        if not binding or binding.group~=addressed or not self:GuardValid(binding) then
+            return Msg('editor_selection_mismatch')
+        end
+    end
     if action=='auto_scan' then
         if type(data.value)~='boolean' then return Msg('invalid_plan') end
         local scan=self:AutoScanState()

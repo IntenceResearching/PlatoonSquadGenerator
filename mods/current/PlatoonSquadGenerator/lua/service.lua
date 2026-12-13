@@ -8,18 +8,21 @@ local function Authorized(source)
     return n==1
 end
 local lastStatusWarning=false
+-- Sync is an engine-owned per-tick envelope, not durable request storage.
+local saveReplies={}
 local function Publish(message,requestId,groupId)
     if not runtime or not army then return end
     local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army,groupId),runtime:Counters(army),runtime:Groups(army) end)
     if ok then
-        local previous=Sync.SquadAssemblyPlaytest
         local tick=GetGameTick()
-        local replies=previous and previous.replyTick==tick and previous.replies or {}
+        local replies={}
+        for _,reply in ipairs(saveReplies) do table.insert(replies,reply) end
         local payload={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId}
         if requestId then
             if table.getn(replies)>=8 then table.remove(replies,1) end
             table.insert(replies,{army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId})
         end
+        saveReplies=replies
         payload.replies=replies; payload.replyTick=tick
         Sync.SquadAssemblyPlaytest=payload
         lastStatusWarning=false

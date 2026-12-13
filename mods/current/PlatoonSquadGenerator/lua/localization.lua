@@ -572,13 +572,13 @@ local compactRows={
         tip_groups_previous='Previous groups. Mouse wheel over a row scrolls the list.',tip_groups_next='Next groups. Mouse wheel over a row scrolls the list.'}}
 for language,values in pairs(compactRows) do for key,value in pairs(values) do L[language][key]=value end end
 local productionReadiness={
-    ru={production_starting='Запрошено включение. Актуальный статус — выше.',production_stopping='Запрошено выключение. Актуальный статус — выше.',prod_waiting_plan='ожидание сохранённого состава',prod_group_paused='сбор группы приостановлен',prod_list_completed='список выполнен',
+    ru={editor_selection_mismatch='Выделение не соответствует группе черновика. Выберите её основную фабрику или Guard-помощника; состав не записан.',production_starting='Запрошено включение. Актуальный статус — выше.',production_stopping='Запрошено выключение. Актуальный статус — выше.',prod_waiting_plan='ожидание сохранённого состава',prod_group_paused='сбор группы приостановлен',prod_list_completed='список выполнен',
         prod_waiting_dispatch_route='состав заказан; нет маршрута отправки',prod_waiting_rally='юниты заказаны; сбор ждёт rally',
         prod_candidate_released='стоп: очередь кандидата изменилась; без повторных заказов',
         prod_candidate_timeout='стоп: кандидат не собрался; без повторных заказов',
         prod_rally_changed='стоп: rally изменён, кандидаты отпущены',
         tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики, независимо от готовности отправки. Не требует точек временного редактора мода. Не меняет repeat, паузу или Guard. Неизвестный результат и потеря кандидатов по очереди/таймауту останавливают новые заказы.'},
-    en={production_starting='Enable requested. See current status above.',production_stopping='Disable requested. See current status above.',prod_waiting_plan='waiting for a saved composition',prod_group_paused='group collection paused',prod_list_completed='list completed',
+    en={editor_selection_mismatch='Selection does not match the draft group. Select its primary factory or Guard assistant; composition was not written.',production_starting='Enable requested. See current status above.',production_stopping='Disable requested. See current status above.',prod_waiting_plan='waiting for a saved composition',prod_group_paused='group collection paused',prod_list_completed='list completed',
         prod_waiting_dispatch_route='demand covered; dispatch awaits mod route',prod_waiting_rally='demand covered; assembly awaits rally',
         prod_candidate_released='stopped: candidate queue changed; no blind replacement',
         prod_candidate_timeout='stopped: candidate assembly timed out; no blind replacement',

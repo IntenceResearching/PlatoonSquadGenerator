@@ -21,15 +21,33 @@ local function Send(action,point,extra)
         S.notice:SetText(T('dirty')); return
     end
     local args=extra or {}; args.action=action; args.point=point
+    if action=='plans_save' or action=='plans_delete' then
+        -- The draft belongs to its original group, never to whichever periodic
+        -- snapshot/factory selection happened to arrive last.
+        if not S.draftGroup or S.draftGroup~=S.snapshot.id then S.notice:SetText(T('editor_selection_mismatch')); return end
+        local selected=GetSelectedUnits() or {}
+        if table.getn(selected)==1 then
+            local id=selected[1]:GetEntityId()
+            local belongs=id==S.snapshot.entityId
+            for _,group in ipairs(S.groups) do
+                if group.id==S.draftGroup then
+                    for _,factory in ipairs(group.factories or {}) do if factory.entityId==id then belongs=true end end
+                end
+            end
+            if not belongs then S.notice:SetText(T('editor_selection_mismatch')); return end
+            args.editorEntityId=id
+        end
+        args.groupId=S.draftGroup
+    end
     if action=='plans_save' or action=='plans_delete' then args.expectedRevision=args.expectedRevision or S.draftRevision end
     if not args.groupId and S.snapshot.id and action~='focus' and action~='configure' and action~='power' and action~='auto_scan' then args.groupId=S.snapshot.id end
     if action=='plans_save' or action=='plans_delete' then
         if S.pendingSave then S.notice:SetText(T('save_waiting')); return end
         S.requestId=(S.requestId or 0)+1; args.requestId=S.requestId
-        S.pendingSave={id=S.requestId,version=S.editVersion or 0,group=S.snapshot.id}; S.saveWait=0
+        S.pendingSave={id=S.requestId,version=S.editVersion or 0,group=S.draftGroup}; S.saveWait=0
     end
     if action~='focus' then S.armed=false end
-    LOG('[PSG_PLAYTEST_UI] send action=' .. action)
+    LOG('[PSG_PLAYTEST_UI] send action=' .. action .. ' group=' .. tostring(args.groupId) .. ' draft=' .. tostring(S.draftGroup) .. ' selected=' .. tostring(args.editorEntityId) .. ' request=' .. tostring(args.requestId))
     local ok,err=pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=args},true)
     if not ok then S.pendingSave=false; error(err) end
 end
@@ -557,7 +575,11 @@ function Create(metadata)
     end}
     S.Render=function()
         local s=S.snapshot
-        S.title:SetText(S.tab=='overview' and 'Fabric Manager' or S.tab=='squads' and 'Squad Editor' or S.tab=='native_route' and T('native_route_preview') or 'Squad Manager')
+        local title=S.tab=='overview' and 'Fabric Manager' or S.tab=='squads' and 'Squad Editor' or S.tab=='native_route' and T('native_route_preview') or 'Squad Manager'
+        if S.tab~='groups' and S.snapshot.id then
+            title=title .. ' | G#' .. tostring(S.draftGroup or S.snapshot.id) .. ' / F#' .. tostring(S.snapshot.entityId or '?')
+        end
+        S.title:SetText(title)
         S.panel.Width:Set(S.Layout.ScaleNumber(S.tab=='squads' and S.editorWidth or S.tab=='overview' and S.managerWidth or 360))
         S.groupOffset=math.min(S.groupOffset,math.max(0,math.floor((table.getn(S.groups)-1)/S.groupSlots)*S.groupSlots))
         for i,cell in ipairs(S.groupCells) do
