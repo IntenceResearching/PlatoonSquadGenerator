@@ -6,3 +6,6 @@ audio/
 
 # Local Python mock-test environment.
 .venv/
+
+# Local compiler sources and build scratch.
+.cache/

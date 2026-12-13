@@ -1,0 +1,40 @@
+-- Entry point refuses multiple humans, observers, and requests from AI armies.
+local runtime = false
+local army = false
+local function Authorized(source)
+    if type(source)~='number' or not ArmyBrains or not ArmyBrains[source] or not ArmyBrains[source].Human then return false end
+    local n=0
+    for _, brain in pairs(ArmyBrains) do if brain.Human then n=n+1 end end
+    return n==1
+end
+local function Publish(message)
+    if not runtime or not army then return end
+    Sync.SquadAssemblyPlaytest={army=army, text=runtime:Status(army), message=message}
+end
+function Request(Runtime, source, action, units, point)
+    if not Authorized(source) then return end
+    if not runtime then
+        runtime=Runtime.New(); army=source
+        ForkThread(function()
+            while true do
+                WaitTicks(10)
+                if Authorized(army) then
+                    runtime:Tick()
+                    local ok,err=pcall(Publish)
+                    if not ok then WARN('[PSG_PLAYTEST] status_failed: ' .. tostring(err)) end
+                else
+                    for _,g in ipairs(runtime.groups) do
+                        if g.enabled and not g.fault then runtime:Fail(g,'human_army_changed') end
+                    end
+                end
+            end
+        end)
+    end
+    local ok, message=pcall(function() return runtime:Action(source,action,units,point) end)
+    if not ok then
+        local g=runtime.current[source]
+        if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
+        message='Ошибка действия. Группа остановлена; подробности в game.log [PSG_PLAYTEST].'
+    end
+    Publish(message)
+end

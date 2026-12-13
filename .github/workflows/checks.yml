@@ -22,4 +22,5 @@ jobs:
       - name: Check reproducible archive
         run: |
           python tools/package_squad_preview.py
-          git diff --exit-code -- SquadAssemblyPreview-01.zip
+          python tools/package_squad_playtest.py
+          git diff --exit-code -- SquadAssemblyPreview-01.zip SquadAssemblyPlaytest-01.zip
