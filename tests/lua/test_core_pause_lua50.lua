@@ -1,5 +1,5 @@
 -- Pure Lua 5.0 bookkeeping smoke test, not an engine integration test.
-local Core = dofile('SquadAssembly/lua/squad_core.lua')
+local Core = dofile('mods/legacy/SquadAssembly/lua/squad_core.lua')
 local model = assert(Core.New({maxTrackedUnits=20, maxBufferedUnits=20}))
 assert(model:Configure('10', 1, {{blueprint='tank',count=1}}))
 assert(model:OnStart('10', '101', 1, 'tank', true))

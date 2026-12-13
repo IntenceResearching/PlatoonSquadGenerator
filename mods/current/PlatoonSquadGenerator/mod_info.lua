@@ -1,0 +1,13 @@
+name = "Platoon Squad Generator"
+uid = "platoon_squad_generator_12"
+version = 12
+author = "MacJoystick"
+copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
+github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+description = "Platoon Squad Generator assembles newly produced units into arbitrary squads and repeatedly dispatches them along your Move or Patrol routes. Enable it on a selected factory without pausing production. Use the queue snapshot as a starting point or choose exact unit types and counts yourself; arrange multiple compositions in a repeating sequence with individual repeat counts, shared or separate routes, and native wide or column formations. A small counter above each main factory shows arrived units versus the current squad size, including overflow with yellow/red numerators. The compact tabbed RU/EN panel shows missing units, routes and pending composition changes. Factory rally uses native behavior; production queues, repeat, assistants' Guard and standard control groups remain under player control. Only units observed being built by explicitly connected factories are considered. Sent or explicitly withdrawn units are never reclaimed. License: MIT; see LICENSE. Attribution: original mod author: MacJoystick (https://github.com/IntenceResearching). AI disclosure: substantial AI assistance in analysis, implementation, tests, documentation and packaging; MacJoystick defines the gameplay and provides in-game testing. FAF/Gas Powered Games hooked files retain original copyrights. Compatibility: one-human single-player skirmish; multiplayer and save/load are not established. Version 12 gameplay and UI require in-game validation; mock checks do not prove native engine behavior."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = { "platoon_squad_generator_11", "platoon_squad_generator_10", "platoon_squad_generator_09", "platoon_squad_generator_08", "platoon_squad_generator_07", "platoon_squad_generator_06", "platoon_squad_generator_05", "platoon_squad_generator_04", "platoon_squad_assembly_playtest_01", "platoon_squad_assembly_preview_01", "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10", "platoon_factory_probe_auto_11" }

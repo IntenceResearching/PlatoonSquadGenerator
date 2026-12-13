@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from lupa.lua51 import LuaRuntime
 
-SOURCE = (Path(__file__).resolve().parents[1] / 'SquadAssembly/lua/squad_core.lua').read_text()
+SOURCE = (Path(__file__).resolve().parents[1] / 'mods/legacy/SquadAssembly/lua/squad_core.lua').read_text()
 
 class PauseAndTemplateTests(unittest.TestCase):
     def setUp(self):

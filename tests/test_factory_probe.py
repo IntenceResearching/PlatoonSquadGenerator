@@ -5,10 +5,10 @@ from pathlib import Path
 from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBE = (ROOT / 'FactoryProbe/lua/sim/factory_probe.lua').read_text()
-HOOK = (ROOT / 'FactoryProbe/hook/lua/SimCallbacks.lua').read_text()
-UI_HOOK = (ROOT / 'FactoryProbe/hook/lua/keymap/misckeyactions.lua').read_text()
-KEY_REFRESH = (ROOT / 'FactoryProbe/hook/lua/ui/game/gamemain.lua').read_text()
+PROBE = (ROOT / 'mods/legacy/FactoryProbe/lua/sim/factory_probe.lua').read_text()
+HOOK = (ROOT / 'mods/legacy/FactoryProbe/hook/lua/SimCallbacks.lua').read_text()
+UI_HOOK = (ROOT / 'mods/legacy/FactoryProbe/hook/lua/keymap/misckeyactions.lua').read_text()
+KEY_REFRESH = (ROOT / 'mods/legacy/FactoryProbe/hook/lua/ui/game/gamemain.lua').read_text()
 
 PRELUDE = r'''
 logs = {}

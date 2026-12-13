@@ -4,15 +4,17 @@ import unittest
 from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD = ROOT / 'PlatoonSquadGenerator'
+MOD = ROOT / 'mods/current/PlatoonSquadGenerator'
 
 
 class PlaytestRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.lua.globals().L = self.lua.execute((MOD / 'lua/localization.lua').read_text())
         self.lua.globals().Runtime = self.lua.execute((MOD / 'lua/runtime.lua').read_text())
         self.lua.execute('''
           now=0; calls={}; logs={}; Sync={}; threads={}
+          __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
           categories={FACTORY='factory',MOBILE='mobile',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
           ScenarioInfo={size={512,512}}
@@ -28,10 +30,12 @@ class PlaytestRuntimeTests(unittest.TestCase):
             local u={id=id,army=army or 1,factory=isfactory or false,mobile=not isfactory,
               pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
               q={},fraction=1}
+            function u:CanBuild(bp) return bp=='tank' or bp=='scout' or bp=='engineer' end
             function u:GetArmy() return self.army end
             function u:GetEntityId() return self.id end
             function u:GetBlueprint() return {BlueprintId=self.bp} end
             function u:GetGuardedUnit() return self.guard end
+            function u:GetRallyPoint() return self.rally end
             function u:GetCommandQueue() return self.q end
             function u:GetPosition() return self.pos end
             function u:IsPaused() return self.paused end
@@ -48,6 +52,15 @@ class PlaytestRuntimeTests(unittest.TestCase):
             end
             return u
           end
+          factoryCalls={}; cleared={}
+          function IssueClearFactoryCommands(units) table.insert(factoryCalls,{'clear',units}) end
+          function IssueFactoryRallyPoint(units,p)
+            table.insert(factoryCalls,{'set',units,p})
+            for _,u in ipairs(units) do u.rally={p[1],p[2],p[3]} end
+          end
+          function IssueClearCommands(units)
+            for _,u in ipairs(units) do table.insert(cleared,u); u.q={} end
+          end
           function IssueMove(units,p)
             table.insert(calls,{'rally',units,p})
             for _,u in ipairs(units) do u.q={{commandType=2,x=p[1],y=p[2],z=p[3]}} end
@@ -59,14 +72,17 @@ class PlaytestRuntimeTests(unittest.TestCase):
           end
           rt=Runtime.New(); root=make(10,true); template(root)
           assert(rt:Configure(1,root)); g=rt.current[1]
-          function action(name,units,p) return rt:Action(1,name,units or {},p) end
+          function action(name,units,p) return L.Message(rt:Action(1,name,units or {},p),'ru') end
           function setup()
             action('rally',{}, {50,0,50}); action('move',{}, {100,0,100})
-            action('patrol',{}, {120,0,120}); action('toggle')
+            action('patrol',{}, {120,0,120})
           end
           function build(f,id,bp)
             local u=make(id,false); u.bp=bp or 'tank'; u.pos={30,0,20}
-            f:Event('start',u); f:Event('built',u); return u
+            f:Event('start',u); f:Event('built',u)
+            local rally=f.rally or (f.guard and f.guard.rally)
+            if rally then u.q={{commandType=2,x=rally[1],y=rally[2],z=rally[3]}} end
+            return u
           end
           function arrive(u) u.pos={50,0,50}; u.q={} end
         ''')
@@ -83,17 +99,17 @@ class PlaytestRuntimeTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.sent'), 2)
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
-        self.assertEqual(self.ev('table.getn(calls)'), 8)
-        self.assertEqual(self.ev('calls[3][1]'), 'move')
-        self.assertEqual(self.ev('calls[4][1]'), 'patrol')
-        self.assertEqual(self.ev('calls[7][2][1].id'), 103)
+        self.assertEqual(self.ev('table.getn(calls)'), 4)
+        self.assertEqual(self.ev('calls[1][1]'), 'move')
+        self.assertEqual(self.ev('calls[2][1]'), 'patrol')
+        self.assertEqual(self.ev('calls[3][2][1].id'), 103)
         self.assertEqual(self.ev('table.getn(root.q)'), 2)
         self.assertTrue(self.ev('root.paused'))
 
     def test_incomplete_batch_waits(self):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
         self.assertEqual(self.ev('g.sent'), 0)
-        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
 
     def test_stock_exit_attached_distance_and_orders_not_replaced(self):
         self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick()')
@@ -103,7 +119,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.runlua('a.pos={30,0,20}; a.q={{commandType=16}}; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.runlua('a.q={}; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
 
     def test_release_and_replacement_without_stopping_factory(self):
         self.runlua('''
@@ -112,8 +128,8 @@ class PlaytestRuntimeTests(unittest.TestCase):
           c=build(root,103); now=60; rt:Tick(); arrive(c); rt:Tick()
         ''')
         self.assertEqual(self.ev('g.sent'), 1)
-        self.assertEqual(self.ev('calls[4][2][1].id'), 102)
-        self.assertEqual(self.ev('calls[4][2][2].id'), 103)
+        self.assertEqual(self.ev('calls[1][2][1].id'), 102)
+        self.assertEqual(self.ev('calls[1][2][2].id'), 103)
         self.assertEqual(self.ev('g.released'), 1)
 
     def test_mixed_release_is_all_or_nothing(self):
@@ -152,7 +168,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(g.units)'), 1)
         self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.runlua("action('toggle'); rt:Tick()")
-        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
 
     def test_disable_callbacks_inert_and_reconfigure_no_old_units(self):
         self.runlua("setup(); a=build(root,101); action('disable'); b=build(root,102); template(root); rt:Configure(1,root); c=build(root,103)")
@@ -169,7 +185,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertIn('native_failure', self.ev('g.fault'))
-        self.assertEqual(self.ev('table.getn(calls)'), 3)
+        self.assertEqual(self.ev('table.getn(calls)'), 1)
 
     def test_external_orders_during_rally_release_not_overwritten(self):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); a.q={{commandType=10,x=99,z=99}}; rt:Tick()')
@@ -180,7 +196,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
     def test_stuck_rally_expires_without_retry(self):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); now=1900; rt:Tick()')
         self.assertEqual(self.ev('g.released'), 1)
-        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
 
     def test_outside_template_ignored(self):
         self.runlua("a=build(root,101,'other')")
@@ -200,19 +216,18 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(rt.groups)'), 1)
         self.assertEqual(self.ev('table.getn(g.route)'), 2)
 
-    def test_bad_snapshot_and_nonpaused_factory_not_enrolled(self):
-        for change in ('f.paused=false', 'f.q={}', 'f.q={{commandType=10}}', "f.q[4]={commandType=7,blueprintId='tank'}"):
-            with self.subTest(change=change):
-                self.runlua('f=make(30,true); template(f); ' + change + '; rt:Configure(1,f)')
-                self.assertEqual(self.ev('table.getn(rt.groups)'), 1)
+    def test_running_and_empty_factory_can_be_enrolled_without_pause(self):
+        self.runlua("f=make(30,true); f.paused=false; rt:Configure(1,f)")
+        self.assertEqual(self.ev('table.getn(rt.groups)'),2)
+        self.assertEqual(self.ev('table.getn(rt.current[1].template)'),0)
+        self.assertFalse(self.ev('f.paused'))
 
-    def test_point_validation_and_paused_route_edit(self):
+    def test_point_validation_and_live_route_edit(self):
         self.runlua("action('rally',{}, {-1,0,0}); action('move',{}, {0/0,0,10})")
         self.assertIsNone(self.ev('g.rally'))
-        self.assertEqual(self.ev('table.getn(g.route)'), 0)
         self.runlua("setup(); action('clear'); action('rally',{}, {90,0,90})")
-        self.assertEqual(self.ev('g.rally[1]'), 50)
-        self.assertEqual(self.ev('table.getn(g.route)'), 2)
+        self.assertEqual(self.ev('g.rally[1]'),90)
+        self.assertEqual(self.ev('table.getn(g.route)'),0)
 
     def test_formation_switch_and_move_before_patrol(self):
         self.runlua("action('formation'); action('patrol',{}, {90,0,90}); action('move',{}, {100,0,100})")
@@ -241,39 +256,29 @@ class PlaytestRuntimeTests(unittest.TestCase):
 
     def test_status_contains_progress_and_counters(self):
         self.runlua('setup(); a=build(root,101)')
-        text = self.ev('rt:Status(1)')
+        text = self.ev("L.Summary(rt:Snapshot(1),'ru')")
         self.assertIn('tank: 1/2', text)
         self.assertIn('РАБОТА', text)
 
 
-    def test_game_28262988_late_first_rally_can_finish_configuration(self):
-        self.runlua("""
-          action('patrol',{}, {100,0,100}); action('patrol',{}, {120,0,120})
-          message=action('toggle'); assert(g.paused)
-          produced={}
-          for i=1,5 do produced[i]=build(root,100+i) end
-          rallyMessage=action('rally',{}, {50,0,50})
-          assert(g.rally and table.getn(g.units)==5)
-          action('toggle'); now=30; rt:Tick()
-          for _,u in ipairs(produced) do arrive(u) end
-          rt:Tick(); rt:Tick()
-        """)
-        self.assertIn('Не задана точка сбора',self.ev('message'))
-        self.assertEqual(self.ev('g.sent'),2)
-        self.assertEqual(self.ev('table.getn(g.units)'),1)
+    def test_late_rally_releases_old_candidates_without_new_unit_move(self):
+        self.runlua("a=build(root,101); action('rally',{}, {50,0,50})")
+        self.assertEqual(self.ev('table.getn(g.units)'),0)
+        self.assertEqual(self.ev('g.released'),1)
+        self.assertEqual(self.ev('table.getn(calls)'),0)
 
     def test_missing_step_reports_rally_and_route_separately(self):
-        self.assertIn('Точка сбора',self.ev('rt:NextStep(1)'))
+        self.assertEqual(self.ev('rt:Snapshot(1).step'),'step_rally')
         self.runlua("action('rally',{}, {50,0,50})")
-        self.assertIn('маршрут пуст',self.ev("action('toggle')"))
-        self.assertIn('Move/Patrol',self.ev('rt:NextStep(1)'))
+        self.assertEqual(self.ev('rt:Snapshot(1).step'),'step_route')
         self.runlua("action('patrol',{}, {100,0,100})")
-        self.assertIn('Готово к запуску',self.ev('rt:NextStep(1)'))
+        self.assertEqual(self.ev('rt:Snapshot(1).step'),'step_running')
 
-    def test_existing_rally_with_unit_already_sent_there_cannot_relocate(self):
-        self.runlua("setup(); a=build(root,101); now=30; rt:Tick(); action('toggle'); action('rally',{}, {80,0,80})")
-        self.assertEqual(self.ev('g.rally[1]'),50)
+    def test_existing_rally_relocation_preserves_old_unit_orders(self):
+        self.runlua("setup(); a=build(root,101); now=30; rt:Tick(); action('rally',{}, {80,0,80})")
+        self.assertEqual(self.ev('g.rally[1]'),80)
         self.assertEqual(self.ev('a.q[1].x'),50)
+        self.assertEqual(self.ev('table.getn(g.units)'),0)
 
     def test_bind_root_and_assistant_then_repeat_is_idempotent(self):
         self.runlua("a=make(11,true); a.guard=root; action('bind',{root,a}); action('bind',{a})")

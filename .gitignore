@@ -9,3 +9,9 @@ audio/
 
 # Local compiler sources and build scratch.
 .cache/
+
+# Large/private game inputs: keep summaries in docs/evidence instead.
+/replays/*
+!/replays/README.md
+/logs/*
+!/logs/README.md

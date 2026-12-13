@@ -6,12 +6,12 @@ import unittest
 from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = (ROOT/'SquadAssembly/lua/squad_core.lua').read_text()
-SIM = (ROOT/'SquadAssembly/lua/sim/preview.lua').read_text()
-SIM_HOOK = (ROOT/'SquadAssembly/hook/lua/SimCallbacks.lua').read_text()
-UI = (ROOT/'SquadAssembly/lua/ui/preview.lua').read_text()
-UI_HOOK = (ROOT/'SquadAssembly/hook/lua/UserSync.lua').read_text()
-BUTTON_HOOK = (ROOT/'SquadAssembly/hook/lua/ui/game/gamemain.lua').read_text()
+CORE = (ROOT/'mods/legacy/SquadAssembly/lua/squad_core.lua').read_text()
+SIM = (ROOT/'mods/legacy/SquadAssembly/lua/sim/preview.lua').read_text()
+SIM_HOOK = (ROOT/'mods/legacy/SquadAssembly/hook/lua/SimCallbacks.lua').read_text()
+UI = (ROOT/'mods/legacy/SquadAssembly/lua/ui/preview.lua').read_text()
+UI_HOOK = (ROOT/'mods/legacy/SquadAssembly/hook/lua/UserSync.lua').read_text()
+BUTTON_HOOK = (ROOT/'mods/legacy/SquadAssembly/hook/lua/ui/game/gamemain.lua').read_text()
 
 class SimPreviewTests(unittest.TestCase):
     def setUp(self):

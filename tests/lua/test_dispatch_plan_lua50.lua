@@ -1,5 +1,5 @@
 -- Standard Lua 5.0 only: this does not test FAF or engine orders.
-local Plan = dofile('SquadAssembly/lua/dispatch_plan.lua')
+local Plan = dofile('mods/legacy/SquadAssembly/lua/dispatch_plan.lua')
 local plan = assert(Plan.New({'101','102'}, {1,0,2}, {
     {action='move', position={3,0,4}},
     {action='patrol', position={5,0,6}},

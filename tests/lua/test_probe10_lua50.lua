@@ -24,7 +24,7 @@ local root = unit('0010')
 local assistant = unit('11'); assistant.guard = root
 local product = unit('00099')
 ArmyBrains = { { Human = true, GetListOfUnits = function() return { root, assistant } end } }
-dofile('FactoryProbeAuto10/lua/sim/auto_probe.lua')
+dofile('mods/legacy/FactoryProbeAuto10/lua/sim/auto_probe.lua')
 pcall(Run)
 assert(assistant.callbacks.start and assistant.callbacks.built)
 assistant.callbacks.start(assistant, product)

@@ -1,0 +1,444 @@
+-- UI-only RU/EN dictionaries, selected by FAF __language. English fallback.
+local L={}
+L.ru={
+    ["AttackFormation"]="Широкий строй",
+    ["GrowthFormation"]="Колонный строй",
+    ["action_failed"]="Ошибка действия. Группа остановлена; подробности в game.log.",
+    ["add_plan"]="+ Состав",
+    ["advanced"]="Ещё",
+    ["apply_now"]="Применить составы сейчас",
+    ["apply_warning"]="Сменить текущий состав? Лишние типы выйдут из учёта без изменения приказов. Нажмите ещё раз для подтверждения.",
+    ["auto_panel"]="Автоотряды",
+    ["bind"]="Ассистенты +",
+    ["bound"]="Новых ассистентов: %s. Уже подключено: %s.",
+    ["cancel"]="Выбор точки отменён.",
+    ["catalogue_hint"]="Типы подключённых фабрик",
+    ["clear"]="Очистить маршрут",
+    ["click_error"]="Ошибка кнопки: %s. См. game.log.",
+    ["column"]="Колонный",
+    ["composition_hint"]="Произвольный состав · без ролей и тегов",
+    ["configure"]="Включить автоотряды",
+    ["counters"]="Фабрик: %s | Комплектов: %s",
+    ["counts"]="%s: %s/%s (готово %s)",
+    ["delete_plan"]="Удалить состав",
+    ["details"]="Список точек",
+    ["dirty"]="Есть несохранённые изменения",
+    ["disable"]="Выключить",
+    ["dispatch_ready"]="Готов к отправке",
+    ["down"]="Ниже",
+    ["empty_plan"]="Пустой состав — добавьте юнитов",
+    ["factory_lifecycle_changed"]="Фабрика уничтожена, передана или захвачена.",
+    ["factory_or_guard_changed"]="Фабрика или Guard изменились. Выключите группу и настройте заново.",
+    ["factory_rally_changed"]="Штатный rally изменён вне мода. Настройте группу заново.",
+    ["fault"]="Аварийная остановка: %s. Выключите группу и настройте заново.",
+    ["formation"]="Сменить строй",
+    ["formation_set"]="Строй: %s",
+    ["group"]="Группа %s: %s",
+    ["invalid_plan"]="Некорректный состав. Выберите доступные типы и количества; лимит — 512 юнитов, 32 типа, 16 составов.",
+    ["list_hint"]="Все точки перечислены в панели ниже.",
+    ["list_title"]="Состав и точки (прокрутка)",
+    ["m01"]="Выделите одну свою главную фабрику без Guard. Пауза не нужна.",
+    ["m03"]="Очередь не прочитана: задайте произвольный состав вручную.",
+    ["m04"]="Лимит настроек этой тестовой партии (256). Начните новую партию.",
+    ["m05"]="Включено. Проверьте состав из очереди; производство не остановлено. Добавьте маршрут.",
+    ["m06"]="Нет выделения.",
+    ["m07"]="Выделите одну фабрику.",
+    ["m08"]="Сначала включите автоотряды на главной фабрике.",
+    ["m09"]="Группа удалена из учёта. Производство и приказы не изменены.",
+    ["m10"]="Не задана точка сбора. Нажмите «Rally фабрики», затем ЛКМ по карте. Маршрут не заменяет сбор.",
+    ["m11"]="Сбор задан, но маршрут пуст. Нажмите Move или Patrol, затем ЛКМ по карте.",
+    ["m12"]="Выделите ассистирующие фабрики.",
+    ["m13"]="В выделении повторяется фабрика. Никто не подключён.",
+    ["m14"]="В выделении есть не своя фабрика. Выберите только свои фабрики-ассистенты.",
+    ["m15"]="Фабрика уже занята другой группой. Никто не перепривязан.",
+    ["m16"]="Ассистент не помогает главной: задайте ему обычный Guard на главную, затем «Ассистенты +».",
+    ["m17"]="Выбрана только главная. Выделите другие фабрики, задайте Guard на главную и нажмите «Ассистенты +».",
+    ["m19"]="Некорректная точка или точка вне карты.",
+    ["m21"]="Лимит маршрута — 32 точки.",
+    ["m22"]="Move должен идти перед Patrol. Очистите маршрут для перестройки.",
+    ["m24"]="Маршрут очищен. Уже отправленные отряды не затронуты.",
+    ["m26"]="Некорректная точка вывода.",
+    ["m27"]="Выделите кандидатов этой группы.",
+    ["m28"]="Смешанное или чужое выделение: никто не выведен.",
+    ["m29"]="Юниты выведены; новый Move передан. Остальные ждут замену.",
+    ["m30"]="Статус обновлён.",
+    ["marker_move"]="M",
+    ["marker_patrol"]="P",
+    ["marker_rally"]="С",
+    ["minus"]="−",
+    ["missing_item"]="Нужно: %s ×%s",
+    ["more"]="Продолжение в статусе и game.log.",
+    ["move"]="Маршрут: Move +",
+    ["next"]=">",
+    ["no_group"]="Сначала включите автоотряды на фабрике.",
+    ["no_rally"]="Rally фабрики: НЕ ЗАДАН",
+    ["no_route"]="Маршрут пуст",
+    ["none"]="Нет группы",
+    ["off"]="ВЫКЛ",
+    ["opened"]="Открыта группа %s. Составы можно менять без выключения.",
+    ["overview"]="Сбор",
+    ["patrol"]="Маршрут: Patrol +",
+    ["paused"]="Автоотправка выключена. Производство и штатный rally продолжаются.",
+    ["pending_note"]="Есть изменения для следующего отряда",
+    ["pick"]="Укажите %s: ЛКМ по карте. ПКМ — отмена.",
+    ["pick_unit"]="Выберите тип, затем + / −",
+    ["plan_label"]="Состав %s · повтор %s",
+    ["plan_progress"]="Состав %s · %s/%s",
+    ["plans_pending"]="Изменения сохранены для следующего отряда; текущий состав не изменён.",
+    ["plans_saved"]="Составы сохранены. Повтор последовательности автоматический.",
+    ["plus"]="+",
+    ["point"]="%s: %.1f, %.1f",
+    ["point_set"]="Точка %s: %.1f, %.1f.",
+    ["power"]="Автоотряды: вкл / выкл",
+    ["power_off"]="Автоотряды: ВЫКЛ",
+    ["power_on"]="Автоотряды: ВКЛ",
+    ["previous"]="<",
+    ["queue_diff"]="Очередь отличается · состав не меняется сам",
+    ["queue_read"]="Из очереди",
+    ["rally"]="Rally фабрики",
+    ["release"]="Вывести выбранных",
+    ["release_move"]="Вывести и Move",
+    ["released"]="Выведено: %s. Теперь задайте обычный приказ. Остальные ждут замену.",
+    ["repeat_label"]="Повторов: %s",
+    ["route_clear_own"]="Очистить свой маршрут",
+    ["route_delete"]="Удалить точку",
+    ["route_hint"]="ЛКМ — точка · ПКМ — отмена",
+    ["route_own"]="Маршрут этого состава",
+    ["route_scope"]="Маршрут: общий / свой",
+    ["route_shared"]="Общий маршрут",
+    ["route_tab"]="Маршрут",
+    ["running"]="РАБОТА",
+    ["save_plans"]="Применить",
+    ["sending"]="Запрос: %s",
+    ["sequence_hint"]="Порядок карточек → повтор по кругу",
+    ["squads"]="Составы",
+    ["started"]="Автоотправка включена. Производство остаётся под вашим управлением.",
+    ["state_fault"]="ОШИБКА",
+    ["state_off"]="ВЫКЛ",
+    ["state_paused"]="ПАУЗА",
+    ["state_running"]="РАБОТА",
+    ["step_configure"]="Выберите фабрику → включите автоотряды.",
+    ["step_fault"]="Ошибка: выключите и настройте заново.",
+    ["step_rally"]="Далее: Rally фабрики → ЛКМ по карте.",
+    ["step_route"]="Далее: Move/Patrol → ЛКМ по карте.",
+    ["step_running"]="Сбор включён: полный комплект уйдёт сам.",
+    ["step_start"]="Автоотправка выключена. Включите переключателем.",
+    ["step_template"]="Добавьте произвольный состав во вкладке «Составы».",
+    ["toggle"]="Пуск / пауза",
+    ["up"]="Выше",
+    ["waiting"]="Радиус сбора: %.0f | Выведено: %s",
+    ["waiting_units"]="Ожидаются юниты",
+    ["waypoint"]="%s. %s: %.1f, %.1f",
+    ["wide"]="Широкий",
+    ["withdraw_hint"]="Вывод исключает выбранных из сбора",
+}
+L.en={
+    ["AttackFormation"]="Wide formation",
+    ["GrowthFormation"]="Column formation",
+    ["action_failed"]="Action failed. Group stopped; see game.log.",
+    ["add_plan"]="+ Squad",
+    ["advanced"]="More",
+    ["apply_now"]="Apply compositions now",
+    ["apply_warning"]="Replace the current composition? Removed types leave the buffer without new orders. Click again to confirm.",
+    ["auto_panel"]="Auto squads",
+    ["bind"]="Assistants +",
+    ["bound"]="New assistants: %s. Already connected: %s.",
+    ["cancel"]="Point placement cancelled.",
+    ["catalogue_hint"]="Types from connected factories",
+    ["clear"]="Clear route",
+    ["click_error"]="Button failed: %s. See game.log.",
+    ["column"]="Column",
+    ["composition_hint"]="Arbitrary composition · no roles or tags",
+    ["configure"]="Enable auto squads",
+    ["counters"]="Factories: %s | Squads: %s",
+    ["counts"]="%s: %s/%s (ready %s)",
+    ["delete_plan"]="Delete squad",
+    ["details"]="Waypoint list",
+    ["dirty"]="Unsaved changes",
+    ["disable"]="Disable",
+    ["dispatch_ready"]="Ready to dispatch",
+    ["down"]="Later",
+    ["empty_plan"]="Empty composition — add units",
+    ["factory_lifecycle_changed"]="Factory destroyed, transferred or captured.",
+    ["factory_or_guard_changed"]="Factory or Guard changed. Disable and configure the group again.",
+    ["factory_rally_changed"]="Native factory rally changed outside the mod. Configure the group again.",
+    ["fault"]="Emergency stop: %s. Disable the group and configure it again.",
+    ["formation"]="Change formation",
+    ["formation_set"]="Formation: %s",
+    ["group"]="Group %s: %s",
+    ["invalid_plan"]="Invalid composition. Choose buildable types and counts; limits: 512 units, 32 types, 16 compositions.",
+    ["list_hint"]="All waypoints are listed below in this panel.",
+    ["list_title"]="Composition and waypoints (scroll)",
+    ["m01"]="Select one of your main factories without Guard. No pause needed.",
+    ["m03"]="Queue unavailable: enter an arbitrary composition manually.",
+    ["m04"]="This game has reached the limit of 256 configurations. Start a new game.",
+    ["m05"]="Enabled. Check the queue composition; production is unchanged. Add a route.",
+    ["m06"]="Nothing selected.",
+    ["m07"]="Select one factory.",
+    ["m08"]="Enable auto squads on the main factory first.",
+    ["m09"]="Group removed. Production and existing orders are unchanged.",
+    ["m10"]="Factory rally is not set. Click Factory rally, then left-click the map. A route is not a rally point.",
+    ["m11"]="Rally is set, but the route is empty. Add a Move or Patrol waypoint.",
+    ["m12"]="Select assisting factories.",
+    ["m13"]="A factory occurs twice in the selection. Nothing was connected.",
+    ["m14"]="The selection contains something other than your factories. Select only your assisting factories.",
+    ["m15"]="A factory belongs to another group. Nothing was reassigned.",
+    ["m16"]="An assistant is not guarding the main factory. Give it a normal Guard order first, then click Assistants +.",
+    ["m17"]="Only the main factory is selected. Select other factories, Guard the main factory, then click Assistants +.",
+    ["m19"]="Invalid coordinates or a point outside the map.",
+    ["m21"]="The route is limited to 32 waypoints.",
+    ["m22"]="Move waypoints must precede Patrol. Clear the route to rebuild it.",
+    ["m24"]="Route cleared. Dispatched squads are unchanged.",
+    ["m26"]="Invalid withdrawal target.",
+    ["m27"]="Select gathering units from this group.",
+    ["m28"]="Mixed or foreign selection: no units were withdrawn.",
+    ["m29"]="Units withdrawn and a new Move submitted. The remaining units wait for replacements.",
+    ["m30"]="Status updated.",
+    ["marker_move"]="M",
+    ["marker_patrol"]="P",
+    ["marker_rally"]="R",
+    ["minus"]="−",
+    ["missing_item"]="Need: %s ×%s",
+    ["more"]="See status and game.log for more.",
+    ["move"]="Route: Move +",
+    ["next"]=">",
+    ["no_group"]="Enable auto squads on a factory first.",
+    ["no_rally"]="Factory rally: NOT SET",
+    ["no_route"]="Route empty",
+    ["none"]="No group",
+    ["off"]="OFF",
+    ["opened"]="Opened group %s. Edit compositions without disabling.",
+    ["overview"]="Assembly",
+    ["patrol"]="Route: Patrol +",
+    ["paused"]="Dispatch off. Production and native rally continue.",
+    ["pending_note"]="Changes queued for the next squad",
+    ["pick"]="Place %s: left-click the map; right-click to cancel.",
+    ["pick_unit"]="Choose a unit, then + / −",
+    ["plan_label"]="Squad %s · repeat %s",
+    ["plan_progress"]="Squad %s · %s/%s",
+    ["plans_pending"]="Saved for the next squad; the current composition is unchanged.",
+    ["plans_saved"]="Compositions saved. The sequence repeats automatically.",
+    ["plus"]="+",
+    ["point"]="%s: %.1f, %.1f",
+    ["point_set"]="Point %s: %.1f, %.1f.",
+    ["power"]="Auto squads: on / off",
+    ["power_off"]="Auto squads: OFF",
+    ["power_on"]="Auto squads: ON",
+    ["previous"]="<",
+    ["queue_diff"]="Queue differs · composition stays unchanged",
+    ["queue_read"]="Read queue",
+    ["rally"]="Factory rally",
+    ["release"]="Withdraw selected",
+    ["release_move"]="Withdraw + Move",
+    ["released"]="Withdrawn: %s. You can now give a normal order. Others wait for replacements.",
+    ["repeat_label"]="Repeats: %s",
+    ["route_clear_own"]="Clear own route",
+    ["route_delete"]="Delete waypoint",
+    ["route_hint"]="Left-click: place · right-click: cancel",
+    ["route_own"]="This squad route",
+    ["route_scope"]="Route: shared / own",
+    ["route_shared"]="Shared route",
+    ["route_tab"]="Route",
+    ["running"]="ACTIVE",
+    ["save_plans"]="Apply",
+    ["sending"]="Request: %s",
+    ["sequence_hint"]="Card order → repeat sequence",
+    ["squads"]="Squads",
+    ["started"]="Dispatch enabled. Factory production stays under your control.",
+    ["state_fault"]="FAULT",
+    ["state_off"]="OFF",
+    ["state_paused"]="PAUSED",
+    ["state_running"]="ACTIVE",
+    ["step_configure"]="Select a factory, then enable auto squads.",
+    ["step_fault"]="Fault: disable and configure again.",
+    ["step_rally"]="Next: Factory rally, then click the map.",
+    ["step_route"]="Next: Move/Patrol, then click the map.",
+    ["step_running"]="Assembly active: full squads depart automatically.",
+    ["step_start"]="Dispatch off. Use the on/off switch.",
+    ["step_template"]="Add an arbitrary composition in Squads.",
+    ["toggle"]="Start / Pause",
+    ["up"]="Earlier",
+    ["waiting"]="Assembly radius: %.0f | Withdrawn: %s",
+    ["waiting_units"]="Waiting for units",
+    ["waypoint"]="%s. %s: %.1f, %.1f",
+    ["wide"]="Wide",
+    ["withdraw_hint"]="Withdrawal removes selected gathering units",
+}
+L.ru.add_plan_first='Сначала добавьте или выберите состав.'
+L.en.add_plan_first='Add or select a composition first.'
+L.ru.select_type_first='Выберите тип в левом списке, затем нажмите +.'
+L.en.select_type_first='Select a type in the left list, then press +.'
+L.ru.catalogue_empty='Нет доступных типов. Включите группу; при ошибке пришлите game.log.'
+L.en.catalogue_empty='No available types. Enable a group; report game.log if this persists.'
+L.ru.type_selected='Выбрано: %s. Кнопка + добавляет в состав.'
+L.en.type_selected='Selected: %s. Press + to add to the composition.'
+L.ru.status_unavailable='Не удалось обновить каталог/статус. Это ошибка мода; подробности в game.log.'
+L.en.status_unavailable='Catalogue/status update failed. This is a mod error; see game.log.'
+L.ru["add_unit"]="Юнит +"
+L.en["add_unit"]="Unit +"
+L.ru["remove_unit"]="Юнит −"
+L.en["remove_unit"]="Unit −"
+L.ru["repeat_less"]="Повтор −"
+L.en["repeat_less"]="Repeat −"
+L.ru["repeat_more"]="Повтор +"
+L.en["repeat_more"]="Repeat +"
+L.ru["status"]="Состояние"
+L.en["status"]="Status"
+L.ru["plan_list"]="Последовательность составов"
+L.en["plan_list"]="Squad sequence"
+L.ru["unit_list"]="Тип юнита"
+L.en["unit_list"]="Unit type"
+L.ru["composition_list"]="Юниты в составе"
+L.en["composition_list"]="Composition units"
+L.ru["route_list"]="Принятый маршрут"
+L.en["route_list"]="Accepted route"
+L.ru["tip_power"]="Включает или выключает автоотправку выбранной фабрики. Производство и repeat не меняются. Пауза не требуется."
+L.en["tip_power"]="Enable or suspend dispatch for the selected factory. Production/repeat stay unchanged. No pause required."
+L.ru["tip_auto_panel"]="Скрыть или показать панель. Не останавливает сбор и производство."
+L.en["tip_auto_panel"]="Hide/show this panel without stopping assembly or production."
+L.ru["tip_overview"]="Прогресс текущего состава, недостающие типы и число отправленных комплектов."
+L.en["tip_overview"]="Current composition progress, missing types and dispatched squad count."
+L.ru["tip_squads"]="Создавайте произвольные составы, выбирайте точные типы, количества, повторы и порядок."
+L.en["tip_squads"]="Edit arbitrary compositions: exact types, counts, repeats and order."
+L.ru["tip_route_tab"]="Добавляйте и удаляйте точки маршрута. Общий маршрут используется составами без своего маршрута."
+L.en["tip_route_tab"]="Add/remove waypoints. Shared route is used by compositions without their own route."
+L.ru["tip_advanced"]="Ассистенты, перенос rally, явный вывод и немедленная замена состава. Эти действия не нужны для каждой отправки."
+L.en["tip_advanced"]="Assistants, rally relocation, withdrawal and immediate composition replacement. Not required for each dispatch."
+L.ru["tip_add_plan"]="Добавляет ещё одну карточку отряда, НЕ юнита. Для юнита выберите тип в списке и нажмите «Юнит +»."
+L.en["tip_add_plan"]="Add another squad composition, NOT a unit. Select a type and use Unit + to add units."
+L.ru["tip_delete_plan"]="Удаляет выбранную карточку из редактируемой последовательности. Нажмите «Применить» для сохранения."
+L.en["tip_delete_plan"]="Remove selected composition from the draft sequence. Apply to save."
+L.ru["tip_up"]="Переместить выбранный состав раньше в последовательности."
+L.en["tip_up"]="Move the selected composition earlier in the sequence."
+L.ru["tip_down"]="Переместить выбранный состав позже в последовательности."
+L.en["tip_down"]="Move the selected composition later in the sequence."
+L.ru["tip_add_unit"]="Добавляет ОДНОГО юнита выбранного в левом списке типа в текущий состав. Не заказывает производство."
+L.en["tip_add_unit"]="Add ONE unit of the type selected in the left list to this composition. Does not order production."
+L.ru["tip_remove_unit"]="Уменьшает количество выбранного типа на один. При нуле тип удаляется из состава."
+L.en["tip_remove_unit"]="Subtract one of the selected type. At zero the type is removed."
+L.ru["tip_repeat_less"]="Уменьшает число повторов выбранного состава в последовательности. Минимум один."
+L.en["tip_repeat_less"]="Decrease repetitions of the selected composition; minimum one."
+L.ru["tip_repeat_more"]="Увеличивает число повторов выбранного состава, не количество юнитов. Максимум 99."
+L.en["tip_repeat_more"]="Increase composition repetitions, not unit count; maximum 99."
+L.ru["tip_queue_read"]="Заменяет выбранную карточку снимком живой очереди. Строящийся юнит может не входить в снимок; проверьте числа. Производство не меняется."
+L.en["tip_queue_read"]="Replace this composition with a live queue snapshot. The current build may be omitted; check counts. Production is unchanged."
+L.ru["tip_save_plans"]="Сохраняет все карточки, порядок, повторы и свои маршруты. При начавшейся сборке изменения ждут отправки текущего отряда. Пустые составы нельзя сохранить."
+L.en["tip_save_plans"]="Save compositions, order, repeats and private routes. Changes wait for current squad dispatch when assembly is in progress. Empty compositions cannot be saved."
+L.ru["tip_wide"]="Штатный широкий строй AttackFormation. Применяется при отправке, а не при подходе к rally."
+L.en["tip_wide"]="Native wide AttackFormation. Used at dispatch, not during factory rally approach."
+L.ru["tip_column"]="Штатный колонный строй GrowthFormation. Геометрия зависит от состава и размеров юнитов."
+L.en["tip_column"]="Native column GrowthFormation. Layout depends on unit types and sizes."
+L.ru["tip_route_scope"]="Общий маршрут группы или отдельный маршрут выбранной карточки. Свой маршрут сохраните кнопкой «Применить»."
+L.en["tip_route_scope"]="Choose shared group route or private route of the selected composition. Apply to save a private route."
+L.ru["tip_move"]="Следующий ЛКМ по основной карте добавит Move. Move-точки должны быть перед Patrol. ПКМ отменяет выбор."
+L.en["tip_move"]="Next left-click on the main view adds Move. Move waypoints must precede Patrol. Right-click cancels."
+L.ru["tip_patrol"]="Следующий ЛКМ добавит Patrol. Можно добавить несколько точек. ПКМ отменяет выбор."
+L.en["tip_patrol"]="Next left-click adds Patrol; multiple points are allowed. Right-click cancels."
+L.ru["tip_route_delete"]="Удаляет выбранную строку маршрута. Для своего маршрута затем нажмите «Применить». Уже отправленные отряды не затрагиваются."
+L.en["tip_route_delete"]="Remove selected waypoint. Apply to save a private route. Dispatched squads are unaffected."
+L.ru["tip_clear"]="Очищает общий маршрут будущих отправок. Приказы уже отправленных отрядов не меняет."
+L.en["tip_clear"]="Clear shared route for future squads; existing dispatched orders remain unchanged."
+L.ru["tip_rally"]="Указать штатный rally главной фабрики. Старые кандидаты освобождаются из учёта без новых приказов; производство и repeat не меняются."
+L.en["tip_rally"]="Set native factory rally. Existing candidates leave tracking without new orders. Production/repeat stay unchanged."
+L.ru["tip_bind"]="Выделите свои фабрики с прямым Guard на главную. Добавляет их в группу без изменения Guard и без поиска по карте."
+L.en["tip_bind"]="Select your factories directly guarding the main factory. Explicitly connect them without changing Guard or scanning the world."
+L.ru["tip_release"]="Исключает выбранных кандидатов из сборки без новых приказов. Остальные ждут замену. Смешанное выделение отклоняется."
+L.en["tip_release"]="Withdraw selected candidates without new orders. Others wait for replacements. Mixed selections are rejected."
+L.ru["tip_release_move"]="Исключает выбранных кандидатов и по вашему клику заменяет их приказы на Move. Они больше не будут забраны модом."
+L.en["tip_release_move"]="Withdraw selected candidates and explicitly replace their orders with Move at the clicked target. Never reclaimed."
+L.ru["tip_disable"]="Удаляет группу из учёта; текущие приказы, производство и repeat не меняются. Для нового запуска включите снова."
+L.en["tip_disable"]="Forget this group without changing orders, production or repeat. Enable again to restart."
+L.ru["tip_apply_now"]="Два нажатия с предупреждением: немедленно заменить текущий состав. Исключённые типы освобождаются без изменения приказов."
+L.en["tip_apply_now"]="Confirm with a second click to replace the current composition now. Excluded types leave tracking without new orders."
+L.ru["tip_plan_list"]="Каждая строка — произвольный состав. Выберите карточку для редактирования. Порядок строк задаёт циклическую последовательность; [xN] — повторы."
+L.en["tip_plan_list"]="Each row is an arbitrary composition. Select one to edit. Row order defines a repeating sequence; [xN] is its repetition count."
+L.ru["tip_unit_list"]="Выберите доступный фабрикам тип; затем «Юнит +» добавляет его в состав. Иконка показывает выбранный тип."
+L.en["tip_unit_list"]="Select a type buildable by connected factories, then Unit + adds it to the composition. The icon shows the selected type."
+L.ru["tip_composition_list"]="Точные типы и количества выбранной карточки. Выбор строки позволяет менять её количество кнопками «Юнит + / −»."
+L.en["tip_composition_list"]="Exact types and counts in this composition. Select a row to adjust its type count with Unit + / −."
+L.ru["tip_route_list"]="Нумерованные точки: тип и координаты. Выберите строку для удаления. Общий маршрут принят sim; свой черновик требует «Применить»."
+L.en["tip_route_list"]="Numbered waypoint types and coordinates. Select a row to delete. Shared route is sim-accepted; private drafts require Apply."
+L.ru["tip_status"]="Слева в счётчике — прибывшие кандидаты, справа — размер текущего состава. Избыток не заменяет недостающий тип. Изменения состава могут ждать следующей отправки."
+L.en["tip_status"]="Numerator counts arrived candidates; denominator is the current squad size. Surplus cannot replace a missing type. Composition edits may wait for next dispatch."
+L.ru.next_step='Дальше'; L.en.next_step='Next'
+L.ru.enable_label='Включить на выбранной фабрике'; L.en.enable_label='Enable on selected factory'
+L.ru.create_label='Создать первый сквад'; L.en.create_label='Create the first squad'
+L.ru.route_label='Указать маршрут'; L.en.route_label='Set route'
+L.ru.resume_label='Продолжить отправку'; L.en.resume_label='Resume dispatch'
+L.ru.edit_label='Изменить сквады'; L.en.edit_label='Edit squads'
+L.ru.power_fault='Сбор остановлен · проверить связь'; L.en.power_fault='Assembly stopped · check connection'
+L.ru.repair='Проверить связь фабрик'; L.en.repair='Check factory connections'
+L.ru.connection_needed='Проверьте фабрику #%s: принадлежность и Guard.'
+L.en.connection_needed='Check factory #%s: ownership and Guard.'
+L.ru.connection_restored='Связь восстановлена. Составы и маршрут сохранены.'
+L.en.connection_restored='Connection restored. Compositions and route preserved.'
+L.ru.empty_next='Нет сохранённого сквада. Создайте состав ниже.'
+L.en.empty_next='No saved squad. Create a composition below.'
+L.ru.delete_warning='Удалить выбранный сквад? Нажмите «Удалить» ещё раз. Юниты не получают новых приказов.'
+L.en.delete_warning='Delete selected squad? Click Delete again. Units receive no new orders.'
+L.ru.plans_deleted='Последний сквад удалён. Можно создать новый; пустую карточку оставлять не нужно.'
+L.en.plans_deleted='Last squad deleted. Create another when needed; no empty placeholder is required.'
+L.ru.add_plan='+ Сквад'; L.en.add_plan='+ Squad'
+L.ru.delete_plan='Удалить'; L.en.delete_plan='Delete'
+L.ru.save_plans='Сохранить'; L.en.save_plans='Save'
+L.ru.composition_hint='1. Выберите сквад или создайте новый'
+L.en.composition_hint='1. Select a squad or create a new one'
+L.ru.settings='Повторы и строй'; L.en.settings='Repeats and formation'
+L.ru.tip_settings='Необязательные параметры выбранного сквада: число повторов и штатный строй. Для обычного запуска менять их не нужно.'
+L.en.tip_settings='Optional squad settings: repeat count and native formation. Not required for a basic start.'
+L.ru.tip_next_step='Показывает нужное сейчас действие: создать сквад, указать маршрут или проверить связь. Не меняет производство.'
+L.en.tip_next_step='The next useful action: create a squad, set a route or check connections. Never changes production.'
+L.ru.tip_delete_plan='Удаляет выбранный сквад целиком после второго нажатия. Последний сквад тоже можно удалить; пустая карточка не нужна. Юниты не перенаправляются.'
+L.en.tip_delete_plan='Delete the selected squad entirely on the second click, including the last one. No empty placeholder or new unit orders.'
+L.ru.tip_repair='После восстановления штатного Guard/принадлежности проверяет связь и снимает ошибку без сброса составов. Не выдаёт Guard автоматически.'
+L.en.tip_repair='After restoring normal Guard/ownership, validate connections and clear the fault without losing compositions. Never issues Guard automatically.'
+L.ru.fault='Сбор остановлен: %s'
+L.en.fault='Assembly stopped: %s'
+L.ru.factory_or_guard_changed='Связь с фабрикой или её Guard изменились.'
+L.en.factory_or_guard_changed='Factory connection or Guard changed.'
+L.ru.root_connection='Главная #%s: должна быть вашей, без Guard.'
+L.en.root_connection='Main #%s: must be yours, without Guard.'
+L.ru.assistant_connection='Помощник #%s: нужен прямой Guard на #%s.'
+L.en.assistant_connection='Assistant #%s: direct Guard on #%s required.'
+function L.Text(key,args,language)
+    local code=string.lower(tostring(language or 'us'))
+    local dictionary=code=='ru' and L.ru or L.en
+    local text=dictionary[key] or L.en[key] or tostring(key)
+    if LOC then text=LOC('<LOC psg_' .. key .. '>' .. text) end
+    if args and table.getn(args)>0 then return string.format(text,unpack(args)) end
+    return text
+end
+function L.Message(message,language)
+    if type(message)~='table' then return tostring(message or '') end
+    -- The action name is a protocol value, translate it separately.
+    local args={}
+    for i,v in ipairs(message.args or {}) do args[i]=v end
+    if message.key=='fault' then args[1]=L.Text(args[1],nil,language) end
+    if message.key=='point_set' then args[1]=L.Text(args[1],nil,language) end
+    return L.Text(message.key,args,language)
+end
+function L.Summary(s,language)
+    local function T(k,a) return L.Text(k,a,language) end
+    local lines={T(s.step or 'step_configure')}
+    if s.id then
+        table.insert(lines,T('group',{s.id,T('state_' .. s.state)}))
+        table.insert(lines,T('counters',{s.factories,s.sent}))
+        table.insert(lines,T('waiting',{s.radius,s.released}))
+        table.insert(lines,T(s.formation))
+        for _,item in ipairs(s.items or {}) do table.insert(lines,T('counts',{item.blueprint,item.count,item.required,item.ready})) end
+        if s.fault then table.insert(lines,T(s.fault)) end
+    end
+    return table.concat(lines,'\n')
+end
+function L.Points(s,language)
+    local function T(k,a) return L.Text(k,a,language) end
+    local lines={}
+    for _,item in ipairs(s.items or {}) do table.insert(lines,T('counts',{item.blueprint,item.count,item.required,item.ready})) end
+    if s.rally then table.insert(lines,T('point',{T('rally'),s.rally[1],s.rally[3]}))
+    else table.insert(lines,T('no_rally')) end
+    for i,step in ipairs(s.route or {}) do table.insert(lines,T('waypoint',{i,T(step.action),step.position[1],step.position[3]})) end
+    if table.getn(s.route or {})==0 then table.insert(lines,T('no_route')) end
+    return lines
+end
+function GetLocalization() return L end
+return L

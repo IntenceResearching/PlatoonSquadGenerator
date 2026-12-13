@@ -1,11 +1,13 @@
 """Build one permanent mod folder; release version comes from mod_info.lua."""
 from pathlib import Path
 import re
+import importlib.util
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD_FOLDER = 'PlatoonSquadGenerator'
-MOD_DIR = ROOT / MOD_FOLDER
+SOURCE_ROOT = ROOT / "mods/current"
+MOD_DIR = SOURCE_ROOT / MOD_FOLDER
 
 
 def read_release(metadata_path=MOD_DIR / 'mod_info.lua'):
@@ -22,7 +24,7 @@ def read_release(metadata_path=MOD_DIR / 'mod_info.lua'):
 
 
 VERSION, UID = read_release()
-ARCHIVE = ROOT / f'{MOD_FOLDER}-{VERSION:02d}.zip'
+ARCHIVE = ROOT / 'releases' / f'{MOD_FOLDER}-{VERSION:02d}.zip'
 FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'mod_info.lua',
     'LICENSE',
@@ -30,6 +32,9 @@ FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'lua/runtime.lua',
     'lua/service.lua',
     'lua/ui.lua',
+    'lua/localization.lua',
+    'lua/map_markers.lua',
+    'lua/factory_counters.lua',
     'hook/lua/SimCallbacks.lua',
     'hook/lua/UserSync.lua',
     'hook/lua/ui/game/gamemain.lua',
@@ -45,13 +50,19 @@ def main():
         repo_license.split(marker, 1)[1] != mod_license.split(marker, 1)[1]
     ):
         raise ValueError('Repository and mod LICENSE must use the same standard MIT terms')
+    ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for name in sorted(FILES):
             info = ZipInfo(name, date_time=(2026, 12, 13, 0, 0, 0))
             info.compress_type = ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
-            archive.writestr(info, (ROOT / name).read_bytes(),
+            archive.writestr(info, (SOURCE_ROOT / name).read_bytes(),
                              compress_type=ZIP_DEFLATED, compresslevel=9)
+    spec = importlib.util.spec_from_file_location('layout', ROOT / 'tools/check_repository_layout.py')
+    layout = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(layout)
+    for name in layout.prune_releases(ARCHIVE.parent):
+        print('Removed old release:', name)
     print(ARCHIVE.relative_to(ROOT))
 
 
