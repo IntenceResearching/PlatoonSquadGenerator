@@ -431,6 +431,40 @@ L.ru.tip_cycle_list='Цикл всего списка, не штатный repea
 L.en.tip_cycle_list='Whole-list cycle, not native factory repeat. Disabling finishes the entire current pass.'
 L.ru.tip_squads_clear='Удаляет составы и служебные маршруты, отпускает сборы без приказов. Штатные очередь, rally и Guard сохраняются.'
 L.en.tip_squads_clear='Delete squads and internal routes, release tracking without orders. Native queue, rally and Guard stay intact.'
+local productionText={
+    ru={production_toggle='Автопроизводство',production_on='Автопроизводство: ВКЛ',production_off='Автопроизводство: ВЫКЛ',
+        production_started='Автопроизводство включено. Проверяем недобор.',production_stopped='Новые заказы остановлены; очередь сохранена.',
+        production_busy='Автопроизводство уже включено.',production_unresolved='Есть неразрешённая заявка. Повтор заблокирован; очистка не отменяет заказ в движке.',
+        production_repeat='Нужен известный выключенный штатный repeat фабрики. Мод не переключает его сам.',
+        production_not_ready='Сначала сохраните незавершённый список сквадов и восстановите связь фабрик.',
+        production_queue_busy='Очередь занята или стройка уже идёт. Существующие заказы не изменены.',
+        production_queue_unknown='Нельзя безопасно прочитать ограниченный снимок очереди. Заказ не выдан.',
+        production_state='Производство: %s',prod_off='выключено',prod_ready='готово',prod_waiting_setup='ожидание состава/rally/маршрута',
+        prod_factory_paused='фабрика на паузе',prod_waiting_native='заявка в движке',prod_waiting_squad='ожидание сборки',
+        prod_waiting_queue='ожидание пустой очереди',prod_issuing='постановка',prod_unknown_result='неизвестный результат; без повторов',
+        prod_native_repeat='остановлено: штатный repeat',prod_queue_conflict='остановлено: изменение очереди',
+        prod_build_cancelled='остановлено: отмена стройки',prod_unattributed_build='остановлено: постройка вне заявки',
+        prod_build_lost='остановлено: потеря стройки',prod_group_fault='ошибка группы',prod_plan_changed='состав изменён; заказы остановлены',
+        prod_api_unavailable='API недоступен',prod_queue_unknown='очередь неизвестна',prod_queue_budget='очередь превышает бюджет',
+        prod_blueprint_unavailable='тип юнита недоступен',
+        tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики. Не меняет repeat, паузу или Guard. Выключение не отменяет поставленные заказы. Неизвестный результат блокирует повтор даже после очистки.'},
+    en={production_toggle='Auto production',production_on='Auto production: ON',production_off='Auto production: OFF',
+        production_started='Auto production enabled. Reconciling demand.',production_stopped='New orders stopped; native queue preserved.',
+        production_busy='Auto production is already enabled.',production_unresolved='An unresolved request exists. Retry blocked; clearing does not cancel native orders.',
+        production_repeat='Native factory repeat must be known and off. The mod never switches it automatically.',
+        production_not_ready='Save an unfinished squad list and restore factory connections first.',
+        production_queue_busy='Queue busy or construction in progress. Existing orders unchanged.',
+        production_queue_unknown='Cannot safely read a bounded queue snapshot. No order issued.',
+        production_state='Production: %s',prod_off='off',prod_ready='ready',prod_waiting_setup='waiting for squad/rally/route',
+        prod_factory_paused='factory paused',prod_waiting_native='native request pending',prod_waiting_squad='waiting for squad',
+        prod_waiting_queue='waiting for empty queue',prod_issuing='issuing',prod_unknown_result='unknown result; no retries',
+        prod_native_repeat='stopped: native repeat',prod_queue_conflict='stopped: queue changed',
+        prod_build_cancelled='stopped: build cancelled',prod_unattributed_build='stopped: unattributed build',
+        prod_build_lost='stopped: active build lost',prod_group_fault='group fault',prod_plan_changed='plan changed; new orders stopped',
+        prod_api_unavailable='API unavailable',prod_queue_unknown='queue unknown',prod_queue_budget='queue budget exceeded',
+        prod_blueprint_unavailable='blueprint unavailable',
+        tip_production_toggle='Order current squad deficits in an empty main-factory queue. Preserve repeat, pause and Guard. Disabling keeps native orders. Unknown requests remain locked even after clearing.'}}
+for language,values in pairs(productionText) do for key,value in pairs(values) do L[language][key]=value end end
 -- Manager execution states (same dictionaries as existing native tooltips).
 local manager={
     ru={completed='Список выполнен',state_completed='Список выполнен',

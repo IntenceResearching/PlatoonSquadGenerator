@@ -171,3 +171,20 @@ class ManagerUITests(unittest.TestCase):
           buttons['Повтор списка']:OnClick()
           assert(sent[1].Args.action=='cycle_list' and sent[1].Args.value==false)
         ''')
+
+    def test_production_button_reads_native_repeat_and_addresses_group(self):
+        self.runlua('''
+          function GetUnitById(id)
+            return {IsDead=function() return false end,GetArmy=function() return 1 end,IsRepeatQueue=function() return false end}
+          end
+          Update({army=1,snapshot={id=3,entityId=30,revision=7,state='running',plans={},items={},route={},catalogue={},production={enabled=false,status='off'}}})
+          buttons['Автопроизводство']:OnClick()
+          assert(sent[1].Args.action=='production_enable' and sent[1].Args.nativeRepeat==false and sent[1].Args.groupId==3)
+        ''')
+
+    def test_production_disable_does_not_need_unit_snapshot(self):
+        self.runlua('''
+          Update({army=1,snapshot={id=3,revision=7,state='running',plans={},items={},route={},catalogue={},production={enabled=true,status='waiting_native'}}})
+          buttons['Автопроизводство']:OnClick()
+          assert(sent[1].Args.action=='production_disable' and sent[1].Args.groupId==3)
+        ''')

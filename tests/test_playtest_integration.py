@@ -356,14 +356,14 @@ class PlaytestUITests(unittest.TestCase):
     def test_inactive_tabs_hide_every_descendant_including_labels_and_scrollbars(self):
         self.runlua("""assert(lists[2].hidden and lists[2].bar.hidden and lists[2].arrow.hidden)
           assert(buttons['+ Сквад'].hidden and buttons['+ Сквад'].label.hidden)
-          assert(buttons['Rally фабрики'].hidden and buttons['Rally фабрики'].label.hidden)
+          assert(buttons['Автопроизводство'].hidden and buttons['Автопроизводство'].label.hidden)
           -- The last 'Составы' button is the overview shortcut, not the visibility toggle.
           buttons['Составы']:OnClick()
           assert(not lists[2].hidden and not lists[2].bar.hidden and not lists[2].arrow.hidden)
           assert(not buttons['+ Сквад'].hidden and not buttons['+ Сквад'].label.hidden)
-          assert(buttons['Rally фабрики'].hidden and lists[5].hidden)
+          assert(buttons['Автопроизводство'].hidden and lists[5].hidden)
           Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
-          assert(buttons['Rally фабрики'].hidden and lists[5].hidden)
+          assert(buttons['Автопроизводство'].hidden and lists[5].hidden)
         """)
 
     def test_hide_panel_hides_descendants_and_show_restores_only_active_page(self):
@@ -373,7 +373,7 @@ class PlaytestUITests(unittest.TestCase):
           assert(buttons['+ Сквад'].hidden and lists[2].arrow.hidden)
           click(buttons['Squad Manager'])
           assert(not overlay.hidden and not buttons['+ Сквад'].hidden)
-          assert(buttons['Rally фабрики'].hidden and lists[5].hidden)
+          assert(buttons['Автопроизводство'].hidden and lists[5].hidden)
         """)
 
     def test_selected_unit_icon_does_not_leak_out_of_squads_tab_after_sync(self):

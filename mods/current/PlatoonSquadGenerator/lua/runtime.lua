@@ -49,7 +49,7 @@ local function checkedPoint(point)
     return {point[1],math.max(GetTerrainHeight(point[1],point[3]),GetSurfaceHeight(point[1],point[3])),point[3]}
 end
 function Runtime.New()
-    return setmetatable({groups={}, bindings={}, current={}, nextId=0,
+    return setmetatable({groups={}, bindings={}, current={}, nextId=0, productionLocks={},
         seen=setmetatable({}, {__mode='k'})}, Methods)
 end
 function Methods:Trace(g,event,u)
@@ -59,6 +59,7 @@ function Methods:Trace(g,event,u)
         .. ' unit=' .. tostring(u and u:GetEntityId() or 'none'))
 end
 function Methods:Fail(g, reason)
+    if g.production then g.production.blocked='group_fault' end
     g.fault = reason
     g.paused = true
     WARN('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' fault=' .. tostring(reason))
@@ -87,7 +88,16 @@ function Methods:Install(g, f)
     f:AddOnStartBuildCallback(safe(function(source, u)
         if not rawequal(source, f) or not self:GuardValid(rec) then error('factory_changed') end
         if not own(u, g.army) then error('build_owner_unknown') end
-        rec.pending = u
+        if rawequal(rec.pending,u) then return end
+        rec.pending = u; rec.collectPending=true
+        local p=g.production
+        if p then
+            local bp=u:GetBlueprint().BlueprintId
+            if (p.issued[bp] or 0)>0 then
+                p.issued[bp]=p.issued[bp]-1; p.active[u]=bp
+                if p.retired then rec.collectPending=false end
+            elseif p.enabled then p.blocked='unattributed_build' end
+        end
         self:Trace(g,'start',u)
     end))
     f:AddOnUnitBuiltCallback(safe(function(source, u)
@@ -96,6 +106,13 @@ function Methods:Install(g, f)
         if not rec.pending then g.skipped = g.skipped + 1; return end
         if not rawequal(rec.pending, u) then error('build_pair_mismatch') end
         rec.pending = nil
+        local collect=rec.collectPending~=false; rec.collectPending=nil
+        local p=g.production
+        if p and p.active[u] then
+            p.active[u]=nil
+            if not own(u,g.army) or u:GetFractionComplete()~=1 then p.blocked='build_cancelled' end
+        end
+        if not collect then g.skipped=g.skipped+1; return end
         if self.seen[u] then error('duplicate_built_object') end
         self.seen[u] = true
         if not own(u, g.army) or u:GetFractionComplete() ~= 1 or not mobile(u) then return end
@@ -110,6 +127,9 @@ function Methods:Install(g, f)
         if not rawequal(source, f) then error('factory_identity_unknown') end
         error('factory_lifecycle_changed')
     end)
+    f:AddUnitCallback(safe(function()
+        if g.production and g.production.enabled then g.production.blocked='build_cancelled' end
+    end), 'OnFailedToBuild')
     f:AddUnitCallback(invalidate, 'OnKilled')
     f:AddUnitCallback(invalidate, 'OnGiven')
     f:AddUnitCallback(invalidate, 'OnCaptured')
@@ -207,6 +227,7 @@ function Methods:SavePlans(g,plans,immediate)
     if same and size(self:Route(g))==0 then immediate=true end
     -- Keep an in-progress composition stable; new sequence starts after dispatch.
     if not immediate and not g.completed and size(g.units)>0 and size(g.template)>0 then g.pendingPlans=clean; g.revision=(g.revision or 0)+1; return Msg('plans_pending') end
+    if g.production and g.production.enabled then g.production.blocked='plan_changed' end
     g.plans=clean; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
     if g.completed then g.paused=false end
     g.completed=false; g.revision=(g.revision or 0)+1; self:Activate(g)
@@ -358,10 +379,112 @@ function Methods:TickGroup(g)
         .. ' units=' .. tostring(size(chosen)) .. ' template=' .. tostring(g.planIndex))
     self:Advance(g)
 end
+-- Production has one global work slot per service tick, regardless of groups.
+-- Ledger reservations survive uncertain calls: no timer-based re-issuance.
+function Methods:StartProduction(g,nativeRepeat)
+    local old=g.production
+    local lock=self.productionLocks[g.root]
+    if lock then
+        -- Locks outlive clear/disable/re-enrolment. An unknown issue cannot
+        -- become a new deficit just because UI data was removed.
+        local unresolved=lock.blocked~=nil
+        for _,n in pairs(lock.issued) do if n>0 then unresolved=true end end
+        for _ in pairs(lock.active) do unresolved=true end
+        if lock.waiting then
+            if not IsCommandDone or not IsCommandDone(lock.waiting) then unresolved=true end
+        end
+        if unresolved then return Msg('production_unresolved') end
+    end
+    if old and old.enabled then return Msg('production_busy') end
+    if g.root.PSGNativeRepeat~=nil then nativeRepeat=g.root.PSGNativeRepeat end
+    if nativeRepeat~=false then return Msg('production_repeat') end
+    if g.fault or g.completed or size(g.template)==0 then return Msg('production_not_ready') end
+    -- Enrol only an empty queue. Never clear/rewrite an existing player queue.
+    for _,rec in ipairs(g.factories) do
+        if not self:GuardValid(rec) or rec.pending then return Msg('production_queue_busy') end
+        if not rec.object.GetNumBuildOrders then return Msg('production_queue_unknown') end
+        local n=rec.object:GetNumBuildOrders(categories.ALLUNITS)
+        if type(n)~='number' or n~=n or n<0 or n>64 then return Msg('production_queue_unknown') end
+        local q=queue(rec.object)
+        for _,c in ipairs(q) do
+            if rawequal(rec.object,g.root) or c.commandType~=15 then return Msg('production_queue_busy') end
+        end
+    end
+    for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
+    g.production={enabled=true,issued={},active=setmetatable({}, {__mode='k'}),
+        nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
+    g.revision=g.revision+1
+    return Msg('production_started')
+end
+function Methods:ProductionTick(g)
+    local p=g.production
+    if not p or not p.enabled then return end
+    if g.root.PSGNativeRepeat~=nil then p.nativeRepeat=g.root.PSGNativeRepeat end
+    if p.nativeRepeat~=false then p.blocked='native_repeat' end
+    if p.blocked then p.status=p.blocked; return end
+    if not g.enabled or g.fault or not own(g.root,g.army) then p.blocked='group_fault'; p.status=p.blocked; return end
+    if g.completed or g.paused or size(g.template)==0 or size(self:Route(g))==0 or not g.rally then p.status='waiting_setup'; return end
+    if g.root:IsPaused() then p.status='factory_paused'; return end
+    if not IssueBuildFactory or not IsCommandDone then p.blocked='api_unavailable'; p.status=p.blocked; return end
+    if p.waiting then
+        if not IsCommandDone(p.waiting) then p.status='waiting_native'; return end
+        p.waiting=nil
+        -- A completed native handle does not prove all expected starts occurred.
+        for _,n in pairs(p.issued) do if n>0 then p.blocked='unknown_result'; p.status=p.blocked; return end end
+    end
+    local counts={}
+    for _,e in ipairs(g.units) do counts[e.blueprint]=(counts[e.blueprint] or 0)+1 end
+    for u,bp in pairs(p.active) do
+        if not own(u,g.army) then p.blocked='build_lost'; p.status=p.blocked; return end
+        counts[bp]=(counts[bp] or 0)+1
+    end
+    for bp,n in pairs(p.issued) do counts[bp]=(counts[bp] or 0)+n end
+    local required={}
+    -- Preflight the WHOLE composition before issuing any part of it.
+    for _,item in ipairs(g.template) do
+        if not g.root:CanBuild(item.blueprint) then p.blocked='blueprint_unavailable'; p.status=p.blocked; return end
+        required[item.blueprint]=true
+    end
+    -- Root snapshot only. A native guard helper shares its root's build orders;
+    -- sending the same deficit to each assistant would duplicate production.
+    if not g.root.GetNumBuildOrders then p.blocked='queue_unknown'; p.status=p.blocked; return end
+    local total=g.root:GetNumBuildOrders(categories.ALLUNITS)
+    if type(total)~='number' or total~=total or total<0 or total>64 then p.blocked='queue_budget'; p.status=p.blocked; return end
+    local q=queue(g.root)
+    for _,c in ipairs(q) do
+        if c.commandType~=7 or not required[c.blueprintId] then p.blocked='queue_conflict'; p.status=p.blocked; return end
+    end
+    -- Do not append into a nonempty queue, even a same-blueprint manual edit.
+    -- Existing commitments are allowed to finish; unknown additions block issue.
+    if size(q)>0 then p.status='waiting_queue'; return end
+    for _,item in ipairs(g.template) do
+        local n=item.count-(counts[item.blueprint] or 0)
+        if n>0 then
+            n=math.min(n,64) -- bounded native batch; no unbounded list prefetch
+            p.issued[item.blueprint]=(p.issued[item.blueprint] or 0)+n
+            p.issuedCalls=p.issuedCalls+1
+            self.productionLocks[g.root]=p
+            p.status='issuing'
+            local ok,handle=pcall(IssueBuildFactory,{g.root},item.blueprint,n)
+            if not ok or not handle then p.blocked='unknown_result'; p.status=p.blocked; return end
+            p.waiting=handle; p.status='waiting_native'; return
+        end
+    end
+    p.status='waiting_squad'
+end
 function Methods:Tick()
     for _, g in ipairs(self.groups) do
         local ok, err = pcall(function() self:TickGroup(g) end)
         if not ok then self:Fail(g, tostring(err)) end
+    end
+    for _=1,size(self.groups) do
+        self.productionCursor=math.mod(self.productionCursor or 0,size(self.groups))+1
+        local g=self.groups[self.productionCursor]
+        if g.production and g.production.enabled then
+            local ok=pcall(function() self:ProductionTick(g) end)
+            if not ok then g.production.blocked='unknown_result'; g.production.status='unknown_result' end
+            break
+        end
     end
 end
 -- Explicit group addressing prevents delayed UI operations hitting current[army].
@@ -372,10 +495,11 @@ function Methods:FindGroup(army,id)
     end
 end
 function Methods:ClearSquads(g)
+    if g.production then g.production.enabled=false; g.production.status='off'; g.production.retired=true end
     g.plans={}; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
     g.route={}; g.completed=false
     g.released=g.released+size(g.units); g.units={}
-    for _,rec in ipairs(g.factories) do rec.pending=nil end
+    for _,rec in ipairs(g.factories) do rec.collectPending=false end
     g.revision=(g.revision or 0)+1; self:Activate(g)
     -- No Issue*, pause, repeat or Guard calls: factory state belongs to player.
     return Msg('squads_cleared')
@@ -393,6 +517,14 @@ function Methods:Action(army, action, units, point, data)
     if action=='group_open' then
         if not addressed then return Msg('group_unavailable') end
         self.current[army]=addressed; return Msg('opened',{addressed.id})
+    end
+    if action=='production_enable' or action=='production_disable' then
+        if not addressed or data.expectedRevision==nil then return Msg('revision_conflict') end
+        if action=='production_enable' then return self:StartProduction(addressed,data.nativeRepeat) end
+        -- Stop new requests only. Keep unresolved intent, never cancel native orders.
+        if addressed.production then addressed.production.enabled=false; addressed.production.status='off' end
+        addressed.revision=addressed.revision+1
+        return Msg('production_stopped')
     end
     if action=='cycle_list' or action=='squads_clear' or action=='sequence_restart' then
         if not addressed or data.expectedRevision==nil then return Msg('revision_conflict') end
@@ -434,6 +566,7 @@ function Methods:Action(army, action, units, point, data)
     local g = addressed or self.current[army]
     if not g or not g.enabled then return Msg('m08') end
     if action == 'disable' then
+        if g.production then g.production.enabled=false; g.production.status='off' end
         g.enabled=false; g.units={}
         for _, rec in ipairs(g.factories) do rec.pending=nil end
         return Msg('m09')
@@ -598,6 +731,7 @@ function Methods:Snapshot(army)
     elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
     local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
+        production=g.production and {enabled=g.production.enabled,status=g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
         revision=g.revision,cycleList=g.cycleList~=false,completed=g.completed==true,
         step=step, fault=g.fault, faultFactory=g.faultFactory, faultRoot=g.faultRoot, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}

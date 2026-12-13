@@ -281,7 +281,19 @@ function Create(metadata)
     Text(page,T('withdraw_hint'),4,0,11)
     Button(page,'release',4,305,332,function() Send('release') end)
     Button(page,'bind',4,30,332,function() Send('bind') end)
-    Button(page,'rally',4,68,332,function() Arm('rally') end)
+    local productionButton=Button(page,'production_toggle',4,68,332,function()
+        local s=S.snapshot
+        local enabled=s.production and s.production.enabled
+        local args={groupId=s.id,expectedRevision=s.revision}
+        if not enabled then
+            local u=s.entityId and GetUnitById(s.entityId)
+            if not u or u:IsDead() or u:GetArmy()~=GetFocusArmy() or not u.IsRepeatQueue then
+                S.notice:SetText(T('production_repeat')); return
+            end
+            args.nativeRepeat=u:IsRepeatQueue()
+        end
+        Send(enabled and 'production_disable' or 'production_enable',nil,args)
+    end)
     Button(page,'squads_clear',4,106,332,function()
         if S.dirty then S.notice:SetText(T('dirty')); return end
         if S.confirmClearGroup~=S.snapshot.id then S.confirmClearGroup=S.snapshot.id; S.notice:SetText(T('confirm_clear_squads')); return end
@@ -321,6 +333,7 @@ function Create(metadata)
             end
         end
         Rows(S.factoryList,factoryRows)
+        if productionButton.label then productionButton.label:SetText(T(s.production and s.production.enabled and 'production_on' or 'production_off')) end
         if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
         if powerButton.label then powerButton.label:SetText(T(s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
         if primary.label then primary.label:SetText(T(s.completed and 'restart_list' or s.state=='fault' and 'repair' or (not s.id or s.state=='off') and 'enable_label' or (s.total or 0)==0 and 'create_label' or not s.rally and 'rally' or table.getn(s.route or {})==0 and 'route_label' or s.state=='paused' and 'resume_label' or 'edit_label')) end
@@ -330,7 +343,7 @@ function Create(metadata)
         elseif s.id and (s.total or 0)==0 then table.insert(lines,T('empty_next')) end
         if s.id then
             table.insert(lines,T('counters',{s.factories,s.sent}))
-            table.insert(lines,T(s.formation or 'GrowthFormation'))
+            table.insert(lines,T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
             if s.pending then table.insert(lines,T('pending_note')) elseif s.queueDiff then table.insert(lines,T('queue_diff')) end
             for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end
         end
