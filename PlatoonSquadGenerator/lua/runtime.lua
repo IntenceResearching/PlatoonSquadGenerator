@@ -273,7 +273,10 @@ end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
     for _, rec in ipairs(g.factories) do
-        if not self:GuardValid(rec) then self:Fail(g, 'factory_or_guard_changed'); return end
+        if not self:GuardValid(rec) then
+            g.faultFactory=rec.object:GetEntityId(); g.faultRoot=rawequal(rec.object,g.root)
+            self:Fail(g, 'factory_or_guard_changed'); return
+        end
     end
     local native=checkedPoint(g.root:GetRallyPoint())
     if native and (not g.nativeRally or distance(native,g.nativeRally)>1) then
@@ -384,6 +387,21 @@ function Methods:Action(army, action, units, point, data)
         g.enabled=false; g.units={}
         for _, rec in ipairs(g.factories) do rec.pending=nil end
         return Msg('m09')
+    end
+    if action=='repair' then
+        for _,rec in ipairs(g.factories) do
+            if not self:GuardValid(rec) then return Msg(rawequal(rec.object,g.root) and 'root_connection' or 'assistant_connection',{rec.object:GetEntityId(),g.root:GetEntityId()}) end
+        end
+        g.fault=nil; g.faultFactory=nil; g.paused=false
+        for _,rec in ipairs(g.factories) do rec.pending=nil end
+        return Msg('connection_restored')
+    elseif action=='plans_delete' then
+        -- This is an explicit deletion, not an empty saved composition.
+        if type(data.plans)~='table' then return Msg('invalid_plan') end
+        if size(data.plans)>0 then return self:SavePlans(g,data.plans,true) end
+        g.plans={}; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
+        g.released=g.released+size(g.units); g.units={}; self:Activate(g)
+        return Msg('plans_deleted')
     end
     if g.fault then return Msg('fault',{g.fault}) end
     if action=='plans_save' then return self:SavePlans(g,data.plans,data.immediate==true)
@@ -529,7 +547,7 @@ function Methods:Snapshot(army)
     elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
     local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.paused and 'paused' or 'running',
-        step=step, fault=g.fault, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
+        step=step, fault=g.fault, faultFactory=g.faultFactory, faultRoot=g.faultRoot, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}
     out.sharedRoute=self:Copy(g.route)
     out.plans=self:Copy(g.pendingPlans or g.plans); out.pending=g.pendingPlans~=nil

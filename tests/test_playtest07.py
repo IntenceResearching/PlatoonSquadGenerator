@@ -218,3 +218,22 @@ class SimplifiedAssemblyTests(unittest.TestCase):
           assert(snapshot.arrived==64 and counters[1].arrived==64)
           assert(queries<=128,'more than two linear passes')
         """)
+
+    def test_deleting_last_squad_is_explicit_and_releases_without_orders(self):
+        self.runlua("""setup(); a=build(root,201)
+          local before=table.getn(calls)
+          result=rt:Action(1,'plans_delete',{},nil,{plans={}})
+          assert(result.key=='plans_deleted' and table.getn(g.plans)==0)
+          assert(table.getn(g.units)==0 and g.released==1 and table.getn(calls)==before)
+          assert(a.q[1].x==50 and rt:Snapshot(1).reason=='step_template')
+        """)
+
+    def test_connection_recheck_preserves_configuration_and_never_issues_guard(self):
+        self.runlua("""setup(); assistant=make(11,true); assistant.guard=root; action('bind',{assistant})
+          assistant.guard=nil; rt:Tick(); assert(g.fault and g.faultFactory==11)
+          local result=rt:Action(1,'repair',{})
+          assert(result.key=='assistant_connection' and g.fault)
+          assistant.guard=root; result=rt:Action(1,'repair',{})
+          assert(result.key=='connection_restored' and not g.fault and not g.paused)
+          assert(g.required.tank==2 and table.getn(g.route)==2 and table.getn(calls)==0)
+        """)

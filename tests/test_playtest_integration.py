@@ -51,7 +51,7 @@ class PlaytestIntegrationTests(unittest.TestCase):
           Request(Runtime,1,'release_move',{a},{100,0,100})
           Request(Runtime,1,'release_move',{a},{100,0,100})
         ''')
-        self.assertIn('остановка', self.ev("L.Message(Sync.SquadAssemblyPlaytest.message,'ru')"))
+        self.assertIn('остановлен', self.ev("L.Message(Sync.SquadAssemblyPlaytest.message,'ru')"))
 
     def test_sim_hook_uses_secure_selection_and_command_source_not_ui_fields(self):
         self.lua.globals().runtimeSource = (MOD / 'lua/runtime.lua').read_text()
@@ -292,9 +292,9 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_arbitrary_editor_sends_exact_counts_and_formation(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
-          buttons['+ Состав']:OnClick(); lists[2]:OnClick(0)
+          buttons['+ Сквад']:OnClick(); lists[2]:OnClick(0)
           buttons['Юнит +']:OnClick(); buttons['Юнит +']:OnClick(); buttons['Широкий']:OnClick()
-          buttons['Применить']:OnClick()
+          buttons['Сохранить']:OnClick()
         """)
         self.assertEqual(self.ev('sent[1].Args.action'),'plans_save')
         self.assertEqual(self.ev('sent[1].Args.plans[1].items[1].count'),2)
@@ -354,12 +354,12 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_inactive_tabs_hide_every_descendant_including_labels_and_scrollbars(self):
         self.runlua("""assert(lists[1].hidden and lists[1].bar.hidden and lists[1].arrow.hidden)
-          assert(buttons['+ Состав'].hidden and buttons['+ Состав'].label.hidden)
+          assert(buttons['+ Сквад'].hidden and buttons['+ Сквад'].label.hidden)
           assert(buttons['Rally фабрики'].hidden and buttons['Rally фабрики'].label.hidden)
           -- The last 'Составы' button is the overview shortcut, not the visibility toggle.
           buttons['Составы']:OnClick()
           assert(not lists[1].hidden and not lists[1].bar.hidden and not lists[1].arrow.hidden)
-          assert(not buttons['+ Состав'].hidden and not buttons['+ Состав'].label.hidden)
+          assert(not buttons['+ Сквад'].hidden and not buttons['+ Сквад'].label.hidden)
           assert(buttons['Rally фабрики'].hidden and lists[4].hidden)
           Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
           assert(buttons['Rally фабрики'].hidden and lists[4].hidden)
@@ -367,17 +367,17 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_hide_panel_hides_descendants_and_show_restores_only_active_page(self):
         self.runlua("""buttons['Составы']:OnClick(); click(buttons['Автоотряды'])
-          assert(overlay.hidden and buttons['+ Состав'].hidden and lists[1].arrow.hidden)
+          assert(overlay.hidden and buttons['+ Сквад'].hidden and lists[1].arrow.hidden)
           Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
-          assert(buttons['+ Состав'].hidden and lists[1].arrow.hidden)
+          assert(buttons['+ Сквад'].hidden and lists[1].arrow.hidden)
           click(buttons['Автоотряды'])
-          assert(not overlay.hidden and not buttons['+ Состав'].hidden)
+          assert(not overlay.hidden and not buttons['+ Сквад'].hidden)
           assert(buttons['Rally фабрики'].hidden and lists[4].hidden)
         """)
 
     def test_selected_unit_icon_does_not_leak_out_of_squads_tab_after_sync(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
-          buttons['+ Состав']:OnClick(); lists[2]:OnClick(0)
+          buttons['+ Сквад']:OnClick(); lists[2]:OnClick(0)
           selectedIcon=false
           for _,c in ipairs(controls) do if c.texture and string.find(c.texture,'tank_icon',1,true) then selectedIcon=c end end
           assert(selectedIcon and selectedIcon.hidden)
@@ -388,20 +388,20 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_empty_catalogue_and_add_unit_explain_missing_input(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={}}})
-          buttons['+ Состав']:OnClick(); buttons['Юнит +']:OnClick()
+          buttons['+ Сквад']:OnClick(); buttons['Юнит +']:OnClick()
           assert(string.find(lists[1].rows[1],'Пустой состав',1,true))
           assert(string.find(lists[2].rows[1],'Нет доступных типов',1,true))
           found=false
           for _,c in ipairs(labels) do if string.find(c.text or '', 'Выберите тип',1,true) then found=true end end
           assert(found)
-          buttons['Применить']:OnClick(); assert(table.getn(sent)==0)
+          buttons['Сохранить']:OnClick(); assert(table.getn(sent)==0)
         """)
 
     def test_add_composition_on_unregistered_selected_factory_requests_enable(self):
-        self.runlua("""buttons['+ Состав']:OnClick(); assert(sent[1].Args.action=='power')
+        self.runlua("""buttons['+ Сквад']:OnClick(); assert(sent[1].Args.action=='power')
           Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
           assert(table.getn(lists[1].rows)==1)
-          lists[2]:OnClick(0); buttons['Юнит +']:OnClick(); buttons['Применить']:OnClick()
+          lists[2]:OnClick(0); buttons['Юнит +']:OnClick(); buttons['Сохранить']:OnClick()
           assert(sent[2].Args.action=='plans_save' and sent[2].Args.plans[1].items[1].blueprint=='tank')
         """)
 
@@ -450,4 +450,27 @@ class PlaytestUITests(unittest.TestCase):
           local drivers=0
           for _,c in ipairs(controls) do if c.needsFrame and not c.destroyed then drivers=drivers+1 end end
           assert(drivers==3) -- panel selection + marker driver + counter driver
+        """)
+
+    def test_delete_has_confirmation_and_sends_explicit_empty_sequence(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={{items={{blueprint='tank',count=2}},repeats=1,formation='GrowthFormation'}},items={},catalogue={'tank'},route={}}})
+          buttons['Удалить']:OnClick(); assert(table.getn(sent)==0)
+          buttons['Удалить']:OnClick()
+          assert(sent[1].Args.action=='plans_delete' and table.getn(sent[1].Args.plans)==0)
+          Update({army=1,snapshot={id=1,state='running',total=0,plans={},items={},catalogue={'tank'},route={}},message={key='plans_deleted',args={}}})
+          assert(table.getn(lists[1].rows)==0)
+        """)
+
+    def test_fault_never_displays_on_and_primary_recovers_without_reset(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='fault',faultFactory=11,total=0,plans={},items={},catalogue={},route={}}})
+          assert(string.find(buttons['Автоотряды: вкл / выкл'].label.text,'остановлен',1,true))
+          buttons['Дальше']:OnClick(); assert(sent[1].Args.action=='repair')
+        """)
+
+    def test_optional_formation_repeat_controls_hidden_until_requested(self):
+        self.runlua("""buttons['Составы']:OnClick()
+          assert(buttons['Широкий'].hidden and buttons['Повтор +'].hidden)
+          buttons['Повторы и строй']:OnClick()
+          assert(not buttons['Широкий'].hidden and not buttons['Повтор +'].hidden)
+          buttons['Ещё']:OnClick(); assert(buttons['Широкий'].hidden)
         """)

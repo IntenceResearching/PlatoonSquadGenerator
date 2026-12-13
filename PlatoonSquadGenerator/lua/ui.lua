@@ -37,7 +37,7 @@ local function Plan()
     return S.draft[S.planIndex]
 end
 local function Changed()
-    S.dirty=true; S.confirmImmediate=false; if S.notice then S.notice:SetText(T('dirty')) end
+    S.dirty=true; S.confirmImmediate=false; S.confirmDelete=false; if S.notice then S.notice:SetText(T('dirty')) end
     if S.Render then S.Render() end
 end
 local function Rows(list,rows)
@@ -79,7 +79,8 @@ end
 function Update(payload)
     if not S.panel or not payload or payload.army~=GetFocusArmy() then return end
     S.snapshot=payload.snapshot or S.snapshot
-    if payload.message and (payload.message.key=='plans_saved' or payload.message.key=='plans_pending') then S.dirty=false end
+    if payload.message and payload.message.key=='m05' then S.tab=(S.snapshot.total or 0)==0 and 'squads' or 'route_tab' end
+    if payload.message and (payload.message.key=='plans_saved' or payload.message.key=='plans_pending' or payload.message.key=='plans_deleted') then S.dirty=false end
     if S.draftGroup~=S.snapshot.id then
         S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1; S.routeOwn=false
     end
@@ -144,12 +145,12 @@ function Create(metadata)
     local stripe=S.Bitmap(S.panel); Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2)
     Text(S.panel,'PLATOON SQUAD GENERATOR',12,10,14)
     -- The visibility button follows the panel, but remains visible when it is hidden.
-    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); PagesVisible() else TreeVisible(S.panel,false) end end)
+    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); S.Render() else TreeVisible(S.panel,false) end end)
     -- Button() already anchored Left/Top. Do not add Right as well: that
     -- stretches the native nine-patch from frame.Left to panel.Right.
     visibility.Left:Set(function() return S.panel.Right()-visibility.Width() end)
     visibility.Top:Set(function() return S.panel.Top()-S.Layout.ScaleNumber(32) end)
-    local powerButton=Button(S.panel,'power',8,34,344,function() Send('power') end)
+    local powerButton=Button(S.panel,'power',8,34,344,function() if S.snapshot.state=='fault' then Send('repair') else Send('power') end end)
     S.pages={}
     for i,name in ipairs({'overview','squads','route_tab','advanced'}) do
         local key=name
@@ -161,20 +162,36 @@ function Create(metadata)
     local page=S.pages.overview
     S.summary={}
     for i=1,8 do S.summary[i]=Text(page,'',4,8+(i-1)*25,i==1 and 17 or 12); S.Layout.SetWidth(S.summary[i],334); S.summary[i]:SetNewClipToWidth(true) end
-    Button(page,'route_tab',4,278,164,function() ShowTab('route_tab') end)
-    Button(page,'squads',176,278,164,function() ShowTab('squads') end)
-    Button(page,'release',4,312,336,function() Send('release') end)
+    local primary=Button(page,'next_step',4,278,336,function()
+        local s=S.snapshot
+        if s.state=='fault' then Send('repair')
+        elseif not s.id or s.state=='off' then Send('power')
+        elseif (s.total or 0)==0 then ShowTab('squads')
+        elseif not s.rally then Arm('rally')
+        elseif table.getn(s.route or {})==0 then ShowTab('route_tab')
+        elseif s.state=='paused' then Send('power')
+        else ShowTab('squads') end
+    end)
     page=S.pages.squads
     Text(page,T('composition_hint'),4,0,11)
     S.planList=List(page,4,20,320,54,'plan_list')
-    S.planList.OnClick=function(self,row) S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil or false; S.Render() end
+    S.planList.OnClick=function(self,row) S.confirmDelete=false; S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil or false; S.Render() end
     Button(page,'add_plan',4,78,106,function()
         if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
         if table.getn(S.draft)>=16 then return end
         table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.planIndex=table.getn(S.draft); Changed()
     end)
-    Button(page,'up',118,78,102,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
-    Button(page,'down',228,78,108,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
+    Button(page,'delete_plan',118,78,106,function()
+        if not Plan() then return end
+        if not S.confirmDelete then S.confirmDelete=true; S.notice:SetText(T('delete_warning')); return end
+        S.confirmDelete=false
+        table.remove(S.draft,S.planIndex); S.planIndex=math.max(1,S.planIndex-1); Changed()
+        local valid=true
+        for _,plan in ipairs(S.draft) do if table.getn(plan.items)==0 then valid=false end end
+        if valid then Send('plans_delete',nil,{plans=Copy(S.draft)}) end
+    end)
+    Button(page,'up',232,78,48,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
+    Button(page,'down',286,78,48,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
     S.catalogueList=List(page,4,112,174,94,'unit_list')
     S.catalogueList.OnClick=function(self,row) S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]; S.Render()
         if S.selectedBlueprint then S.notice:SetText(T('type_selected',{Name(S.selectedBlueprint)})) else S.notice:SetText(T('catalogue_empty')) end end
@@ -190,24 +207,25 @@ function Create(metadata)
         for _,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count+1; Changed(); return end end
         table.insert(Plan().items,{blueprint=S.selectedBlueprint,count=1}); Changed()
     end)
-    S.repeatText=Text(page,'',190,164,11); Help(S.repeatText,'repeat_more',T('repeat_more'))
-    Button(page,'repeat_less',190,181,62,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
-    Button(page,'repeat_more',266,181,62,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
+    local settings=S.Group(page); Size(settings,344,350); Place(settings,page,0,0); settings:DisableHitTest()
+    S.repeatText=Text(settings,'',190,164,11); Help(S.repeatText,'repeat_more',T('repeat_more'))
+    Button(settings,'repeat_less',190,181,62,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
+    Button(settings,'repeat_more',266,181,62,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
     S.compositionList=List(page,4,214,320,46,'composition_list')
     S.compositionList.OnClick=function(self,row) if Plan() and Plan().items[row+1] then S.selectedBlueprint=Plan().items[row+1].blueprint; S.Render() end end
     Button(page,'queue_read',4,268,106,function() Send('queue_read',nil,{index=S.planIndex}) end)
-    Button(page,'delete_plan',118,268,106,function() if Plan() then table.remove(S.draft,S.planIndex); S.planIndex=math.max(1,S.planIndex-1); Changed() end end)
-    Button(page,'save_plans',232,268,106,function() Send('plans_save',nil,{plans=Copy(S.draft)}) end)
-    S.formationText=Text(page,'',4,305,11); Help(S.formationText,'column',T('formation'))
+    Button(page,'save_plans',118,268,220,function() Send('plans_save',nil,{plans=Copy(S.draft)}) end)
+    Button(page,'settings',4,305,164,function() S.editorDetails=not S.editorDetails; S.Render() end)
+    S.formationText=Text(settings,'',176,305,11); Help(S.formationText,'column',T('formation'))
     -- Schematics are native text, not assets or custom movement algorithms.
-    Button(page,'wide',4,322,164,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
-    Button(page,'column',176,322,164,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
+    Button(settings,'wide',4,322,164,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
+    Button(settings,'column',176,322,164,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
     for _,layout in ipairs({{x=135,wide=true},{x=307,wide=false}}) do
         for i=1,6 do
-            local dot=S.Bitmap(page); Size(dot,3,3)
+            local dot=S.Bitmap(settings); Size(dot,3,3)
             local col=layout.wide and math.mod(i-1,3) or math.mod(i-1,2)
             local row=layout.wide and math.floor((i-1)/3) or math.floor((i-1)/2)
-            Place(dot,page,layout.x+col*5,330+row*4); dot:SetSolidColor('ff94d4dd')
+            Place(dot,settings,layout.x+col*5,330+row*4); dot:SetSolidColor('ff94d4dd')
             dot.Depth:Set(depth+5); dot:DisableHitTest()
         end
     end
@@ -231,6 +249,7 @@ function Create(metadata)
     Button(page,'save_plans',176,278,164,function() if S.dirty then Send('plans_save',nil,{plans=Copy(S.draft)}) end end)
     page=S.pages.advanced
     Text(page,T('withdraw_hint'),4,0,11)
+    Button(page,'release',4,305,332,function() Send('release') end)
     Button(page,'bind',4,30,332,function() Send('bind') end)
     Button(page,'rally',4,68,332,function() Arm('rally') end)
     Button(page,'clear',4,106,332,function() Send('clear') end)
@@ -249,9 +268,12 @@ function Create(metadata)
     end}
     S.Render=function()
         local s=S.snapshot
-        if powerButton.label then powerButton.label:SetText(T(s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
+        if powerButton.label then powerButton.label:SetText(T(s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
+        if primary.label then primary.label:SetText(T(s.state=='fault' and 'repair' or (not s.id or s.state=='off') and 'enable_label' or (s.total or 0)==0 and 'create_label' or not s.rally and 'rally' or table.getn(s.route or {})==0 and 'route_label' or s.state=='paused' and 'resume_label' or 'edit_label')) end
         local lines={s.id and T('plan_progress',{s.planIndex or 1,s.arrived or 0,s.total or 0}) or T('step_configure')}
         if s.id then table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure')) end
+        if s.state=='fault' then table.insert(lines,T(s.faultRoot and 'root_connection' or 'assistant_connection',{s.faultFactory or '?',s.entityId or '?'}))
+        elseif s.id and (s.total or 0)==0 then table.insert(lines,T('empty_next')) end
         if s.id then
             table.insert(lines,T('counters',{s.factories,s.sent}))
             table.insert(lines,T(s.formation or 'GrowthFormation'))
@@ -278,7 +300,7 @@ function Create(metadata)
         for i,plan in ipairs(S.draft) do
             local parts={}
             for _,item in ipairs(plan.items) do table.insert(parts,Name(item.blueprint) .. ' x' .. item.count) end
-            table.insert(rows,tostring(i) .. '. ' .. (table.getn(parts)>0 and table.concat(parts,' / ') or T('empty_plan')) .. '  [x' .. plan.repeats .. ']')
+            table.insert(rows,(i==S.planIndex and '> ' or '  ') .. tostring(i) .. '. ' .. (table.getn(parts)>0 and table.concat(parts,' / ') or T('empty_plan')) .. '  [x' .. plan.repeats .. ']')
         end
         Rows(S.planList,rows)
         rows={}; for _,bp in ipairs(s.catalogue or {}) do table.insert(rows,Name(bp)) end
@@ -295,6 +317,7 @@ function Create(metadata)
         rows={}; for i,step in ipairs(route) do table.insert(rows,T('waypoint',{i,T(step.action),step.position[1],step.position[3]})) end
         Rows(S.pointList,rows)
         PagesVisible()
+        TreeVisible(settings,not S.panel:IsHidden() and S.tab=='squads' and S.editorDetails==true)
     end
     ShowTab('overview'); S.notice:SetText(T('step_configure'))
     -- Follow explicitly selected registered factories, without enrolling others,
