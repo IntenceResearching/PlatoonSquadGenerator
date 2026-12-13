@@ -69,6 +69,7 @@ RU/EN, прокручиваемый список и постоянные мар�
 - [Прототип просмотра состава и экспериментальное ядро](mods/legacy/SquadAssembly/README.md): старый устанавливаемый предварительный просмотр очереди; в нём автоотрядов и команд нет (новая игровая сборка — выше).
 - [Уточнённый проект менеджера по составу](docs/design/DESIGN-REVISED.md), [первоначальный эскиз](docs/design/DESIGN.md) и [ревью](docs/research/REVIEW-DESIGN.md): противоречия разобраны, но механизм изоляции и оставшиеся вопросы ещё не проверены или не согласованы.
 - [Отчёт об ассисте](docs/research/RECON-FACTORY-ASSIST.md) и [оговорки к отчёту](docs/research/REVIEW-FACTORY-ASSIST.md); [связь заказа и юнита](docs/research/REPORT-ORDER-UNIT.md); [точный проход](docs/research/REPORT-EXACT-FACTORY-CYCLE.md).
+- [Идентичность фабричного маршрута и адресный отказ от хвоста](docs/research/FACTORY-ROUTE-COMMAND-IDENTITY.md) — что именно отсутствует в API и почему `SetBlockCommandQueue`/`IssueClearCommands` не годятся; это исследование, не готовый механизм.
 - [Анализ игровых наблюдений](docs/evidence) и санитизированные извлечения; полные логи и реплеи не публикуются.
 - [Диагностический Factory Probe Auto 08](mods/legacy/FactoryProbeAuto08/TESTING.md) и [архив v08](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/f420b6b/FactoryProbe-08.zip) — исследовательский sim-мод, не автоотправка; сетевая совместимость не доказана.
 
