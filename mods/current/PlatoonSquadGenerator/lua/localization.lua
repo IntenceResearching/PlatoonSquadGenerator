@@ -553,6 +553,14 @@ local nativeRouteText={
         native_route_unavailable='read unavailable',native_route_overflow='over 32 commands',
         native_route_unsupported='unsupported command',native_route_invalid='invalid sample',native_route_stale='sample expired'}}
 for language,values in pairs(nativeRouteText) do for key,value in pairs(values) do L[language][key]=value end end
+local autoScanText={
+    ru={auto_scan='Авто-скан',auto_scan_on='Авто-скан: ВКЛ',auto_scan_off='Авто-скан: ВЫКЛ',auto_scan_limit='Авто-скан: лимит',
+        auto_scan_started='Авто-скан включён, бюджет записи обновлён.',auto_scan_stopped='Авто-скан выключен. Игровые приказы не изменены.',
+        tip_auto_scan='По кругу читает только зарегистрированные фабрики и текущих кандидатов сбора. Изменения очереди/фазы и редкие повторы пишет в game.log (PSG_AUTO_SCAN). Не ищет юнитов на карте и не меняет приказы. Лимит 1200 снимков; повторное включение обновляет бюджет.'},
+    en={auto_scan='Auto scan',auto_scan_on='Auto scan: ON',auto_scan_off='Auto scan: OFF',auto_scan_limit='Auto scan: limit',
+        auto_scan_started='Auto scan enabled; logging budget reset.',auto_scan_stopped='Auto scan disabled. Game orders unchanged.',
+        tip_auto_scan='Round-robin observations of registered factories and current collecting candidates only. Log queue/phase changes and infrequent heartbeats to game.log (PSG_AUTO_SCAN). No world search or orders. Limit 1200 samples; re-enable to reset the budget.'}}
+for language,values in pairs(autoScanText) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en

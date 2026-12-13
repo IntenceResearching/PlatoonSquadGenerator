@@ -543,7 +543,89 @@ function Methods:ProductionTick(g)
     end
     p.status='waiting_squad'
 end
+-- Passive sim-side scanner: explicit registered factories/current candidates
+-- only. Scan BEFORE lifecycle dispatch so an inherited queue transition can be
+-- recorded before that candidate is retired. No world query or Issue* calls.
+local function scanScalar(v)
+    if type(v)=='number' and v==v and math.abs(v)<1e12 then return tostring(v) end
+    if type(v)=='string' then return string.sub(string.gsub(v,'[^%w_%-]','?'),1,48) end
+    return '?'
+end
+function Methods:AutoScanState()
+    if not self.autoScan then self.autoScan={enabled=true,samples=0,cache={},keys={},group=1,index=0} end
+    return self.autoScan
+end
+function Methods:AutoScanObject(g,object,phase,producer,role)
+    local scan=self:AutoScanState()
+    if not own(object,g.army) then return end
+    local id=object:GetEntityId()
+    local key=tostring(g.id) .. ':' .. tostring(id)
+    local lines={}; local signature='read_failed'
+    local ok=pcall(function()
+        local q=queue(object); local pos=position(object)
+        local near=g.rally and distance(pos,g.rally)<=self:Radius(g)^2 or false
+        local attached=object:IsUnitState('Attached')==true
+        signature=phase .. ':' .. tostring(near) .. ':' .. tostring(attached) .. ':' .. size(q)
+        table.insert(lines,'phase=' .. scanScalar(phase) .. ' role=' .. role .. ' producer=' .. scanScalar(producer)
+            .. ' x=' .. scanScalar(pos[1]) .. ' z=' .. scanScalar(pos[3]) .. ' near_rally=' .. tostring(near)
+            .. ' attached=' .. tostring(attached) .. ' count=' .. size(q) .. ' truncated=' .. tostring(size(q)>4))
+        for i=1,math.min(4,size(q)) do
+            local c=q[i]
+            local row='entry=' .. i .. ' malformed=true'
+            if type(c)=='table' then
+                row='entry=' .. i .. ' type=' .. scanScalar(c.commandType) .. ' blueprint=' .. scanScalar(c.blueprintId)
+                    .. ' command_id=' .. scanScalar(c.ID) .. ' x=' .. scanScalar(c.x) .. ' z=' .. scanScalar(c.z)
+            end
+            signature=signature .. '|' .. row; table.insert(lines,row)
+        end
+    end)
+    if not ok then signature='read_failed'; lines={'read_failed=true role=' .. role .. ' phase=' .. scanScalar(phase)} end
+    local old=scan.cache[key]
+    local tick=GetGameTick()
+    if old and old.signature==signature and tick-old.tick<100 then return end
+    if scan.samples>=1200 then
+        if not scan.exhausted then LOG('[PSG_AUTO_SCAN] limit_reached samples=1200'); scan.exhausted=true end
+        return
+    end
+    if not old then
+        scan.cacheSlot=math.mod(scan.cacheSlot or 0,64)+1
+        local evicted=scan.keys[scan.cacheSlot]; if evicted then scan.cache[evicted]=nil end
+        scan.keys[scan.cacheSlot]=key
+    end
+    scan.cache[key]={signature=signature,tick=tick}; scan.samples=scan.samples+1
+    for _,line in ipairs(lines) do
+        LOG('[PSG_AUTO_SCAN] tick=' .. tick .. ' group=' .. g.id .. ' entity=' .. id .. ' source=sim ' .. line)
+    end
+end
+function Methods:AutoScanTick()
+    local scan=self:AutoScanState(); local tick=GetGameTick()
+    if not scan.enabled or scan.exhausted or size(self.groups)==0 or (scan.lastTick and tick-scan.lastTick<10) then return end
+    scan.lastTick=tick
+    local visited={}; local reads=0
+    -- Fixed traversal budget, including disabled/empty groups. The cursor
+    -- survives ticks; large groups cannot starve behind the first eight units.
+    for _=1,16 do
+        if reads>=4 then break end
+        if scan.group>size(self.groups) then scan.group=1; scan.index=0 end
+        local g=self.groups[scan.group]
+        local total=g.enabled and not g.fault and (size(g.factories)+size(g.units)) or 0
+        scan.index=scan.index+1
+        if scan.index>total then scan.group=scan.group+1; scan.index=0
+        else
+            local record=scan.index<=size(g.factories) and g.factories[scan.index] or g.units[scan.index-size(g.factories)]
+            local object=record and record.object
+            if object and not visited[object] then
+                visited[object]=true; reads=reads+1
+                local isFactory=scan.index<=size(g.factories)
+                -- Failure in diagnostics must never fault/pause the game group.
+                pcall(function() self:AutoScanObject(g,object,isFactory and 'factory' or record.phase,
+                    not isFactory and record.producer and record.producer:GetEntityId() or g.root:GetEntityId(),isFactory and 'factory' or 'candidate') end)
+            end
+        end
+    end
+end
 function Methods:Tick()
+    self:AutoScanTick()
     for _, g in ipairs(self.groups) do
         local ok, err = pcall(function() self:TickGroup(g) end)
         if not ok then self:Fail(g, tostring(err)) end
@@ -635,6 +717,13 @@ function Methods:Action(army, action, units, point, data)
         addressed=self:FindGroup(army,data.groupId)
         if not addressed then return Msg('group_unavailable') end
         if data.expectedRevision~=nil and data.expectedRevision~=addressed.revision then return Msg('revision_conflict') end
+    end
+    if action=='auto_scan' then
+        if type(data.value)~='boolean' then return Msg('invalid_plan') end
+        local scan=self:AutoScanState()
+        if data.value then self.autoScan={enabled=true,samples=0,cache={},keys={},group=1,index=0}
+        else scan.enabled=false; scan.cache={}; scan.keys={} end
+        return Msg(data.value and 'auto_scan_started' or 'auto_scan_stopped')
     end
     if action=='native_route_observe' then
         if not addressed or data.expectedRevision~=addressed.revision then return nil end
@@ -849,7 +938,9 @@ end
 function Methods:Snapshot(army,groupId)
     local g=self.current[army]
     if groupId~=nil then g=self:FindGroup(army,groupId) end
-    if not g then return {state='none',step='step_configure',route={},items={}} end
+    local scan=self:AutoScanState()
+    local scanStatus=not scan.enabled and 'off' or scan.exhausted and 'limit' or 'on'
+    if not g then return {state='none',step='step_configure',route={},items={},autoScan=scanStatus} end
     local step='step_running'
     if not g.enabled then step='step_configure'
     elseif g.fault then step='step_fault'
@@ -857,7 +948,7 @@ function Methods:Snapshot(army,groupId)
     elseif size(g.template)==0 then step='step_template'
     elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
-    local out={id=g.id,tick=GetGameTick(),state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
+    local out={id=g.id,tick=GetGameTick(),autoScan=scanStatus,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
         discoveryStatus=g.discoveryStatus or 'waiting',
         production=g.production and {enabled=g.production.enabled,status=g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
         revision=g.revision,cycleList=g.cycleList~=false,completed=g.completed==true,

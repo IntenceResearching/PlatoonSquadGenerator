@@ -22,7 +22,7 @@ local function Send(action,point,extra)
     end
     local args=extra or {}; args.action=action; args.point=point
     if action=='plans_save' or action=='plans_delete' then args.expectedRevision=args.expectedRevision or S.draftRevision end
-    if not args.groupId and S.snapshot.id and action~='focus' and action~='configure' and action~='power' then args.groupId=S.snapshot.id end
+    if not args.groupId and S.snapshot.id and action~='focus' and action~='configure' and action~='power' and action~='auto_scan' then args.groupId=S.snapshot.id end
     if action=='plans_save' or action=='plans_delete' then
         if S.pendingSave then S.notice:SetText(T('save_waiting')); return end
         S.requestId=(S.requestId or 0)+1; args.requestId=S.requestId
@@ -463,7 +463,10 @@ function Create(metadata)
         local rows=S.routeDiagnostics.Emit(S.snapshot,GetFocusArmy(),GetUnitById,LOG)
         S.notice:SetText(T('route_diagnostics_done',{rows}))
     end)
-    Button(page,'bind',4,30,332,function() Send('bind') end)
+    Button(page,'bind',4,30,164,function() Send('bind') end)
+    local autoScanButton=Button(page,'auto_scan',176,30,164,function()
+        Send('auto_scan',nil,{value=S.snapshot.autoScan=='off' or S.snapshot.autoScan=='limit'})
+    end)
     local productionButton=Button(page,'production_toggle',4,68,332,function()
         local s=S.snapshot
         local enabled=s.production and s.production.enabled
@@ -543,6 +546,7 @@ function Create(metadata)
         Rows(S.nativePointList,nativeRows)
         S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
         S.productionStatus:SetText(T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
+        autoScanButton.label:SetText(T('auto_scan_' .. (s.autoScan or 'on')))
         if productionButton.label then productionButton.label:SetText(T(s.production and s.production.enabled and 'production_on' or 'production_off')) end
         if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
         if powerButton.label then powerButton.label:SetText(T(s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
