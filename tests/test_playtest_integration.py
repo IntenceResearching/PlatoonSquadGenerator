@@ -154,6 +154,7 @@ class PlaytestUITests(unittest.TestCase):
             function c:DisableHitTest() self.noHit=true end
             function c:EnableHitTest() self.noHit=false end
             function c:UseAlphaHitTest(v) self.alphaHit=v end
+            function c:SetRenderPass(v) assert(type(v)=='number'); self.renderPass=v end
             function c:SetTexture(v) self.texture=v end
             function c:SetFont(f,s) self.fontSize=s end
             function c:SetColor(v) self.color=v end
@@ -219,7 +220,7 @@ class PlaytestUITests(unittest.TestCase):
             if path=='/mod/lua/map_markers.lua' then return {GetMapMarkers=function() return markers end} end
             if path=='/lua/ui/game/tooltip.lua' then return {CreateMouseoverDisplay=function(c,data,delay) tooltip={control=c,data=data,delay=delay} end,DestroyMouseoverDisplay=function() tooltip=false end} end
             if path=='/lua/ui/uiutil.lua' then return {
-              bodyFont='font', UIFile=function(path) return path end,
+              bodyFont='font', UIRP_PostGlow=8, UIFile=function(path) return path end,
               CreateTextBox=function(parent)
                 list=control(parent); list.rows={}; list.scrollbar=true; list.bar=control(list); list.bar.noHit=true; list.arrow=control(list.bar); list.arrow.noHit=true; table.insert(lists,list)
                 function list:DeleteAllItems() self.rows={} end
@@ -473,4 +474,31 @@ class PlaytestUITests(unittest.TestCase):
           buttons['Повторы и строй']:OnClick()
           assert(not buttons['Широкий'].hidden and not buttons['Повтор +'].hidden)
           buttons['Ещё']:OnClick(); assert(buttons['Широкий'].hidden)
+        """)
+
+    def test_world_overlay_controls_use_root_parent_and_native_postglow_pass(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={{action='patrol',position={100,0,100}}}},counters={{id=1,root={50,0,50},height=7,arrived=2,total=8}}})
+          marker=false; numerator=false
+          for _,c in ipairs(labels) do
+            if c.text=='[P1]' then marker=c elseif c.text=='2' then numerator=c end
+          end
+          assert(marker and numerator)
+          assert(marker.parent==frame and marker.renderPass==8 and marker.noHit)
+          assert(numerator.parent==frame and numerator.renderPass==8 and numerator.noHit)
+          local drivers=0
+          for _,c in ipairs(controls) do
+            if c.needsFrame and c~=overlay and not c.destroyed then
+              drivers=drivers+1; assert(c.parent==frame and c.Width()==1 and c.Height()==1)
+              assert(c.text==nil) -- Group driver, not empty/zero-width Text
+            end
+          end
+          assert(drivers==2)
+        """)
+
+    def test_callable_engine_projection_is_not_rejected_by_function_type_filter(self):
+        self.runlua("""view.Project=setmetatable({}, {__call=function(_,self,p) return {x=p[1],y=p[3]} end})
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={{action='patrol',position={100,0,100}}}}})
+          marker=false
+          for _,c in ipairs(labels) do if c.text=='[P1]' then marker=c end end
+          assert(marker and not marker.hidden)
         """)

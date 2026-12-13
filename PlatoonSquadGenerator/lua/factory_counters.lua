@@ -7,8 +7,8 @@ function M.Color(n,total)
     return 'ffcbd6dc'
 end
 local function CreateEntry(view,UI,owner)
-    local entry={left=UI.CreateText(view,'0',12,UI.bodyFont,true),right=UI.CreateText(view,'/0',12,UI.bodyFont,true)}
-    for _,c in ipairs({entry.left,entry.right}) do c:DisableHitTest(); c.Depth:Set(view.Depth()+6) end
+    local entry={left=UI.CreateText(GetFrame(0),'0',12,UI.bodyFont,true),right=UI.CreateText(GetFrame(0),'/0',12,UI.bodyFont,true)}
+    for _,c in ipairs({entry.left,entry.right}) do c:DisableHitTest(); c.Depth:Set(view.Depth()+6); c:SetRenderPass(UI.UIRP_PostGlow) end
     entry.left.OnFrame=function()
         local d=entry.data
         if not d or GetFocusArmy()~=owner.army or (view.IsHidden and view:IsHidden()) then entry.left:Hide(); entry.right:Hide(); return end
@@ -38,7 +38,7 @@ function M.New(UI)
     function self:Update(counters,army)
         self.army=army; local keep={}; local count=0
         for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do
-            if view and type(view.Project)=='function' and view._cameraName~='MiniMap' then
+            if view and view.Project and view.Width and view.Height and view.Left and view.Top and view.Depth and view._cameraName~='MiniMap' then
                 for _,data in ipairs(counters or {}) do
                     local key=tostring(view) .. ':' .. tostring(data.id); keep[key]=true; count=count+1
                     local e=self.entries[key]
@@ -54,7 +54,9 @@ function M.New(UI)
         end
         for key,e in pairs(self.entries) do if not keep[key] then e.left:Destroy(); e.right:Destroy(); self.entries[key]=nil end end
         if not self.driver and count>0 then
-            local driver=UI.CreateText(GetFrame(0),'',1,UI.bodyFont); driver:DisableHitTest(); self.driver=driver
+            local driver=import('/lua/maui/group.lua').Group(GetFrame(0))
+            driver.Left:Set(GetFrame(0).Left); driver.Top:Set(GetFrame(0).Top)
+        driver.Width:Set(1); driver.Height:Set(1); driver:DisableHitTest(); self.driver=driver
             local elapsed=0
             driver.OnFrame=function(_,delta)
                 elapsed=elapsed+(delta or 1/30); if elapsed<1/30 then return end; elapsed=0

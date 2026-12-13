@@ -2,8 +2,10 @@
 local Module={}
 local function MakeLabel(view,point,UI,L,language,owner)
     -- Function arguments, not Lua 5.0 generic-for variables, own the callback.
-    local label=UI.CreateText(view,'[' .. L.Text(point.key,nil,language) .. point.index .. ']',15,UI.bodyFont,true)
+    local label=UI.CreateText(GetFrame(0),'[' .. L.Text(point.key,nil,language) .. point.index .. ']',15,UI.bodyFont,true)
     label:SetColor(point.color); label:DisableHitTest(); label.Depth:Set(view.Depth()+5)
+    -- Render after the world/glow pass, like FAF's native ping overlay.
+    label:SetRenderPass(UI.UIRP_PostGlow)
     local p={point.position[1],point.position[2],point.position[3]}
     label.OnFrame=function(control)
         if GetFocusArmy()~=owner.army or (view.IsHidden and view:IsHidden()) then control:Hide(); return end
@@ -32,17 +34,20 @@ function Module.New(UI,L,language)
         local views=import('/lua/ui/game/worldview.lua').GetWorldViews()
         local parts={tostring(army),tostring(snapshot.id)}
         for _,p in ipairs(points) do table.insert(parts,p.key .. p.index .. ':' .. p.position[1] .. ':' .. p.position[3]) end
-        for _,view in pairs(views) do if view and type(view.Project)=='function' then table.insert(parts,tostring(view)) end end
+        for _,view in pairs(views) do if view and view.Project and view.Width and view.Height and view.Left and view.Top and view.Depth then table.insert(parts,tostring(view)) end end
         table.sort(parts); local signature=table.concat(parts,'|')
         if signature==self.signature then return end
         self:Clear(); self.signature=signature; self.army=army
         for _,view in pairs(views) do
-            if view and type(view.Project)=='function' and view._cameraName~='MiniMap' then
+            if view and view.Project and view.Width and view.Height and view.Left and view.Top and view.Depth and view._cameraName~='MiniMap' then
                 for _,point in ipairs(points) do table.insert(self.labels,MakeLabel(view,point,UI,L,language,self)) end
             end
         end
+        LOG('[PSG_PLAYTEST_UI] marker_state points=' .. table.getn(points) .. ' labels=' .. table.getn(self.labels) .. ' render_pass=' .. tostring(UI.UIRP_PostGlow))
         if table.getn(self.labels)==0 then return end
-        local driver=UI.CreateText(GetFrame(0),'',1,UI.bodyFont); driver:DisableHitTest(); self.driver=driver
+        local driver=import('/lua/maui/group.lua').Group(GetFrame(0))
+        driver.Left:Set(GetFrame(0).Left); driver.Top:Set(GetFrame(0).Top)
+        driver.Width:Set(1); driver.Height:Set(1); driver:DisableHitTest(); self.driver=driver
         local elapsed=0
         driver.OnFrame=function(_,delta)
             elapsed=elapsed+(delta or 1/30); if elapsed<1/30 then return end; elapsed=0
