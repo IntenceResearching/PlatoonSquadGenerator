@@ -7,17 +7,17 @@ local function loadmodule(path)
     chunk() -- FAF import keeps the environment, not the chunk's return value
     return env
 end
-local module = loadmodule('SquadAssembly/lua/squad_core.lua')
+local module = loadmodule('mods/legacy/SquadAssembly/lua/squad_core.lua')
 assert(type(module.GetCore) == 'function')
 local core = module.GetCore()
 assert(type(core.CandidateFromQueue) == 'function')
-local observerModule = loadmodule('SquadAssembly/lua/observer.lua')
+local observerModule = loadmodule('mods/legacy/SquadAssembly/lua/observer.lua')
 assert(type(observerModule.GetObserver) == 'function')
 assert(type(observerModule.GetObserver().New) == 'function')
-local planModule = loadmodule('SquadAssembly/lua/dispatch_plan.lua')
+local planModule = loadmodule('mods/legacy/SquadAssembly/lua/dispatch_plan.lua')
 assert(type(planModule.GetDispatchPlan) == 'function')
 assert(type(planModule.GetDispatchPlan().New) == 'function')
-local preview = loadmodule('SquadAssembly/lua/sim/preview.lua')
+local preview = loadmodule('mods/legacy/SquadAssembly/lua/sim/preview.lua')
 Sync = {}; ArmyBrains = {{Human=true}}; categories = {FACTORY='factory'}
 EntityCategoryContains = function(cat, u) return cat == 'factory' and u.factory end
 local f = {factory=true}
@@ -30,7 +30,7 @@ local r = Sync.SquadAssemblyPreview
 assert(r and r.status == 'candidate' and r.army == 1 and r.entries == 3)
 assert(r.items[1].blueprint == 'uel0105' and r.items[1].count == 1)
 assert(r.items[2].blueprint == 'uel0101' and r.items[2].count == 2)
-local ui = loadmodule('SquadAssembly/lua/ui/preview.lua')
+local ui = loadmodule('mods/legacy/SquadAssembly/lua/ui/preview.lua')
 local text = ui.Format(r)
 assert(type(text) == 'string' and string.find(text,'uel0101',1,true))
 print('Lua 5.0 FAF-style module preview smoke test passed')

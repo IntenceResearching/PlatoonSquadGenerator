@@ -5,8 +5,8 @@ from pathlib import Path
 from lupa.lua51 import LuaRuntime
 
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/'FactoryProbeAuto11/lua/sim/auto_probe.lua').read_text()
-HOOK=(ROOT/'FactoryProbeAuto11/hook/lua/simInit.lua').read_text()
+SOURCE=(ROOT/'mods/legacy/FactoryProbeAuto11/lua/sim/auto_probe.lua').read_text()
+HOOK=(ROOT/'mods/legacy/FactoryProbeAuto11/hook/lua/simInit.lua').read_text()
 PRELUDE=(ROOT/'tests/test_factory_probe.py').read_text().split("PRELUDE = r'''",1)[1].split("'''",1)[0]
 
 class Probe11Tests(unittest.TestCase):

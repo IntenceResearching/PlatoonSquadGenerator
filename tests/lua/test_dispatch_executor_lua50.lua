@@ -1,7 +1,7 @@
 -- Isolated Lua 5.0 check with mock units and mock order functions, not FAF.
-local Core = dofile('SquadAssembly/lua/squad_core.lua')
-local Plan = dofile('SquadAssembly/lua/dispatch_plan.lua')
-local Exec = dofile('SquadAssembly/lua/sim/dispatch_executor.lua')
+local Core = dofile('mods/legacy/SquadAssembly/lua/squad_core.lua')
+local Plan = dofile('mods/legacy/SquadAssembly/lua/dispatch_plan.lua')
+local Exec = dofile('mods/legacy/SquadAssembly/lua/sim/dispatch_executor.lua')
 local core = assert(Core.New({maxTrackedUnits=10,maxBufferedUnits=10}))
 assert(core:Configure(10,1,{{blueprint='tank',count=1}}))
 assert(core:OnStart(10,101,1,'tank',true))

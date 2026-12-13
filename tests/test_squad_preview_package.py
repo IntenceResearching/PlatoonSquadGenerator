@@ -15,7 +15,7 @@ class PreviewPackageTests(unittest.TestCase):
             self.assertIsNone(archive.testzip())
             self.assertEqual(archive.namelist(), sorted(package.FILES))
             for name in package.FILES:
-                self.assertEqual(archive.read(name), (ROOT/name).read_bytes(), name)
+                self.assertEqual(archive.read(name), (package.SOURCE_ROOT/name).read_bytes(), name)
     def test_paths_stay_in_mod_directory(self):
         for name in package.FILES:
             self.assertTrue(name.startswith('SquadAssembly/'))

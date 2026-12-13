@@ -18,7 +18,7 @@ function f:AddOnStartBuildCallback(fn) self.callbacks.start=fn end
 function f:AddOnUnitBuiltCallback(fn) self.callbacks.built=fn end
 function f:AddUnitCallback() end
 ArmyBrains={{Human=true,GetListOfUnits=function() return {f} end}}
-dofile('FactoryProbeAuto11/lua/sim/auto_probe.lua')
+dofile('mods/legacy/FactoryProbeAuto11/lua/sim/auto_probe.lua')
 pcall(Run)
 assert(f.callbacks.start)
 f.callbacks.start(f,nil)

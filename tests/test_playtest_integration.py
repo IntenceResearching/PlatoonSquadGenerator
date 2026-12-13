@@ -4,7 +4,7 @@ import unittest
 from lupa.lua51 import LuaRuntime
 import test_playtest_runtime as fixture
 
-MOD = Path(__file__).resolve().parents[1] / 'PlatoonSquadGenerator'
+MOD = Path(__file__).resolve().parents[1] / 'mods/current/PlatoonSquadGenerator'
 
 
 class PlaytestIntegrationTests(unittest.TestCase):

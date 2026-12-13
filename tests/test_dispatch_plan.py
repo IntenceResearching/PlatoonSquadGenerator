@@ -6,7 +6,7 @@ from lupa.lua51 import LuaRuntime
 class DispatchPlanTests(unittest.TestCase):
     def setUp(self):
         self.lua=LuaRuntime(unpack_returned_tuples=True)
-        self.lua.globals().Plan=self.lua.execute((Path(__file__).resolve().parents[1]/'SquadAssembly/lua/dispatch_plan.lua').read_text())
+        self.lua.globals().Plan=self.lua.execute((Path(__file__).resolve().parents[1]/'mods/legacy/SquadAssembly/lua/dispatch_plan.lua').read_text())
         self.lua.execute('''ids={1,2}; rally={10,0,20}; route={{action='move',position={30,0,40}},{action='patrol',position={50,0,60}}};
         evidence={origin=true,authorized=true,ready=true,at_rally=true,orders_safe=true};
         p=assert(Plan.New(ids,rally,route,'GrowthFormation'))''')

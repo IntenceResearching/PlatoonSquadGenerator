@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import test_playtest_runtime as fixture
 
-MOD=Path(__file__).resolve().parents[1]/'PlatoonSquadGenerator'
+MOD=Path(__file__).resolve().parents[1]/'mods/current/PlatoonSquadGenerator'
 
 class NativeRallyTests(unittest.TestCase):
     setUp=fixture.PlaytestRuntimeTests.setUp

@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class ObserverTests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
-        self.lua.globals().Core = self.lua.execute((ROOT / 'SquadAssembly/lua/squad_core.lua').read_text())
-        self.lua.globals().Observer = self.lua.execute((ROOT / 'SquadAssembly/lua/observer.lua').read_text())
+        self.lua.globals().Core = self.lua.execute((ROOT / 'mods/legacy/SquadAssembly/lua/squad_core.lua').read_text())
+        self.lua.globals().Observer = self.lua.execute((ROOT / 'mods/legacy/SquadAssembly/lua/observer.lua').read_text())
         self.lua.execute('''
             function unit(id, owner, bp)
                 local u = {id=id, army=owner, bp=bp or 'tank', callbacks={}, guard=nil, fraction=1}
@@ -185,7 +185,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(self.ev('core.bindings[1100].root'), 10)
 
     def test_no_orders(self):
-        source = (ROOT / 'SquadAssembly/lua/observer.lua').read_text()
+        source = (ROOT / 'mods/legacy/SquadAssembly/lua/observer.lua').read_text()
         for value in ['IssueMove(', 'IssueForm', 'IssueClear', 'ForkThread', 'GetUnitsAroundPoint']:
             self.assertNotIn(value, source)
 

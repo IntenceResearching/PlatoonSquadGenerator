@@ -16,19 +16,19 @@ class PlaytestPackageTests(unittest.TestCase):
             self.assertEqual(sorted(archive.namelist()), sorted(packager.FILES))
             self.assertIsNone(archive.testzip())
             for name in packager.FILES:
-                self.assertEqual(archive.read(name), (ROOT / name).read_bytes(), name)
+                self.assertEqual(archive.read(name), (packager.SOURCE_ROOT / name).read_bytes(), name)
                 self.assertTrue(name.startswith('PlatoonSquadGenerator/'))
 
     def test_hooks_and_runtime_have_no_preview_dependency(self):
-        for path in (ROOT / 'PlatoonSquadGenerator').rglob('*.lua'):
+        for path in (ROOT / 'mods/current/PlatoonSquadGenerator').rglob('*.lua'):
             text = path.read_text()
             self.assertNotIn("import('/mods/SquadAssembly/", text)
             self.assertNotIn('observer.lua', text)
             self.assertNotIn('dispatch_executor.lua', text)
-        hook = (ROOT / 'PlatoonSquadGenerator/hook/lua/SimCallbacks.lua').read_text()
+        hook = (ROOT / 'mods/current/PlatoonSquadGenerator/hook/lua/SimCallbacks.lua').read_text()
         self.assertIn('SecureUnits(units)', hook)
         self.assertIn('GetCurrentCommandSourceArmy()', hook)
-        runtime = (ROOT / 'PlatoonSquadGenerator/lua/runtime.lua').read_text()
+        runtime = (ROOT / 'mods/current/PlatoonSquadGenerator/lua/runtime.lua').read_text()
         self.assertIn('IssueFormMove(chosen', runtime)
         self.assertIn('IssueFormPatrol(chosen', runtime)
         self.assertNotIn('GetListOfUnits', runtime)
@@ -37,7 +37,7 @@ class PlaytestPackageTests(unittest.TestCase):
     def test_public_metadata_identifies_author_and_describes_gameplay(self):
         from lupa.lua51 import LuaRuntime
         lua = LuaRuntime()
-        lua.execute((ROOT / 'PlatoonSquadGenerator/mod_info.lua').read_text())
+        lua.execute((ROOT / 'mods/current/PlatoonSquadGenerator/mod_info.lua').read_text())
         metadata = lua.globals()
         self.assertEqual(metadata.name, 'Platoon Squad Generator')
         self.assertEqual(metadata.author, 'MacJoystick')
@@ -53,7 +53,7 @@ class PlaytestPackageTests(unittest.TestCase):
 
     def test_license_terms_match_with_distinct_repo_and_mod_attribution(self):
         repo = (ROOT / 'LICENSE').read_text()
-        mod = (ROOT / 'PlatoonSquadGenerator/LICENSE').read_text()
+        mod = (ROOT / 'mods/current/PlatoonSquadGenerator/LICENSE').read_text()
         self.assertIn('Copyright (c) 2026 IntenceResearching', repo)
         self.assertNotIn('MacJoystick', repo)
         self.assertIn('Copyright (c) 2026 MacJoystick', mod)
