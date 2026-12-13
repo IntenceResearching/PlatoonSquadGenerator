@@ -145,6 +145,10 @@ class PlaytestUITests(unittest.TestCase):
               for _,v in ipairs(controls) do d=math.max(d,v.Depth()) end
               return d
             end
+            function c:ApplyFunction(fn)
+              fn(self)
+              for _,child in ipairs(controls) do if child.parent==self then child:ApplyFunction(fn) end end
+            end
             function c:SetText(t) self.text=t end
             function c:GetStringAdvance(t) return string.len(t)*4 end
             function c:DisableHitTest() self.noHit=true end
@@ -174,7 +178,7 @@ class PlaytestUITests(unittest.TestCase):
           function view:Project(p) return {x=p[1],y=p[3]} end
           view.HandleEvent=function(self,event) stockEvents=stockEvents+1; return 'stock' end
           function hidden(c)
-            return c.hidden or (c.parent and hidden(c.parent))
+            return c.hidden -- Deliberately shallow: native children must be hidden explicitly.
           end
           function dispatch(x,y,event)
             local best=false
@@ -194,11 +198,13 @@ class PlaytestUITests(unittest.TestCase):
           function layout.SetWidth(c,w) c.Width:Set(layout.ScaleNumber(w)) end
           function layout.SetDimensions(c,w,h) c.Width:Set(layout.ScaleNumber(w)); c.Height:Set(layout.ScaleNumber(h)) end
           function layout.AtLeftTopIn(c,p,x,y)
+            c.leftAnchored=true
             c.Left:Set(function() return p.Left()+layout.ScaleNumber(x) end)
             c.Top:Set(function() return p.Top()+layout.ScaleNumber(y) end)
           end
           function layout.AtRightIn(c,p,x)
-            c.Left:Set(function() return p.Right()-layout.ScaleNumber(x)-c.Width() end)
+            c.Right:Set(function() return p.Right()-layout.ScaleNumber(x) end)
+            if not c.leftAnchored then c.Left:Set(function() return c.Right()-c.Width() end) end
           end
           function layout.AtRightTopIn(c,p,x,y)
             layout.AtRightIn(c,p,x)
@@ -214,7 +220,7 @@ class PlaytestUITests(unittest.TestCase):
             if path=='/lua/ui/uiutil.lua' then return {
               bodyFont='font', UIFile=function(path) return path end,
               CreateTextBox=function(parent)
-                list=control(parent); list.rows={}; list.scrollbar=true; table.insert(lists,list)
+                list=control(parent); list.rows={}; list.scrollbar=true; list.bar=control(list); list.bar.noHit=true; list.arrow=control(list.bar); list.arrow.noHit=true; table.insert(lists,list)
                 function list:DeleteAllItems() self.rows={} end
                 function list:AddItem(text) table.insert(self.rows,text) end
                 function list:ScrollToTop() self.scrolled=true end
@@ -223,7 +229,7 @@ class PlaytestUITests(unittest.TestCase):
               CreateVertScrollbarFor=function(c) c.scrollbar=true end,
               CreateText=function(parent,text) local c=control(parent); c.text=text; table.insert(labels,c); return c end,
               CreateButtonWithDropshadow=function(parent,texture,text)
-                local c=control(parent); buttons[text]=c
+                local c=control(parent); buttons[text]=c; c.label=control(c); c.label:SetText(text); c.label:DisableHitTest()
                 c.HandleEvent=function(self,event)
                   if event.Type=='ButtonPress' then self.pressed=true
                   elseif event.Type=='ButtonRelease' and self.pressed then self.pressed=false; self:OnClick() end
@@ -251,7 +257,7 @@ class PlaytestUITests(unittest.TestCase):
           end
         ''')
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
-        self.lua.execute("Create({name='Platoon Squad Generator',version=7,location='/mod'})")
+        self.lua.execute("Create({name='Platoon Squad Generator',version=8,location='/mod'})")
 
     def ev(self, text): return self.lua.eval(text)
     def runlua(self, text): return self.lua.execute(text)
@@ -336,3 +342,45 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_default_interface_has_no_pause_instruction(self):
         self.runlua("for _,c in ipairs(labels) do assert(not string.find(c.text or '', 'фабрика на паузе',1,true)) end")
+
+    def test_visibility_button_has_one_horizontal_anchor_and_small_hitbox(self):
+        self.runlua("""local c=buttons['Автоотряды']
+          assert(c.Left()>=overlay.Left() and c.Right()<=overlay.Right())
+          assert(c.Right()-c.Left()==c.Width() and c.Width()<=120)
+          dispatch(100,c.Top()+3,{Type='ButtonPress',Modifiers={Left=true}})
+        """)
+        self.assertEqual(self.ev('stockEvents'),1)
+
+    def test_inactive_tabs_hide_every_descendant_including_labels_and_scrollbars(self):
+        self.runlua("""assert(lists[1].hidden and lists[1].bar.hidden and lists[1].arrow.hidden)
+          assert(buttons['+ Состав'].hidden and buttons['+ Состав'].label.hidden)
+          assert(buttons['Rally фабрики'].hidden and buttons['Rally фабрики'].label.hidden)
+          -- The last 'Составы' button is the overview shortcut, not the visibility toggle.
+          buttons['Составы']:OnClick()
+          assert(not lists[1].hidden and not lists[1].bar.hidden and not lists[1].arrow.hidden)
+          assert(not buttons['+ Состав'].hidden and not buttons['+ Состав'].label.hidden)
+          assert(buttons['Rally фабрики'].hidden and lists[4].hidden)
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
+          assert(buttons['Rally фабрики'].hidden and lists[4].hidden)
+        """)
+
+    def test_hide_panel_hides_descendants_and_show_restores_only_active_page(self):
+        self.runlua("""buttons['Составы']:OnClick(); click(buttons['Автоотряды'])
+          assert(overlay.hidden and buttons['+ Состав'].hidden and lists[1].arrow.hidden)
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
+          assert(buttons['+ Состав'].hidden and lists[1].arrow.hidden)
+          click(buttons['Автоотряды'])
+          assert(not overlay.hidden and not buttons['+ Состав'].hidden)
+          assert(buttons['Rally фабрики'].hidden and lists[4].hidden)
+        """)
+
+    def test_selected_unit_icon_does_not_leak_out_of_squads_tab_after_sync(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
+          buttons['+ Состав']:OnClick(); lists[2]:OnClick(0)
+          selectedIcon=false
+          for _,c in ipairs(controls) do if c.texture and string.find(c.texture,'tank_icon',1,true) then selectedIcon=c end end
+          assert(selectedIcon and selectedIcon.hidden)
+          buttons['Составы']:OnClick(); assert(not selectedIcon.hidden)
+          buttons['Ещё']:OnClick(); assert(selectedIcon.hidden)
+          Update({army=1}); assert(selectedIcon.hidden)
+        """)

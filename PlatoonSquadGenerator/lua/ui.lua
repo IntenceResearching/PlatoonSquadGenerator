@@ -32,9 +32,18 @@ local function Rows(list,rows)
     list.psgSignature=signature
     list:DeleteAllItems(); for _,row in ipairs(rows) do list:AddItem(row) end
 end
+-- Maui visibility must be applied to the descendants explicitly. A hidden
+-- Group alone is not a reliable visibility boundary for separately drawn controls.
+local function TreeVisible(root,visible)
+    root:ApplyFunction(function(control)
+        if visible and not control.psgHidden then control:Show() else control:Hide() end
+    end)
+end
+local function PagesVisible()
+    for key,page in pairs(S.pages) do TreeVisible(page,not S.panel:IsHidden() and key==S.tab) end
+end
 local function ShowTab(name)
     S.tab=name; S.armed=false
-    for key,page in pairs(S.pages) do if key==name then page:Show() else page:Hide() end end
     S.Render()
 end
 local function Arm(action)
@@ -96,8 +105,11 @@ function Create(metadata)
     local stripe=S.Bitmap(S.panel); Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2)
     Text(S.panel,'PLATOON SQUAD GENERATOR',12,10,14)
     -- The visibility button follows the panel, but remains visible when it is hidden.
-    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; if S.panel:IsHidden() then S.panel:Show() else S.panel:Hide() end end)
-    S.Layout.AtRightTopIn(visibility,S.panel,0,-32)
+    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; if S.panel:IsHidden() then TreeVisible(S.panel,true); PagesVisible() else TreeVisible(S.panel,false) end end)
+    -- Button() already anchored Left/Top. Do not add Right as well: that
+    -- stretches the native nine-patch from frame.Left to panel.Right.
+    visibility.Left:Set(function() return S.panel.Right()-visibility.Width() end)
+    visibility.Top:Set(function() return S.panel.Top()-S.Layout.ScaleNumber(32) end)
     local powerButton=Button(S.panel,'power',8,34,344,function() Send('power') end)
     S.pages={}
     for i,name in ipairs({'overview','squads','route_tab','advanced'}) do
@@ -109,7 +121,7 @@ function Create(metadata)
     local iconSignature=false
     local page=S.pages.overview
     S.summary={}
-    for i=1,8 do S.summary[i]=Text(page,'',4,8+(i-1)*25,i==1 and 23 or 12); S.Layout.SetWidth(S.summary[i],334); S.summary[i]:SetNewClipToWidth(true) end
+    for i=1,8 do S.summary[i]=Text(page,'',4,8+(i-1)*25,i==1 and 17 or 12); S.Layout.SetWidth(S.summary[i],334); S.summary[i]:SetNewClipToWidth(true) end
     Button(page,'route_tab',4,278,164,function() ShowTab('route_tab') end)
     Button(page,'squads',176,278,164,function() ShowTab('squads') end)
     Button(page,'release',4,312,336,function() Send('release') end)
@@ -196,7 +208,7 @@ function Create(metadata)
         local s=S.snapshot
         if powerButton.label then powerButton.label:SetText(T(s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
         local lines={s.id and T('plan_progress',{s.planIndex or 1,s.arrived or 0,s.total or 0}) or T('step_configure')}
-        table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure'))
+        if s.id then table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure')) end
         if s.id then
             table.insert(lines,T('counters',{s.factories,s.sent}))
             table.insert(lines,T(s.formation or 'GrowthFormation'))
@@ -231,11 +243,13 @@ function Create(metadata)
         Rows(S.compositionList,rows)
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
         S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))
+        S.icon.psgHidden=not S.selectedBlueprint
         if S.selectedBlueprint then S.icon:SetTexture(S.UI.UIFile('/icons/units/' .. S.selectedBlueprint .. '_icon.dds',true)); S.icon:Show() else S.icon:Hide() end
         local route=S.routeOwn and Plan() and Plan().route or s.sharedRoute or s.route or {}
         S.routeTitle:SetText((S.routeOwn and '#' .. S.planIndex .. ' ' or '') .. T(S.routeOwn and 'route_own' or 'route_shared'))
         rows={}; for i,step in ipairs(route) do table.insert(rows,T('waypoint',{i,T(step.action),step.position[1],step.position[3]})) end
         Rows(S.pointList,rows)
+        PagesVisible()
     end
     ShowTab('overview'); S.notice:SetText(T('step_configure'))
     -- Follow explicitly selected registered factories, without enrolling others,
