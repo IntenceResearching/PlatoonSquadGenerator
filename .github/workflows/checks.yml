@@ -23,4 +23,4 @@ jobs:
         run: |
           python tools/package_squad_preview.py
           python tools/package_squad_playtest.py
-          git diff --exit-code -- SquadAssemblyPreview-01.zip SquadAssemblyPlaytest-01.zip
+          git diff --exit-code -- SquadAssemblyPreview-01.zip SquadAssemblyPlaytest-02.zip

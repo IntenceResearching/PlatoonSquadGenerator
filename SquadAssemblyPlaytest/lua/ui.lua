@@ -7,6 +7,8 @@ local panel=false
 local swallowed=false
 local function Send(action,point)
     armed=false
+    LOG('[PSG_PLAYTEST_UI] send action=' .. tostring(action))
+    if notice then notice:SetText('Запрос отправлен: ' .. tostring(action)) end
     SimCallback({Func='SquadAssemblyPlaytest',Args={action=action,point=point}},true)
 end
 function Update(payload)
@@ -29,20 +31,47 @@ function Create()
     local UI=import('/lua/ui/uiutil.lua')
     local Layout=import('/lua/maui/layouthelpers.lua')
     local Group=import('/lua/maui/group.lua').Group
+    local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
     local frame=GetFrame(0)
+    -- Capture before creating the overlay. Default frame+1 depth can sit below
+    -- the world view: visible buttons then receive no mouse events.
+    local overlayDepth=frame:GetTopmostDepth()+10
     panel=Group(frame)
-    Layout.AtLeftTopIn(panel,frame,14,180)
-    panel.Width:Set(350); panel.Height:Set(530)
-    panel:DisableHitTest()
+    Layout.SetDimensions(panel,350,400)
+    Layout.AtRightIn(panel,frame,16)
+    panel.Top:Set(function()
+        return frame.Top()+math.max(Layout.ScaleNumber(180),
+            math.min(math.floor(frame.Height()*0.39),frame.Height()-panel.Height()-Layout.ScaleNumber(150)))
+    end)
+    panel.Depth:Set(overlayDepth)
+    panel:EnableHitTest()
+    local function swallowPointer(self,event)
+        return event.Type=='ButtonPress' or event.Type=='ButtonRelease'
+            or event.Type=='ButtonDClick' or event.Type=='MouseMotion' or event.Type=='WheelRotation'
+    end
+    panel.HandleEvent=swallowPointer
+    local background=Bitmap(panel)
+    Layout.FillParent(background,panel)
+    background.Depth:Set(overlayDepth+1)
+    background:SetSolidColor('dd101820')
+    background:UseAlphaHitTest(false)
+    background:EnableHitTest()
+    background.HandleEvent=swallowPointer
     local toggle=UI.CreateButtonWithDropshadow(frame,'/BUTTON/medium/','Auto squads')
-    Layout.AtLeftTopIn(toggle,frame,14,140)
+    Layout.SetDimensions(toggle,170,30)
+    Layout.AtRightTopIn(toggle,panel,0,-36)
+    toggle.Depth:Set(overlayDepth+2)
+    toggle:EnableHitTest()
+    toggle:UseAlphaHitTest(false)
     local visible=true
     toggle.OnClick=function()
         visible=not visible; armed=false
         if visible then panel:Show() else panel:Hide() end
     end
-    local title=UI.CreateText(panel,'AUTO SQUADS — PLAYTEST 01',14,UI.bodyFont)
-    Layout.AtLeftTopIn(title,panel,0,0)
+    local title=UI.CreateText(panel,'AUTO SQUADS — PLAYTEST 02',14,UI.bodyFont)
+    Layout.AtLeftTopIn(title,panel,8,4)
+    title.Depth:Set(overlayDepth+2)
+    title:DisableHitTest()
     local choices={
         {'Состав / открыть','configure'}, {'Ассистенты +','bind'},
         {'Точка сбора','rally'}, {'Маршрут: Move +','move'},
@@ -54,28 +83,43 @@ function Create()
     for i,entry in ipairs(choices) do
         local action=entry[2]
         local button=UI.CreateButtonWithDropshadow(panel,'/BUTTON/medium/',entry[1])
+        Layout.SetDimensions(button,170,30)
         Layout.AtLeftTopIn(button,panel,math.mod(i-1,2)*175,26+math.floor((i-1)/2)*32)
+        button.Depth:Set(overlayDepth+2)
+        button:EnableHitTest()
+        button:UseAlphaHitTest(false)
         button.OnClick=function()
-            if action=='details' then
-                armed=false
-                UI.ShowInfoDialog(frame,lastStatus .. '\n\n' .. lastMessage,'<LOC _Ok>')
-            elseif action=='rally' or action=='move' or action=='patrol' or action=='release_move' then
-                armed=action
-                notice:SetText('ЛКМ: ' .. action .. '. ПКМ: отмена. Подробности — в инструкции.')
-            else Send(action) end
+            LOG('[PSG_PLAYTEST_UI] click action=' .. action)
+            local ok,err=pcall(function()
+                if action=='details' then
+                    armed=false
+                    UI.ShowInfoDialog(frame,lastStatus .. '\n\n' .. lastMessage,'<LOC _Ok>')
+                elseif action=='rally' or action=='move' or action=='patrol' or action=='release_move' then
+                    armed=action
+                    notice:SetText('ЛКМ: ' .. action .. '. ПКМ: отмена. Подробности — в инструкции.')
+                else Send(action) end
+            end)
+            if not ok then
+                notice:SetText('Ошибка кнопки: ' .. action .. '. См. game.log [PSG_PLAYTEST_UI].')
+                WARN('[PSG_PLAYTEST_UI] click_failed action=' .. action .. ' error=' .. tostring(err))
+            end
         end
     end
     status={}
-    for i=1,18 do
+    for i=1,8 do
         status[i]=UI.CreateText(panel,'',11,UI.bodyFont)
         Layout.AtLeftTopIn(status[i],panel,0,228+(i-1)*14)
+        Layout.SetWidth(status[i],334)
+        status[i]:SetNewClipToWidth(true)
+        status[i].Depth:Set(overlayDepth+2)
         status[i]:DisableHitTest()
     end
     status[1]:SetText('Выделите фабрику на паузе → «Состав».')
     notice=UI.CreateText(panel,'Только отдельная одиночная тестовая партия.',12,UI.bodyFont)
-    Layout.AtLeftTopIn(notice,panel,0,490)
-    notice.Width:Set(340)
+    Layout.AtLeftTopIn(notice,panel,8,354)
+    Layout.SetWidth(notice,334)
     notice:SetNewClipToWidth(true)
+    notice.Depth:Set(overlayDepth+2)
     notice:DisableHitTest()
     -- Intercept only the next explicit point-picking click on a world view.
     -- Outside this mode the stock handler and all normal orders are untouched.
@@ -100,4 +144,5 @@ function Create()
             end
         end
     end
+    LOG('[PSG_PLAYTEST_UI] ready version=02 side=right')
 end
