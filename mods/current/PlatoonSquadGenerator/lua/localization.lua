@@ -561,6 +561,16 @@ local autoScanText={
         auto_scan_started='Auto scan enabled; logging budget reset.',auto_scan_stopped='Auto scan disabled. Game orders unchanged.',
         tip_auto_scan='Round-robin observations of registered factories and current collecting candidates only. Log queue/phase changes and infrequent heartbeats to game.log (PSG_AUTO_SCAN). No world search or orders. Limit 1200 samples; re-enable to reset the budget.'}}
 for language,values in pairs(autoScanText) do for key,value in pairs(values) do L[language][key]=value end end
+local compactRows={
+    ru={row_range='%s–%s / %s',group_row_counts='Ф-пом.: %s · Сквады: %s',groups_previous='‹ Г',groups_next='Г ›',no_groups='Нет зарегистрированных групп',
+        factory_role_short_root='осн.',factory_role_short_assistant='пом.',saved_squad_row='#%s · юн.: %s · ×%s',
+        formation_short_AttackFormation='широкий',formation_short_GrowthFormation='колонна',
+        tip_groups_previous='Предыдущие группы. Колесо над строкой прокручивает список.',tip_groups_next='Следующие группы. Колесо над строкой прокручивает список.'},
+    en={row_range='%s–%s / %s',group_row_counts='Factories: %s · Squads: %s',groups_previous='‹ G',groups_next='G ›',no_groups='No registered groups',
+        factory_role_short_root='main',factory_role_short_assistant='helper',saved_squad_row='#%s · units: %s · ×%s',
+        formation_short_AttackFormation='wide',formation_short_GrowthFormation='column',
+        tip_groups_previous='Previous groups. Mouse wheel over a row scrolls the list.',tip_groups_next='Next groups. Mouse wheel over a row scrolls the list.'}}
+for language,values in pairs(compactRows) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en

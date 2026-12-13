@@ -51,7 +51,7 @@ class IconEditorTests(unittest.TestCase):
             {items={{blueprint='tank',count=7}},repeats=3,formation='AttackFormation'},
             {items={{blueprint='tank',count=2}},repeats=1,formation='GrowthFormation'}},
             items={},catalogue={'tank'},route={}}})
-          buttons['Составы']:OnClick(); lists[2]:OnClick(0)
+          buttons['Составы']:OnClick(); lists[1]:OnClick(0)
           found=false
           for _,c in ipairs(labels) do if c.parent==buttons['unit_slot_1'] and c.text=='7' then found=true end end
           assert(found)
@@ -109,8 +109,8 @@ class IconEditorTests(unittest.TestCase):
         self.prepare()
         self.runlua('''
           buttons['unit_slot_1']:OnClick(); buttons['Отменить правки']:OnClick()
-          assert(table.getn(lists[2].rows)==1)
-          buttons['Отменить правки']:OnClick(); assert(table.getn(lists[2].rows)==0)
+          assert(table.getn(lists[1].rows)==1)
+          buttons['Отменить правки']:OnClick(); assert(table.getn(lists[1].rows)==0)
           assert(table.getn(sent)==0)
         ''')
 

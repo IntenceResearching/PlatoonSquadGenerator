@@ -93,6 +93,9 @@ local function Arm(action)
 end
 function Update(payload)
     if not S.panel or not payload or payload.army~=GetFocusArmy() then return end
+    -- More than one sim action can publish in a tick. Process durable save
+    -- replies before the last periodic/passive snapshot replaces the envelope.
+    for _,reply in ipairs(payload.replies or {}) do Update(reply) end
     -- A late acknowledgement from a discarded/timed-out request must not
     -- switch groups or replace a newer draft. Periodic snapshots carry no ID.
     if payload.requestId and (not S.pendingSave or payload.requestId~=S.pendingSave.id) then return end
@@ -159,7 +162,7 @@ function Create(metadata)
     local function Place(c,parent,x,y) S.Layout.AtLeftTopIn(c,parent,x,y) end
     local function Text(parent,text,x,y,size)
         local c=S.UI.CreateText(parent,text,size or 12,S.UI.bodyFont)
-        Place(c,parent,x,y); c.Depth:Set(depth+3)
+        Place(c,parent,x,y); c.Depth:Set(depth+3); c:SetColor('ffd6e4ea')
         Help(c,'status',function() return c.GetText and c:GetText() or text end); return c
     end
     local function Button(parent,key,x,y,w,fn)
@@ -173,8 +176,32 @@ function Create(metadata)
         Help(c,key)
         return c
     end
+    -- List rows are flat hit areas, not skinned medium command buttons. Keep
+    -- text ABOVE the background; the v19 factory captions were below it.
+    local function FlatRow(parent,key,x,y,w,h,fn)
+        local c=S.Bitmap(parent); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+4)
+        c.psgRowKey=key; c:SetSolidColor('ff182632'); c:EnableHitTest(); c:UseAlphaHitTest(false)
+        c.OnClick=function()
+            if c.psgHidden then return end
+            local ok,err=pcall(fn)
+            if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] row_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
+        end
+        c.HandleEvent=function(self,event)
+            if event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then self.psgPressed=true; return true end
+            if event.Type=='MouseExit' then self.psgPressed=false end
+            if event.Type=='ButtonRelease' and self.psgPressed then self.psgPressed=false; self:OnClick(); return true end
+            if event.Type=='WheelRotation' and self.psgWheel then self.psgWheel(event.WheelRotation or 0); return true end
+            return false
+        end
+        return c
+    end
+    local function RowText(parent,text,x,y,w,size)
+        local c=Text(parent,text,x,y,size or 11); S.Layout.SetWidth(c,w); c:SetNewClipToWidth(true)
+        c.Depth:Set(depth+6); c:DisableHitTest(); return c
+    end
     local function List(parent,x,y,w,h,key)
-        local c=S.UI.CreateTextBox(parent); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+3)
+        local c=S.UI.CreateTextBox(parent); c:SetFont(S.UI.bodyFont,12)
+        c:SetColors('ffd6e4ea','ff101b25','ffffffff','ff315666','ffffffff','ff243b4b'); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+3)
         c:EnableHitTest(); Help(c,key or 'list'); return c
     end
     S.panel=S.Group(frame); Size(S.panel,360,510); S.Layout.AtRightIn(S.panel,frame,16)
@@ -202,15 +229,37 @@ function Create(metadata)
         local page=S.Group(S.panel); Size(page,344,330); Place(page,S.panel,8,104); page.Depth:Set(depth+2); page:DisableHitTest(); S.pages[key]=page
     end
     local page=S.pages.groups
-    S.groupList=List(page,4,4,320,238,'groups')
-    S.groupList.OnClick=function(self,row)
-        if S.dirty then S.notice:SetText(T('dirty')); return end
-        local g=S.groups[row+1]; if not g then return end
+    S.groupCells={}; S.groupOffset=0; S.groupSlots=6
+    S.OpenGroup=function(g)
+        if S.dirty or S.pendingSave then S.notice:SetText(T('dirty')); return end
+        if not g then return end
         local unit=GetUnitById(g.rootEntityId)
         if not unit or unit:IsDead() or unit:GetArmy()~=GetFocusArmy() then S.notice:SetText(T('group_unavailable')); return end
         S.confirmRemoveGroup=false; S.confirmClearGroup=false
         SelectUnits({unit}); S.openingGroup=g.id; S.openWait=0; Send('group_open',nil,{groupId=g.id})
     end
+    local function GroupCell(index)
+        local cell={}
+        cell.button=FlatRow(page,'group_slot_' .. index,4,4+(index-1)*35,332,33,function() S.OpenGroup(cell.group) end)
+        cell.button.psgWheel=function(rotation)
+            S.groupOffset=math.max(0,math.min(math.max(0,math.floor((table.getn(S.groups)-1)/S.groupSlots)*S.groupSlots),S.groupOffset+(rotation<0 and 1 or -1))); S.Render()
+        end
+        cell.image=S.Bitmap(cell.button); Size(cell.image,26,26); Place(cell.image,cell.button,2,3); cell.image.Depth:Set(depth+5); cell.image:DisableHitTest()
+        cell.title=RowText(cell.button,'',34,1,292,11)
+        cell.detail=RowText(cell.button,'',34,17,292,10)
+        Help(cell.button,'groups',function()
+            local g=cell.group
+            return g and ('#' .. g.id .. ' | #' .. tostring(g.rootEntityId) .. ' ' .. tostring(g.rootBlueprintId) .. ' | ' .. T('state_' .. g.status) .. ' | ' .. T('group_counts',{g.assistants or 0,g.squads or 0})) or T('groups')
+        end)
+        S.groupCells[index]=cell
+    end
+    for i=1,S.groupSlots do GroupCell(i) end
+    Button(page,'groups_previous',4,216,48,function() S.groupOffset=math.max(0,S.groupOffset-S.groupSlots); S.Render() end)
+    Button(page,'groups_next',60,216,48,function()
+        if S.groupOffset+S.groupSlots<table.getn(S.groups) then S.groupOffset=S.groupOffset+S.groupSlots end
+        S.Render()
+    end)
+    S.groupPage=Text(page,'',116,222,11)
     Button(page,'add_group',4,250,332,function()
         if S.dirty then S.notice:SetText(T('dirty')); return end
         Send('configure')
@@ -229,26 +278,26 @@ function Create(metadata)
     S.summary={}
     for i=1,3 do S.summary[i]=Text(page,'',4,(i-1)*18,11); S.Layout.SetWidth(S.summary[i],S.managerWide and 644 or 332); S.summary[i]:SetNewClipToWidth(true) end
     Text(page,T('factory_list'),4,62,12)
-    S.factoryCells={}; S.factoryOffset=0; S.factorySlots=S.managerWide and 4 or 2
+    S.factoryCells={}; S.factoryOffset=0; S.factorySlots=S.managerWide and 7 or 3
     local function FactoryCell(index)
         local cell={}
-        local y=82+(index-1)*40
-        cell.button=Button(page,'factory_slot_' .. index,4,y,324,function()
+        local y=82+(index-1)*23
+        cell.button=FlatRow(page,'factory_slot_' .. index,4,y,324,22,function()
             local f=cell.factory
             local u=f and GetUnitById(f.entityId)
             if not u or u:IsDead() or u:GetArmy()~=GetFocusArmy() then S.notice:SetText(T('group_unavailable')); return end
             -- Only native selection, never Guard/queue/production commands.
             SelectUnits({u})
         end)
-        cell.button.label:SetText(''); cell.button.label.psgHidden=true
         Help(cell.button,'factory_list',function()
             local f=cell.factory
-            return f and (Name(f.blueprintId) .. ' [' .. tostring(f.blueprintId) .. '] #' .. f.entityId) or T('factory_list')
+            return f and (Name(f.blueprintId) .. ' [' .. tostring(f.blueprintId) .. '] #' .. f.entityId .. ' | ' .. T('factory_' .. (f.kind or 'land')) .. ' | ' .. T('factory_role_' .. (f.role or 'assistant')) .. (f.connected==false and ' | ' .. T('factory_disconnected') or '')) or T('factory_list')
         end)
-        cell.image=S.Bitmap(cell.button); Size(cell.image,34,34); Place(cell.image,cell.button,2,0); cell.image.Depth:Set(depth+5); cell.image:DisableHitTest()
-        cell.title=Text(cell.button,'',42,1,11); S.Layout.SetWidth(cell.title,276); cell.title:SetNewClipToWidth(true); cell.title:DisableHitTest()
-        cell.detail=Text(cell.button,'',42,17,10); S.Layout.SetWidth(cell.detail,276); cell.detail:SetNewClipToWidth(true); cell.detail:DisableHitTest()
-        Size(cell.button,324,36)
+        cell.image=S.Bitmap(cell.button); Size(cell.image,20,20); Place(cell.image,cell.button,1,1); cell.image.Depth:Set(depth+5); cell.image:DisableHitTest()
+        cell.title=RowText(cell.button,'',28,4,290,11)
+        cell.button.psgWheel=function(rotation)
+            S.factoryOffset=math.max(0,math.min(math.max(0,math.floor((table.getn(S.managerFactories or {})-1)/S.factorySlots)*S.factorySlots),S.factoryOffset+(rotation<0 and 1 or -1))); S.Render()
+        end
         S.factoryCells[index]=cell
     end
     for i=1,S.factorySlots do FactoryCell(i) end
@@ -263,7 +312,7 @@ function Create(metadata)
     Text(page,T('saved_squads'),squadX,S.managerWide and 62 or 202,12)
     -- Create the saved list after the existing editor/route lists to keep their
     -- independent handlers; binding uses the accepted snapshot, not a draft.
-    Button(page,'open_editor',4,282,S.managerWide and 324 or 160,function() ShowTab('squads') end)
+    Button(page,'open_editor',4,282,S.managerWide and 208 or 160,function() ShowTab('squads') end)
     S.ClearSquads=function()
         if not S.snapshot.id then S.notice:SetText(T('no_group')); return end
         if S.dirty or S.pendingSave then S.notice:SetText(T('dirty')); return end
@@ -271,8 +320,8 @@ function Create(metadata)
         S.confirmClearGroup=false
         Send('squads_clear',nil,{groupId=S.snapshot.id,expectedRevision=S.snapshot.revision})
     end
-    Button(page,'squads_clear',S.managerWide and 348 or 172,282,S.managerWide and 312 or 160,S.ClearSquads)
-    local primary=Button(page,'next_step',4,320,S.managerWide and 656 or 332,function()
+    Button(page,'squads_clear',S.managerWide and 348 or 172,282,S.managerWide and 240 or 160,S.ClearSquads)
+    local primary=Button(page,'next_step',4,320,332,function()
         local s=S.snapshot
         if s.completed then Send('sequence_restart',nil,{groupId=s.id,expectedRevision=s.revision})
         elseif s.state=='fault' then Send('repair')
@@ -509,32 +558,41 @@ function Create(metadata)
         local s=S.snapshot
         S.title:SetText(S.tab=='overview' and 'Fabric Manager' or S.tab=='squads' and 'Squad Editor' or S.tab=='native_route' and T('native_route_preview') or 'Squad Manager')
         S.panel.Width:Set(S.Layout.ScaleNumber(S.tab=='squads' and S.editorWidth or S.tab=='overview' and S.managerWidth or 360))
-        local groupRows={}
-        for _,g in ipairs(S.groups) do
-            table.insert(groupRows,'#' .. g.id .. ' ' .. tostring(g.rootBlueprintId) .. ' ' .. tostring(g.rootTier or '') .. ' | ' .. T('state_' .. g.status) .. ' | ' .. T('group_counts',{g.assistants,g.squads}))
+        S.groupOffset=math.min(S.groupOffset,math.max(0,math.floor((table.getn(S.groups)-1)/S.groupSlots)*S.groupSlots))
+        for i,cell in ipairs(S.groupCells) do
+            cell.group=S.groups[S.groupOffset+i]
+            cell.button:ApplyFunction(function(c) c.psgHidden=not cell.group end)
+            local g=cell.group
+            if g then
+                local path=S.IconPath(g.rootBlueprintId)
+                if path~=cell.path then cell.image:SetTexture(path); cell.path=path end
+                cell.title:SetText('#' .. g.id .. ' | #' .. tostring(g.rootEntityId or '?') .. ' ' .. tostring(g.rootBlueprintId or '?') .. ' ' .. tostring(g.rootTier or '?'))
+                cell.detail:SetText(T('state_' .. g.status) .. ' | ' .. T('group_row_counts',{g.assistants or 0,g.squads or 0}))
+                cell.button:SetSolidColor(g.id==s.id and 'ff234958' or 'ff182632'); cell.button:EnableHitTest()
+            else cell.button:DisableHitTest() end
         end
-        Rows(S.groupList,groupRows)
+        S.groupPage:SetText(table.getn(S.groups)==0 and T('no_groups') or T('row_range',{S.groupOffset+1,math.min(S.groupOffset+S.groupSlots,table.getn(S.groups)),table.getn(S.groups)}))
         S.managerFactories={}
         for _,g in ipairs(S.groups) do if g.id==s.id then S.managerFactories=g.factories or {}; break end end
         S.factoryOffset=math.min(S.factoryOffset,math.max(0,math.floor((table.getn(S.managerFactories)-1)/S.factorySlots)*S.factorySlots))
         for i,cell in ipairs(S.factoryCells) do
             cell.factory=S.managerFactories[S.factoryOffset+i]
             cell.button:ApplyFunction(function(c) c.psgHidden=not cell.factory end)
-            cell.button.label.psgHidden=true
             local f=cell.factory
             if f then
                 local path=S.IconPath(f.blueprintId)
                 if path~=cell.path then cell.image:SetTexture(path); cell.path=path end
-                cell.title:SetText(tostring(f.tier or '?') .. ' ' .. T('factory_' .. (f.kind or 'land')) .. ' | ' .. T('factory_role_' .. (f.role or 'assistant')))
-                cell.detail:SetText('#' .. f.entityId .. ' ' .. (f.tier=='EXP' and tostring(f.blueprintId) or Name(f.blueprintId)) .. (f.connected==false and ' | ' .. T('factory_disconnected') or ''))
+                cell.title:SetText('#' .. f.entityId .. ' ' .. tostring(f.blueprintId or '?') .. ' ' .. tostring(f.tier or '?') .. ' | ' .. T('factory_' .. (f.kind or 'land')) .. ' | ' .. T('factory_role_short_' .. (f.role or 'assistant')) .. (f.connected==false and ' !' or ''))
+                cell.title:SetColor(f.connected==false and 'ffffc75b' or 'ffd6e4ea')
+                cell.button:SetSolidColor(f.entityId==s.entityId and 'ff234958' or 'ff182632')
                 cell.button:EnableHitTest()
             else cell.button:DisableHitTest() end
         end
-        S.factoryPage:SetText(table.getn(S.managerFactories)==0 and T('no_factories') or T('catalogue_page',{math.floor(S.factoryOffset/S.factorySlots)+1,math.max(1,math.ceil(table.getn(S.managerFactories)/S.factorySlots))}))
+        S.factoryPage:SetText(table.getn(S.managerFactories)==0 and T('no_factories') or T('row_range',{S.factoryOffset+1,math.min(S.factoryOffset+S.factorySlots,table.getn(S.managerFactories)),table.getn(S.managerFactories)}))
         local savedRows={}
         for i,plan in ipairs(s.plans or {}) do
             local n=0; for _,item in ipairs(plan.items or {}) do n=n+item.count end
-            table.insert(savedRows,T('saved_squad_row',{i,n,plan.repeats or 1}) .. ' | ' .. T(plan.formation or 'GrowthFormation') .. (i==s.planIndex and ' *' or ''))
+            table.insert(savedRows,T('saved_squad_row',{i,n,plan.repeats or 1}) .. ' | ' .. T('formation_short_' .. (plan.formation or 'GrowthFormation')) .. (i==s.planIndex and ' *' or ''))
         end
         Rows(S.savedList,savedRows)
         local nativeStatus=T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))})

@@ -8,7 +8,7 @@ class FabricManagerTests(unittest.TestCase):
     runlua=fixture.PlaytestUITests.runlua
     ev=fixture.PlaytestUITests.ev
 
-    def prepare(self,count=5):
+    def prepare(self,count=8):
         self.runlua('''
           __blueprints={factory={BlueprintId='factory',Description='Factory name',Display={IconName='override'}},
             expfactory={BlueprintId='expfactory',Description='Experimental name'}}
@@ -26,16 +26,16 @@ class FabricManagerTests(unittest.TestCase):
     def test_separate_factory_icon_cells_and_saved_squad_rows(self):
         self.prepare()
         self.runlua('''
-          assert(not buttons['factory_slot_1'].hidden and not lists[4].hidden)
-          assert(string.find(lists[4].rows[1],'3',1,true) and string.find(lists[4].rows[1],'2',1,true))
+          assert(not row('factory_slot_1').hidden and not lists[3].hidden)
+          assert(string.find(lists[3].rows[1],'3',1,true) and string.find(lists[3].rows[1],'2',1,true))
           local icon=false; local experimental=false; local disconnected=false
           for _,c in ipairs(controls) do
-            if c.parent==buttons['factory_slot_1'] and c.texture=='/icons/units/override_icon.dds' then icon=c end
+            if c.parent==row('factory_slot_1') and c.texture=='/icons/units/override_icon.dds' then icon=c end
             if c.text and string.find(c.text,'expfactory',1,true) then experimental=c end
-            if c.text and string.find(c.text,'связь нарушена',1,true) then disconnected=c end
+            if c.text and string.find(c.text,'!',1,true) then disconnected=c end
           end
           assert(icon and icon.noHit and experimental and disconnected)
-          assert(buttons['Редактор сквадов'].Top()>lists[4].Bottom())
+          assert(buttons['Редактор сквадов'].Top()>lists[3].Bottom())
         ''')
 
     def test_factory_click_only_selects_owned_live_unit(self):
@@ -43,7 +43,7 @@ class FabricManagerTests(unittest.TestCase):
         self.runlua('''
           function GetUnitById(id) return {GetEntityId=function() return id end,IsDead=function() return false end,GetArmy=function() return 1 end} end
           function SelectUnits(units) picked=units[1]:GetEntityId() end
-          click(buttons['factory_slot_2'])
+          click(row('factory_slot_2'))
           assert(picked==12 and table.getn(sent)==0)
         ''')
 
@@ -52,9 +52,9 @@ class FabricManagerTests(unittest.TestCase):
         self.runlua('''
           function SelectUnits() error('must not select') end
           function GetUnitById(id) return {IsDead=function() return true end} end
-          buttons['factory_slot_1']:OnClick()
+          row('factory_slot_1'):OnClick()
           function GetUnitById(id) return {IsDead=function() return false end,GetArmy=function() return 2 end} end
-          buttons['factory_slot_1']:OnClick()
+          row('factory_slot_1'):OnClick()
           assert(table.getn(sent)==0)
         ''')
 
@@ -62,19 +62,19 @@ class FabricManagerTests(unittest.TestCase):
         self.prepare()
         self.runlua('''
           buttons['Ф ›']:OnClick()
-          assert(not buttons['factory_slot_1'].hidden)
-          assert(buttons['factory_slot_2'].hidden and buttons['factory_slot_2'].noHit)
+          assert(not row('factory_slot_1').hidden)
+          assert(row('factory_slot_2').hidden and row('factory_slot_2').noHit)
           function GetUnitById(id) return {GetEntityId=function() return id end,IsDead=function() return false end,GetArmy=function() return 1 end} end
           function SelectUnits(units) picked=units[1]:GetEntityId() end
-          click(buttons['factory_slot_1']); assert(picked==15)
-          buttons['‹ Ф']:OnClick(); click(buttons['factory_slot_1']); assert(picked==11)
+          click(row('factory_slot_1')); assert(picked==18)
+          buttons['‹ Ф']:OnClick(); click(row('factory_slot_1')); assert(picked==11)
         ''')
 
     def test_saved_row_opens_exact_draft_without_sending(self):
         self.prepare()
         self.runlua('''
-          lists[4]:OnClick(1)
-          assert(lists[4].hidden and not lists[2].hidden)
+          lists[3]:OnClick(1)
+          assert(lists[3].hidden and not lists[1].hidden)
           buttons['Повтор +']:OnClick(); buttons['Сохранить сквады']:OnClick()
           assert(sent[1].Args.plans[2].repeats==5 and sent[1].Args.plans[1].repeats==2)
         ''')
@@ -83,8 +83,8 @@ class FabricManagerTests(unittest.TestCase):
         self.prepare()
         self.runlua('''
           buttons['Редактор сквадов']:OnClick(); buttons['unit_slot_1']:OnClick()
-          buttons['Сбор']:OnClick(); lists[4]:OnClick(1)
-          assert(not lists[4].hidden and string.find(lists[4].rows[1],'3',1,true))
+          buttons['Сбор']:OnClick(); lists[3]:OnClick(1)
+          assert(not lists[3].hidden and string.find(lists[3].rows[1],'3',1,true))
           buttons['Редактор сквадов']:OnClick(); buttons['Сохранить сквады']:OnClick()
           assert(sent[1].Args.plans[1].items[1].count==4)
         ''')
@@ -109,8 +109,8 @@ class FabricManagerTests(unittest.TestCase):
           end
           assert(table.getn(controls)==before)
           buttons['Группы']:OnClick()
-          for _,c in ipairs(controls) do if c.parent==buttons['factory_slot_1'] then assert(c.hidden) end end
-          assert(lists[4].hidden and lists[4].bar.hidden)
+          for _,c in ipairs(controls) do if c.parent==row('factory_slot_1') then assert(c.hidden) end end
+          assert(lists[3].hidden and lists[3].bar.hidden)
         ''')
 
     def test_compact_manager_and_editor_at_multiple_scales(self):
@@ -118,13 +118,13 @@ class FabricManagerTests(unittest.TestCase):
             with self.subTest(scale=scale):
                 self.fixture_width=480; self.fixture_scale=scale; self.setUp(); self.prepare()
                 self.runlua('''
-                  assert(buttons['factory_slot_2'] and not buttons['factory_slot_3'])
-                  assert(lists[4].Top()>buttons['factory_slot_2'].Bottom())
-                  assert(buttons['Редактор сквадов'].Top()>lists[4].Bottom())
+                  assert(row('factory_slot_3') and not row('factory_slot_4'))
+                  assert(lists[3].Top()>row('factory_slot_2').Bottom())
+                  assert(buttons['Редактор сквадов'].Top()>lists[3].Bottom())
                   assert(buttons['Очистить все сквады'].Right()<=overlay.Right())
                   assert(buttons['Редактор сквадов'].Right()<=buttons['Очистить все сквады'].Left())
                   buttons['Редактор сквадов']:OnClick()
-                  assert(not lists[2].hidden and overlay.Width()<=480)
+                  assert(not lists[1].hidden and overlay.Width()<=480)
                 ''')
 
     def test_late_focus_snapshot_cannot_erase_dirty_group(self):
@@ -147,11 +147,11 @@ class FabricManagerTests(unittest.TestCase):
     def test_factory_tooltip_uses_current_page_and_native_delay(self):
         self.prepare()
         self.runlua('''
-          buttons['factory_slot_2']:HandleEvent({Type='MouseEnter'})
+          row('factory_slot_2'):HandleEvent({Type='MouseEnter'})
           assert(tooltip.delay==1.2 and string.find(tooltip.data.text,'expfactory',1,true))
           buttons['Ф ›']:OnClick()
-          buttons['factory_slot_1']:HandleEvent({Type='MouseEnter'})
-          assert(string.find(tooltip.data.text,'#15',1,true))
+          row('factory_slot_1'):HandleEvent({Type='MouseEnter'})
+          assert(string.find(tooltip.data.text,'#18',1,true))
         ''')
 
     def test_shrinking_factory_list_clamps_page_and_hides_stale_slots(self):
@@ -159,10 +159,10 @@ class FabricManagerTests(unittest.TestCase):
         self.runlua('''
           buttons['Ф ›']:OnClick()
           Update({army=1,snapshot=snapshot,groups={{id=1,rootEntityId=11,rootBlueprintId='factory',status='running',assistants=0,squads=2,factories={factories[1]}}}})
-          assert(buttons['factory_slot_2'].hidden and buttons['factory_slot_2'].noHit)
+          assert(row('factory_slot_2').hidden and row('factory_slot_2').noHit)
           function GetUnitById(id) return {GetEntityId=function() return id end,IsDead=function() return false end,GetArmy=function() return 1 end} end
           function SelectUnits(units) picked=units[1]:GetEntityId() end
-          click(buttons['factory_slot_1']); assert(picked==11)
+          click(row('factory_slot_1')); assert(picked==11)
         ''')
 
     def test_manager_labels_and_tooltips_have_english_translations(self):

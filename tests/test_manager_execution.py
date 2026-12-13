@@ -140,12 +140,12 @@ class ManagerUITests(unittest.TestCase):
           function SelectUnits(units) selectedFactory=units[1]:GetEntityId() end
           Update({army=1,groups={{id=3,rootEntityId=30,rootBlueprintId='factory',status='running',assistants=2,squads=4}},
             snapshot={id=1,state='running',plans={},items={},route={},catalogue={}}})
-          lists[1]:OnClick(0)
+          row('group_slot_1'):OnClick()
           assert(selectedFactory==30 and sent[1].Args.action=='group_open' and sent[1].Args.groupId==3)
           buttons['Сохранить сквады']:OnClick()
           assert(table.getn(sent)==1)
           Update({army=1,message={key='opened',args={3}},snapshot={id=3,revision=2,state='running',plans={},items={},route={},catalogue={}}})
-          assert(lists[1].hidden)
+          assert(row('group_slot_1').hidden)
         ''')
 
     def test_dead_factory_does_not_replace_selection_or_send(self):
@@ -153,7 +153,7 @@ class ManagerUITests(unittest.TestCase):
           function GetUnitById(id) return nil end
           function SelectUnits(units) error('must not select') end
           Update({army=1,groups={{id=3,rootEntityId=30,status='running',assistants=0,squads=0}}})
-          lists[1]:OnClick(0)
+          row('group_slot_1'):OnClick()
           assert(table.getn(sent)==0)
         ''')
 

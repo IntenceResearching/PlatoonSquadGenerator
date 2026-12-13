@@ -4,7 +4,7 @@
 
 Мод для Forged Alliance Forever, который собирает выпускаемых фабриками юнитов в отряды заданного состава и последовательно отправляет готовые комплекты по маршруту игрока.
 
-**[Скачать PlatoonSquadGenerator-19.zip](releases/PlatoonSquadGenerator-19.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
+**[Скачать PlatoonSquadGenerator-20.zip](releases/PlatoonSquadGenerator-20.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
 ## Навигация по репозиторию
 
@@ -36,6 +36,10 @@
 Постоянная папка устанавливаемого мода — **`PlatoonSquadGenerator`**. Номер версии в неё не добавляется; данные релиза задаются в `mods/current/PlatoonSquadGenerator/mod_info.lua`. Архив содержит одну такую папку и её собственную MIT-лицензию с игровым именем автора и ссылкой на профиль GitHub.
 
 **[FAF-MOD-PACKAGING.md](docs/development/FAF-MOD-PACKAGING.md)** — правила структуры, метаданных, лицензирования, упаковки и подготовки к публикации в хранилище FAF.
+
+## Исправления 20 по игровым скриншотам
+
+Большие кнопки фабрик заменены компактными плоскими строками с иконкой, ID, blueprint и тиром. В Squad Manager добавлены иконки основных фабрик; статус и короткие счётчики вынесены на вторую строку. Исправлен слой подписей, уменьшен шрифт списков, сохранён фиксированный пул строк с paging/колесом. [Проверки](docs/evidence/version-20.md) · [Разбор присланного game_28265435](docs/evidence/game-28265435.md).
 
 ## Этап реализации 19
 

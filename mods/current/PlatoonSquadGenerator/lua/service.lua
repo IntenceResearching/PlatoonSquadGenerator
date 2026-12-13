@@ -12,7 +12,16 @@ local function Publish(message,requestId,groupId)
     if not runtime or not army then return end
     local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army,groupId),runtime:Counters(army),runtime:Groups(army) end)
     if ok then
-        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId}
+        local previous=Sync.SquadAssemblyPlaytest
+        local tick=GetGameTick()
+        local replies=previous and previous.replyTick==tick and previous.replies or {}
+        local payload={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId}
+        if requestId then
+            if table.getn(replies)>=8 then table.remove(replies,1) end
+            table.insert(replies,{army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId})
+        end
+        payload.replies=replies; payload.replyTick=tick
+        Sync.SquadAssemblyPlaytest=payload
         lastStatusWarning=false
     else
         if not lastStatusWarning or GetGameTick()-lastStatusWarning>=100 then
