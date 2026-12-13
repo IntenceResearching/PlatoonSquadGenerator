@@ -29,6 +29,8 @@ FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'mod_info.lua',
     'LICENSE',
     'README.md',
+    'textures/save-disk.dds',
+    'textures/delete-skull.dds',
     'lua/runtime.lua',
     'lua/service.lua',
     'lua/ui.lua',

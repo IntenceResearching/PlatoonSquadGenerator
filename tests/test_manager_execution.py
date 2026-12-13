@@ -142,7 +142,7 @@ class ManagerUITests(unittest.TestCase):
             snapshot={id=1,state='running',plans={},items={},route={},catalogue={}}})
           lists[1]:OnClick(0)
           assert(selectedFactory==30 and sent[1].Args.action=='group_open' and sent[1].Args.groupId==3)
-          buttons['Сохранить']:OnClick()
+          buttons['Сохранить сквады']:OnClick()
           assert(table.getn(sent)==1)
           Update({army=1,message={key='opened',args={3}},snapshot={id=3,revision=2,state='running',plans={},items={},route={},catalogue={}}})
           assert(lists[1].hidden)

@@ -450,6 +450,38 @@ L.ru.route_diagnostics_done='В game.log записан снимок штатн�
 L.en.route_diagnostics_done='Native queue snapshot written to game.log: %s lines. No orders changed.'
 L.ru.tip_route_diagnostics='Только читает штатный маршрут фабрики (32 команды) и очереди до 8 кандидатов (по 4 команды). Пишет PSG_ROUTE_DIAG в game.log, не останавливает юнитов. Для сравнения снимите сразу после выпуска и на подходе к rally.'
 L.en.tip_route_diagnostics='Read native factory route (32 commands) and up to 8 candidate queues (4 commands each). Write PSG_ROUTE_DIAG to game.log without stopping units. Compare after production and near rally.'
+L.ru.icon_editor_hint='ЛКМ: +1  ·  ПКМ: −1  ·  составы справа'
+L.en.icon_editor_hint='Left: +1  ·  Right: −1  ·  squads on the right'
+L.ru.tier_ALL='Все'; L.en.tier_ALL='All'
+for _,tier in ipairs({'T1','T2','T3','EXP'}) do L.ru['tier_' .. tier]=tier; L.en['tier_' .. tier]=tier end
+L.ru.catalogue_previous='‹'; L.en.catalogue_previous='‹'
+L.ru.catalogue_next='›'; L.en.catalogue_next='›'
+L.ru.catalogue_page='%s / %s'; L.en.catalogue_page='%s / %s'
+L.ru.save_squad_icon='Сохранить сквады'; L.en.save_squad_icon='Save squads'
+L.ru.delete_squad_icon='Удалить сквад'; L.en.delete_squad_icon='Delete squad'
+L.ru.discard_editor='Отменить правки'; L.en.discard_editor='Discard edits'
+L.ru.discard_warning='Отбросить несохранённые правки? Нажмите ещё раз.'
+L.en.discard_warning='Discard unsaved edits? Click again.'
+L.ru.save_timeout='Ответ не получен. Черновик сохранён; перед повтором проверьте состояние или отмените правки.'
+L.en.save_timeout='No response. Draft retained; check state or discard edits before retrying.'
+L.ru.save_waiting='Ожидаем ответ сохранения; новый запрос пока не отправлен.'
+L.en.save_waiting='Waiting for save response; no duplicate request sent.'
+L.ru.tip_unit_slot='ЛКМ добавляет одного юнита в выбранный состав, ПКМ убирает одного. Число поверх иконки — количество в черновике. Подсвечены включённые типы.'
+L.en.tip_unit_slot='Left-click adds one unit to this draft, right-click removes one. The icon count is the draft quantity. Included types are highlighted.'
+L.ru.tip_save_squad_icon='Синяя дискета: сохранить составы, порядок, формации и повторы. Дождитесь ответа симуляции. Более новые правки не стираются поздним ответом.'
+L.en.tip_save_squad_icon='Blue disk: save squads, order, formations and repeats. Wait for simulation acknowledgement. Later edits survive a delayed response.'
+L.ru.tip_delete_squad_icon='Красный череп: удалить выбранный сквад после второго нажатия. Не отдаёт приказов юнитам.'
+L.en.tip_delete_squad_icon='Red skull: delete the selected squad on the second click. No unit orders.'
+L.ru.tip_discard_editor='Вернуть редактор к последнему полученному состоянию без изменения sim. Несохранённые правки требуют подтверждения.'
+L.en.tip_discard_editor='Reload the latest received state without changing the sim. Confirm to discard unsaved edits.'
+L.ru.tip_catalogue_previous='Предыдущая страница иконок текущего тира.'
+L.en.tip_catalogue_previous='Previous icon page for the selected tier.'
+L.ru.tip_catalogue_next='Следующая страница иконок текущего тира.'
+L.en.tip_catalogue_next='Next icon page for the selected tier.'
+for _,tier in ipairs({'ALL','T1','T2','T3','EXP'}) do
+    L.ru['tip_tier_' .. tier]='Фильтр доступных юнитов по тиру. Все показывает также типы без известного тира.'
+    L.en['tip_tier_' .. tier]='Filter buildable units by tier. All also includes units with unknown tier.'
+end
 local productionText={
     ru={production_toggle='Автопроизводство',production_on='Автопроизводство: ВКЛ',production_off='Автопроизводство: ВЫКЛ',
         production_started='Автопроизводство включено. Проверяем недобор.',production_stopped='Новые заказы остановлены; очередь сохранена.',

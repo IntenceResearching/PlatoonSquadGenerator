@@ -8,11 +8,11 @@ local function Authorized(source)
     return n==1
 end
 local lastStatusWarning=false
-local function Publish(message)
+local function Publish(message,requestId)
     if not runtime or not army then return end
     local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army),runtime:Counters(army),runtime:Groups(army) end)
     if ok then
-        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message}
+        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId}
         lastStatusWarning=false
     else
         if not lastStatusWarning or GetGameTick()-lastStatusWarning>=100 then
@@ -50,5 +50,5 @@ function Request(Runtime, source, action, units, point, data)
         if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
         message={key='action_failed',args={}}
     end
-    Publish(message)
+    Publish(message,type(data)=='table' and data.requestId or nil)
 end
