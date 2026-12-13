@@ -43,7 +43,9 @@ class RepositoryLayoutTests(unittest.TestCase):
     def test_no_gameplay_changes_from_relocation(self):
         # Permanent install folder is independent of repository source path.
         import zipfile
-        with zipfile.ZipFile(ROOT / 'releases/PlatoonSquadGenerator-12.zip') as archive:
+        archives=layout.releases(ROOT / 'releases')
+        self.assertTrue(archives)
+        with zipfile.ZipFile(archives[0][1]) as archive:
             self.assertTrue(all(n.startswith('PlatoonSquadGenerator/') for n in archive.namelist()))
 
 

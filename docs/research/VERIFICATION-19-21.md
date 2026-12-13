@@ -75,7 +75,10 @@ RE — не первичный exe; аннотации — не реализац
 ручного приказа во время блока ≤1 service tick. Нативная проверка в FAF
 не выполнялась; mock-тесты не доказывают поведение движка.
 
-**PR #18 (v22) не содержит блок-окна** (`runtime.lua:440` — голый
-`IssueClearCommands(chosen)` без baseline/diff). Требуется перенос
-блок-окна туда; в этой ветке он не применялся (истории не имеют общего
-предка).
+**Перенос на v22 (PR #18) выполнен 2026-12-13:** блок-окно применено к
+`runtime.lua` v22 (Squad/Fabric Managers, редактор, наблюдение маршрута,
+деcoupled-производство, AutoScan). Все освобождения снимают блок
+(`UnblockAll` в Advance/SavePlans/rally/disable/plans_delete/ClearSquads,
+unblock в release_move и перед dispatch). Mock-тесты: 445.
+`releases/PlatoonSquadGenerator-22.zip` пересобран. Нативная проверка
+в FAF не выполнялась.

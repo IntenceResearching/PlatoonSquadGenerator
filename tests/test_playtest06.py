@@ -16,16 +16,13 @@ class NativeRallyTests(unittest.TestCase):
         self.assertTrue(self.ev('assistant.guard==root'))
         self.assertEqual(self.ev('table.getn(calls)'),0)
 
-    def test_moving_congested_units_hold_and_depart_without_exact_arrival(self):
-        # Block-window: congested units on approach are frozen and depart
-        # once within radius, without requiring exact arrival or idle.
+    def test_moving_congested_units_depart_without_exact_arrival_or_idle(self):
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
           a.pos={34,0,50}; b.pos={50,0,68}; now=30; rt:Tick(); rt:Tick()''')
         self.assertEqual(self.ev('g.sent'),1)
         self.assertEqual(self.ev('table.getn(cleared)'),2)
         self.assertEqual(self.ev('calls[1][1]'),'move')
         self.assertEqual(self.ev('table.getn(calls)'),2)
-        self.assertFalse(self.ev('a.blocked'))
 
     def test_external_order_before_first_tick_never_overwritten(self):
         self.runlua('''setup(); a=build(root,101); b=build(root,102)

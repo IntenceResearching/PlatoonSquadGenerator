@@ -116,4 +116,5 @@ class ManualOrderSafetyTests(unittest.TestCase):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.assertIsNotNone(self.ev('g.units[1].baseline'))
-        self.assertIsNotNone(self.ev('g.units[1].lastQueueSig'))
+        self.assertEqual(self.ev('table.getn(g.units[1].baseline)'), 1)
+        self.assertEqual(self.ev('g.units[1].baseline[1].commandType'), 2)
