@@ -60,13 +60,16 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.ev('calls[1][1]'), 'patrol')
         self.assertEqual(self.ev('calls[1][3][1]'), 238)
 
-    def test_hold_is_set_before_the_tail_starts(self):
+    def test_command_queue_is_never_blocked_during_assembly(self):
+        # game_28266423: a block applied before the engine issues the move-off
+        # freezes the unit on the factory pad and starves the build slot.
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
         self.runlua('now=30; rt:Tick()')
-        self.assertTrue(self.ev('a.blocked'))
-        self.assertTrue(self.ev('b.blocked'))
+        self.assertIsNone(self.ev('a.blocked'))
+        self.assertIsNone(self.ev('b.blocked'))
+        self.assertEqual(self.ev('g.released'), 0)
 
     def test_arrival_is_latched_so_counter_cannot_oscillate(self):
         # A patrolling unit leaves the radius; once counted it must stay counted.
@@ -89,13 +92,16 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.ev('g.sent'), 0)
         self.assertEqual(self.ev('m.arrived'), 1)
 
-    def test_patrol_already_running_is_released_not_silently_held(self):
+    def test_unit_that_never_reaches_the_rally_times_out(self):
+        # No blocking means nothing holds a straying unit; it must expire rather
+        # than linger in the buffer forever.
         self.no_editor_route()
         self.runlua('a=build(root,101)')
         self.runlua('a.q={{commandType=16,x=238,y=0,z=110}}')
         self.runlua('now=30; a.pos={200,0,200}; rt:Tick()')
+        self.runlua('now=2000; a.pos={200,0,200}; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
-        self.assertFalse(self.ev('a.blocked'))
+        self.assertEqual(self.ev('g.released'), 1)
 
 
 class ProductionRecoveryTests(unittest.TestCase):

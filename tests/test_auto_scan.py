@@ -118,12 +118,18 @@ class AutoScanTests(unittest.TestCase):
         ''')
 
     def test_tick_scans_before_queue_based_retirement(self):
+        # A same-length queue that is still a baseline suffix is engine progress,
+        # not a player order, so the candidate stays buffered. A real player
+        # order (queue no longer a suffix) retires it - but the scan must have
+        # read the queue first, so the retirement is logged from fresh data.
         self.prepare(1)
         self.runlua('''
           g.units[1].phase='rally'; g.units[1].rally={50,0,50}
           units[1].q={{commandType=16,x=120,y=0,z=120}}
-          now=30; rt:Tick(); assert(reads[101] and table.getn(g.units)==0)
-          local old=reads[101]; now=40; rt:Tick(); assert(reads[101]==old)
+          now=30; rt:Tick(); assert(reads[101] and table.getn(g.units)==1)
+          local old=reads[101]
+          units[1].q={{commandType=1}}
+          now=40; rt:Tick(); assert(reads[101]>old and table.getn(g.units)==0)
         ''')
 
 

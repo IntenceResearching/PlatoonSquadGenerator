@@ -51,6 +51,56 @@ local function queueClean(baseline, u)
     end
     return true
 end
+-- Two command-queue entries address the same place/entity.
+local function isPatrolHead(head)
+    return head == 16 or head == 18
+end
+local function sameCommand(a, b)
+    if type(a) ~= 'table' or type(b) ~= 'table' then return false end
+    if a.commandType ~= b.commandType then return false end
+    if type(a.x) ~= 'number' or type(b.x) ~= 'number'
+        or math.abs(a.x - b.x) >= 0.5 then return false end
+    if type(a.z) ~= 'number' or type(b.z) ~= 'number'
+        or math.abs(a.z - b.z) >= 0.5 then return false end
+    if a.blueprintId ~= b.blueprintId then return false end
+    if a.targetId ~= b.targetId then return false end
+    return true
+end
+
+-- True only when the live queue can be explained by a PLAYER order rather than
+-- by the engine advancing through the inherited route.
+--
+-- Engine progression may consume the head (queue stays a baseline suffix) or,
+-- for a looping Patrol, rotate it. Both leave only commands that were present
+-- in the baseline. A player order introduces at least one command the baseline
+-- never had (a Stop, a Move elsewhere, an Attack, a shift-queued extra), so the
+-- test is: every live command must match a distinct baseline command.
+-- An empty queue is the engine finishing the route, not a player order.
+local function playerOverride(baseline, u)
+    if type(baseline) ~= 'table' then return false end
+    local q = queue(u)
+    if size(q) == 0 then return false end
+    local used = {}
+    for i = 1, size(q) do
+        local c = q[i]
+        local matched = false
+        for j = 1, size(baseline) do
+            if not used[j] and sameCommand(c, baseline[j]) then
+                used[j] = true
+                matched = true
+                break
+            end
+        end
+        if not matched then
+            -- An unmatched Patrol is still a route command: the unit is simply
+            -- circling a route the mod does not own (e.g. the player edited the
+            -- factory patrol after this unit left). No player order, so do not
+            -- release; let the arrival latch or the timeout decide.
+            if not isPatrolHead(c.commandType) then return true end
+        end
+    end
+    return false
+end
 -- Head of the live queue, or nil when the queue is empty/consumed.
 -- Inheritance order is [move-off Move, rally Move?, Patrol tail...]; the tail
 -- head means the approach is over and only the patrol remains.
@@ -60,9 +110,6 @@ local function queueHead(u)
     local c = q[1]
     if type(c) ~= 'table' then return false end
     return c.commandType
-end
-local function isPatrolHead(head)
-    return head == 16 or head == 18
 end
 local function setBlocked(u, blocked)
     if not u or not u.SetBlockCommandQueue then return false end
@@ -352,15 +399,15 @@ function Methods:Advance(g)
     local kept={}
     for _,e in ipairs(g.units) do
         if self:Wanted(g,e.blueprint) then table.insert(kept,e)
-        else if e.blocked then setBlocked(e.object,false); e.blocked=false end g.released=g.released+1 end
+        else g.released=g.released+1 end
     end
     g.units=kept
 end
-function Methods:UnblockAll(g)
-    for _,e in ipairs(g.units) do
-        if e.blocked then setBlocked(e.object,false); e.blocked=false end
-    end
-end
+-- Kept as a no-op tombstone: the runtime no longer blocks command queues.
+-- SetBlockCommandQueue cannot be used here because the engine issues the
+-- factory move-off after the built callbacks, so any block freezes the unit
+-- on the pad and starves the build slot (game_28266423).
+function Methods:UnblockAll(g) end
 function Methods:Buildable(g,bp)
     if type(bp)~='string' or string.len(bp)==0 or string.len(bp)>64 then return false end
     for _,rec in ipairs(g.factories) do
@@ -415,7 +462,7 @@ function Methods:SavePlans(g,plans,immediate)
     local kept={}
     for _,e in ipairs(g.units) do
         if self:Wanted(g,e.blueprint) then table.insert(kept,e)
-        else if e.blocked then setBlocked(e.object,false); e.blocked=false end g.released=g.released+1 end
+        else g.released=g.released+1 end
     end
     g.units=kept
     return Msg('plans_saved')
@@ -521,24 +568,15 @@ function Methods:TickGroup(g)
         if keep and g.rally then
             if e.baseline == nil then
                 e.baseline = captureBaseline(u)
-                e.blocked = false
                 if e.baseline then
                     self:Trace(g,'baseline_observed',u)
                     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=baseline_observed unit=' .. tostring(u:GetEntityId()) .. ' queue=' .. tostring(size(queue(u))))
-                    -- Freeze as early as the inherited route is first visible.
-                    -- The engine does not interrupt a running command on this
-                    -- flag, so departure and the rally approach still complete
-                    -- natively; only the patrol tail cannot start. Blocking
-                    -- later (once the tail is already running) is useless: a
-                    -- patrol is a loop and never hands control back.
-                    local h0=queueHead(u)
-                    if (h0==2 or h0==4) and setBlocked(u,true) then
-                        e.blocked=true
-                        self:Trace(g,'hold_blocked',u)
-                        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=hold_blocked unit='
-                            .. tostring(u:GetEntityId()) .. ' head=' .. tostring(h0)
-                            .. ' queue=' .. tostring(size(queue(u))))
-                    end
+                    -- Deliberately no SetBlockCommandQueue here. The engine
+                    -- issues IssueToUnitMoveOffFactory only AFTER the built
+                    -- callbacks return (FactoryUnit.OnStopBuild), so blocking
+                    -- at this point freezes the unit on the factory pad: it
+                    -- never departs, never reaches the rally point, and keeps
+                    -- the build slot busy (game_28266423).
                 end
             end
             if e.phase=='exit' and GetGameTick()-e.tick>=20 and not u:IsUnitState('Attached')
@@ -549,52 +587,31 @@ function Methods:TickGroup(g)
             end
             -- A manual order can arrive before the unit ever reaches the rally
             -- (phase 'exit'); it must release immediately, not linger in buffer.
-            local head=queueHead(u)
-            if keep and e.phase=='exit' and not queueClean(e.baseline,u) then
-                -- Distinguish engine progression (move-off consumed, next route
-                -- command promoted) from a player order. Only route commands may
-                -- pass; anything else is the player taking the unit.
-                local routeOnly=self:OwnedQueue(captureBaseline(u))
-                if not routeOnly then
-                    if e.blocked then setBlocked(u,false); e.blocked=false end
+            if keep and e.phase=='exit' and playerOverride(e.baseline,u) then
+                keep=false; g.released=g.released+1
+                if g.production and g.production.enabled then g.production.blocked='candidate_released' end
+                self:Trace(g,'external_queue_released',u)
+            end
+            if keep and e.phase=='rally' then
+                if playerOverride(e.baseline,u) then
+                    -- A real player order: release at once, never clear it.
                     keep=false; g.released=g.released+1
                     if g.production and g.production.enabled then g.production.blocked='candidate_released' end
                     self:Trace(g,'external_queue_released',u)
-                end
-            end
-            if keep and e.phase=='rally' then
-                if not queueClean(e.baseline,u) then
-                    -- Any non-suffix change is a player order: release at once.
-                    local was=e.blocked
-                    if e.blocked then setBlocked(u,false); e.blocked=false end
-                    keep=false; g.released=g.released+1
-                    if g.production and g.production.enabled then g.production.blocked='candidate_released' end
-                    self:Trace(g,was and 'manual_intervention_released' or 'external_queue_released',u)
-                elseif isPatrolHead(head) and distance(position(u),g.rally)>radius^2 then
-                    -- The tail is already running and the hold flag cannot stop
-                    -- a command in progress. Nothing left to intercept: release
-                    -- instead of holding a unit that will keep driving away.
-                    -- Reported as a timeout: the candidate never assembled.
-                    if e.blocked then setBlocked(u,false); e.blocked=false end
-                    keep=false; g.released=g.released+1
-                    if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
-                    self:Trace(g,'patrol_already_running',u)
                 elseif distance(position(u),g.rally)<=radius^2 then
-                    -- Latch once inside the rally radius. The hold stops the
-                    -- patrol tail but not the approach, so nothing pulls the
-                    -- unit back out; a live distance check made the counter
-                    -- oscillate and never reach the required total.
+                    -- Latch when the unit is inside the rally radius. The native
+                    -- route is a loop through the rally point, so a live check
+                    -- made the counter oscillate (7->4->3->10) and never reach
+                    -- the template total. Once counted, it stays counted until
+                    -- dispatch or an explicit release.
                     e.arrived=true
                 end
             end
-            if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>radius^2 then
-                if e.blocked then setBlocked(u,false); e.blocked=false end
+            if keep and GetGameTick()-e.tick>1800 and not e.arrived then
                 keep=false; g.released=g.released+1
                 if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
                 self:Trace(g,'native_rally_timeout',u)
             end
-        elseif not keep and e.blocked then
-            setBlocked(u,false); e.blocked=false
         end
         if keep then table.insert(kept,e) end
     end
@@ -619,7 +636,6 @@ function Methods:TickGroup(g)
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
     for _, e in ipairs(g.units) do
         if selected[e.object] and not queueClean(e.baseline,e.object) then
-            setBlocked(e.object,false); e.blocked=false
             local kept2={}
             for _, x in ipairs(g.units) do if x ~= e then table.insert(kept2,x) end end
             g.units=kept2; g.released=g.released+1
@@ -628,8 +644,6 @@ function Methods:TickGroup(g)
             return
         end
     end
-    for _, u in ipairs(chosen) do setBlocked(u,false) end
-    for _, e in ipairs(g.units) do if selected[e.object] then e.blocked=false end end
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
@@ -1172,7 +1186,6 @@ function Methods:Action(army, action, units, point, data)
         if action=='release_move' then
             -- The user explicitly requested replacing these selected units'
             -- orders. Retire before either call; never retry partial success.
-            for _, u in ipairs(units) do setBlocked(u,false) end
             IssueClearCommands(units)
             IssueMove(units,p)
             return Msg('m29')
