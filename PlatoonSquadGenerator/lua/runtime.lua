@@ -225,30 +225,53 @@ function Methods:Action(army, action, units, point)
     end
     if g.fault then return 'Аварийная остановка: ' .. tostring(g.fault) .. '. Выключите и настройте заново.' end
     if action == 'toggle' then
-        if not g.rally or size(g.route)==0 then return 'Сначала задайте точку сбора и хотя бы одну точку маршрута.' end
+        if not g.rally then return 'Не задана точка сбора. Нажмите «Точка сбора», затем ЛКМ по карте. Маршрут не заменяет сбор.' end
+        if size(g.route)==0 then return 'Сбор задан, но маршрут пуст. Нажмите Move или Patrol, затем ЛКМ по карте.' end
         g.paused=not g.paused
         return g.paused and 'Автосбор и новые отправки на паузе. Уже выданные приказы продолжаются.'
             or 'Состав подтверждён. Сбор и отправка включены; снимите штатную паузу фабрики.'
     elseif action == 'bind' then
         if size(units)==0 then return 'Выделите ассистирующие фабрики.' end
-        -- Preflight the entire selection before installing any callbacks.
+        -- Preflight all selections; including the root is harmless, while
+        -- already-connected assistants are idempotent. Never issue Guard.
+        local additions, already, seenFactories={},0,{}
         for _, f in ipairs(units) do
-            if not own(f,army) or not factory(f) or not rawequal(f:GetGuardedUnit(),g.root)
-                or (self.bindings[f] and self.bindings[f].group.enabled) then
-                return 'Все выбранные должны быть свободными своими фабриками с прямым Guard главной.'
+            if seenFactories[f] then return 'В выделении повторяется фабрика. Никто не подключён.' end
+            seenFactories[f]=true
+            if not own(f,army) or not factory(f) then
+                return 'В выделении есть не своя фабрика. Выберите только свои фабрики-ассистенты.'
+            end
+            if not rawequal(f,g.root) then
+                local bound=self.bindings[f]
+                if bound and bound.group.enabled and bound.group~=g then
+                    return 'Фабрика уже занята другой группой. Никто не перепривязан.'
+                end
+                if not rawequal(f:GetGuardedUnit(),g.root) then
+                    return 'Ассистент не помогает главной: задайте ему обычный Guard на главную, затем «Ассистенты +».'
+                end
+                if bound and bound.group.enabled then already=already+1
+                else table.insert(additions,f) end
             end
         end
-        for _, f in ipairs(units) do
+        if size(additions)==0 and already==0 then
+            return 'Выбрана только главная. Выделите другие фабрики, задайте Guard на главную и нажмите «Ассистенты +».'
+        end
+        for _, f in ipairs(additions) do
             local ok, why = self:Install(g,f)
             if not ok then error(why) end
         end
-        return 'Ассистенты подключены: ' .. tostring(size(units))
+        return 'Подключено новых ассистентов: ' .. tostring(size(additions)) .. '. Уже подключено: ' .. tostring(already) .. '.'
     elseif action == 'rally' or action == 'move' or action == 'patrol' then
         if not g.paused then return 'Для настройки точек поставьте автосбор на паузу.' end
         local p=checkedPoint(point)
         if not p then return 'Некорректная точка или точка вне карты.' end
         if action=='rally' then
-            if size(g.units)>0 then return 'Сначала выведите кандидатов или выключите группу: сбор уже начался.' end
+            -- First rally can be supplied after production started: exit-phase
+            -- candidates have received no orders from us. Do not relocate units
+            -- already walking to or waiting at an established rally.
+            for _,e in ipairs(g.units) do
+                if e.phase~='exit' then return 'Сбор уже начался. Сначала выведите кандидатов или выключите группу для переноса точки.' end
+            end
             g.rally=p
         else
             if size(g.route)>=32 then return 'Лимит маршрута — 32 точки.' end
@@ -294,11 +317,21 @@ function Methods:Action(army, action, units, point)
     end
     return 'Статус обновлён.'
 end
+function Methods:NextStep(army)
+    local g=self.current[army]
+    if not g or not g.enabled then return 'Далее: фабрика на паузе → «Состав».' end
+    if g.fault then return 'Ошибка: выключите группу и настройте заново.' end
+    if not g.rally then return 'Далее: «Точка сбора» → ЛКМ по карте.' end
+    if size(g.route)==0 then return 'Далее: Move/Patrol → ЛКМ по карте.' end
+    if g.paused then return 'Готово к запуску: «Пуск / пауза».' end
+    return 'Сбор включён: полный комплект уйдёт сам.'
+end
 function Methods:Status(army)
     local g=self.current[army]
-    if not g then return 'Нет группы. Выделите фабрику → «Состав».' end
-    local lines={'Группа ' .. tostring(g.id) .. ': ' .. (not g.enabled and 'ВЫКЛ' or g.fault and 'ОШИБКА' or g.paused and 'ПАУЗА' or 'РАБОТА'),
-        'Фабрик: ' .. tostring(size(g.factories)) .. ' | Точек: ' .. tostring(size(g.route)),
+    if not g then return self:NextStep(army) end
+    local lines={self:NextStep(army), 'Группа ' .. tostring(g.id) .. ': ' .. (not g.enabled and 'ВЫКЛ' or g.fault and 'ОШИБКА' or g.paused and 'ПАУЗА' or 'РАБОТА'),
+        'Сбор: ' .. (g.rally and 'задан' or 'НЕТ') .. ' | Маршрут: ' .. tostring(size(g.route)) .. ' точек',
+        'Фабрик: ' .. tostring(size(g.factories)),
         'Подано комплектов: ' .. tostring(g.sent) .. ' | Выведено: ' .. tostring(g.released),
         'Пропущено без start: ' .. tostring(g.skipped), g.formation}
     for _, t in ipairs(g.template) do

@@ -1,6 +1,6 @@
 name = "Platoon Squad Generator"
-uid = "platoon_squad_generator_04"
-version = 4
+uid = "platoon_squad_generator_05"
+version = 5
 author = "MacJoystick"
 copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
 github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
@@ -10,4 +10,4 @@ enabled = true
 exclusive = false
 ui_only = false
 requires = {}
-conflicts = { "platoon_squad_assembly_playtest_01", "platoon_squad_assembly_preview_01", "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10", "platoon_factory_probe_auto_11" }
+conflicts = { "platoon_squad_generator_04", "platoon_squad_assembly_playtest_01", "platoon_squad_assembly_preview_01", "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10", "platoon_factory_probe_auto_11" }

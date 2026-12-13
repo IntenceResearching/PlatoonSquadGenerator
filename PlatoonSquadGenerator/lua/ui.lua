@@ -5,6 +5,7 @@ local notice=false
 local armed=false
 local panel=false
 local swallowed=false
+local pointNames={rally='точку сбора',move='точку Move',patrol='точку Patrol',release_move='точку вывода'}
 local function Send(action,point)
     armed=false
     LOG('[PSG_PLAYTEST_UI] send action=' .. tostring(action))
@@ -38,7 +39,7 @@ function Create(metadata)
     -- the world view: visible buttons then receive no mouse events.
     local overlayDepth=frame:GetTopmostDepth()+10
     panel=Group(frame)
-    Layout.SetDimensions(panel,350,400)
+    Layout.SetDimensions(panel,350,440)
     Layout.AtRightIn(panel,frame,16)
     panel.Top:Set(function()
         return frame.Top()+math.max(Layout.ScaleNumber(180),
@@ -97,7 +98,7 @@ function Create(metadata)
                     UI.ShowInfoDialog(frame,lastStatus .. '\n\n' .. lastMessage,'<LOC _Ok>')
                 elseif action=='rally' or action=='move' or action=='patrol' or action=='release_move' then
                     armed=action
-                    notice:SetText('ЛКМ: ' .. action .. '. ПКМ: отмена. Подробности — в инструкции.')
+                    notice:SetText('Укажите ' .. pointNames[action] .. ': ЛКМ по карте. ПКМ — отмена.')
                 else Send(action) end
             end)
             if not ok then
@@ -116,12 +117,24 @@ function Create(metadata)
         status[i]:DisableHitTest()
     end
     status[1]:SetText('Выделите фабрику на паузе → «Состав».')
-    notice=UI.CreateText(panel,'Выберите фабрику и нажмите «Состав / открыть».',12,UI.bodyFont)
-    Layout.AtLeftTopIn(notice,panel,8,354)
-    Layout.SetWidth(notice,334)
-    notice:SetNewClipToWidth(true)
-    notice.Depth:Set(overlayDepth+2)
-    notice:DisableHitTest()
+    -- Native Maui Text is one line. Wrap feedback into real text controls so
+    -- the actionable part of an error is not clipped off the right edge.
+    local feedback={}
+    for i=1,5 do
+        feedback[i]=UI.CreateText(panel,'',12,UI.bodyFont)
+        Layout.AtLeftTopIn(feedback[i],panel,8,354+(i-1)*15)
+        Layout.SetWidth(feedback[i],334)
+        feedback[i]:SetNewClipToWidth(true)
+        feedback[i].Depth:Set(overlayDepth+2)
+        feedback[i]:DisableHitTest()
+    end
+    local WrapText=import('/lua/maui/text.lua').WrapText
+    notice={SetText=function(self,text)
+        local lines=WrapText(text,feedback[1].Width(),function(value) return feedback[1]:GetStringAdvance(value) end)
+        for i=1,5 do feedback[i]:SetText(lines[i] or '') end
+        if table.getn(lines)>5 then feedback[5]:SetText('Продолжение: «Подробный статус».') end
+    end}
+    notice:SetText('Выберите фабрику и нажмите «Состав / открыть».')
     -- Intercept only the next explicit point-picking click on a world view.
     -- Outside this mode the stock handler and all normal orders are untouched.
     for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do

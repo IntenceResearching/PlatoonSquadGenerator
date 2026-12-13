@@ -4,7 +4,7 @@
 
 Мод для Forged Alliance Forever, который собирает выпускаемых фабриками юнитов в отряды заданного состава и последовательно отправляет готовые комплекты по маршруту игрока.
 
-**[Скачать PlatoonSquadGenerator-04.zip](PlatoonSquadGenerator-04.zip)** · **[Установка и управление](PlatoonSquadGenerator/README.md)**
+**[Скачать PlatoonSquadGenerator-05.zip](PlatoonSquadGenerator-05.zip)** · **[Установка и управление](PlatoonSquadGenerator/README.md)**
 
 ## Что делает мод
 
