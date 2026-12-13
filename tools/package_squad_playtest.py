@@ -1,9 +1,9 @@
-"""Reproducible standalone gameplay playtest archive; no preview dependency."""
+"""Reproducible standalone Platoon Squad Generator archive; no preview dependency."""
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHIVE = ROOT / 'SquadAssemblyPlaytest-02.zip'
+ARCHIVE = ROOT / 'PlatoonSquadGenerator-03.zip'
 FILES = [
     'SquadAssemblyPlaytest/mod_info.lua',
     'SquadAssemblyPlaytest/README.md',
