@@ -1,8 +1,23 @@
--- Persistent UI-only waypoint labels. No pings, sim entities or unit orders.
+-- One bounded UI projection loop, independent of sim/route mutation.
 local Module={}
+local function MakeLabel(view,point,UI,L,language,owner)
+    -- Function arguments, not Lua 5.0 generic-for variables, own the callback.
+    local label=UI.CreateText(view,'[' .. L.Text(point.key,nil,language) .. point.index .. ']',15,UI.bodyFont,true)
+    label:SetColor(point.color); label:DisableHitTest(); label.Depth:Set(view.Depth()+5)
+    local p={point.position[1],point.position[2],point.position[3]}
+    label.OnFrame=function(control)
+        if GetFocusArmy()~=owner.army or (view.IsHidden and view:IsHidden()) then control:Hide(); return end
+        local coords=view:Project(Vector(p[1],p[2],p[3]))
+        if not coords or coords.x<0 or coords.y<0 or coords.x>view.Width() or coords.y>view.Height() then control:Hide(); return end
+        control.Left:Set(view.Left()+coords.x-control.Width()/2)
+        control.Top:Set(view.Top()+coords.y-control.Height()-4); control:Show()
+    end
+    return label
+end
 function Module.New(UI,L,language)
-    local self={labels={},signature=false,army=false}
+    local self={labels={},signature=false,army=false,warnings=0}
     function self:Clear()
+        if self.driver then self.driver:Destroy(); self.driver=false end
         for _,label in ipairs(self.labels) do label:Destroy() end
         self.labels={}; self.signature=false
     end
@@ -16,36 +31,32 @@ function Module.New(UI,L,language)
         end
         local views=import('/lua/ui/game/worldview.lua').GetWorldViews()
         local parts={tostring(army),tostring(snapshot.id)}
-        for _,p in ipairs(points) do table.insert(parts,p.key .. p.index .. ':' .. tostring(p.position[1]) .. ':' .. tostring(p.position[3])) end
-        -- Include view identities, so recreated views acquire their labels.
-        for _,view in pairs(views) do table.insert(parts,tostring(view)) end
-        table.sort(parts)
-        local signature=table.concat(parts,'|')
+        for _,p in ipairs(points) do table.insert(parts,p.key .. p.index .. ':' .. p.position[1] .. ':' .. p.position[3]) end
+        for _,view in pairs(views) do if view and type(view.Project)=='function' then table.insert(parts,tostring(view)) end end
+        table.sort(parts); local signature=table.concat(parts,'|')
         if signature==self.signature then return end
         self:Clear(); self.signature=signature; self.army=army
         for _,view in pairs(views) do
-            if view._cameraName~='MiniMap' then
-                for _,point in ipairs(points) do
-                    local label=UI.CreateText(view,'[' .. L.Text(point.key,nil,language) .. point.index .. ']',15,UI.bodyFont,true)
-                    label:SetColor(point.color); label:DisableHitTest()
-                    label.Depth:Set(view.Depth()+5)
-                    local p={point.position[1],point.position[2],point.position[3]}
-                    label:SetNeedsFrameUpdate(true)
-                    label.OnFrame=function(control)
-                        if GetFocusArmy()~=self.army or view:IsHidden() then control:Hide(); return end
-                        local coords=view:Project(Vector(p[1],p[2],p[3]))
-                        if not coords or coords.x<0 or coords.y<0 or coords.x>view.Width() or coords.y>view.Height() then
-                            control:Hide(); return
-                        end
-                        control.Left:Set(view.Left()+coords.x-control.Width()/2)
-                        control.Top:Set(view.Top()+coords.y-control.Height()-4)
-                        control:Show()
+            if view and type(view.Project)=='function' and view._cameraName~='MiniMap' then
+                for _,point in ipairs(points) do table.insert(self.labels,MakeLabel(view,point,UI,L,language,self)) end
+            end
+        end
+        if table.getn(self.labels)==0 then return end
+        local driver=UI.CreateText(GetFrame(0),'',1,UI.bodyFont); driver:DisableHitTest(); self.driver=driver
+        local elapsed=0
+        driver.OnFrame=function(_,delta)
+            elapsed=elapsed+(delta or 1/30); if elapsed<1/30 then return end; elapsed=0
+            for _,label in ipairs(self.labels) do
+                if not label.psgFailed then
+                    local ok,err=pcall(label.OnFrame,label)
+                    if not ok then
+                        label.psgFailed=true; label:Hide()
+                        if self.warnings<3 then self.warnings=self.warnings+1; WARN('[PSG_PLAYTEST_UI] marker_disabled: ' .. tostring(err)) end
                     end
-                    table.insert(self.labels,label)
-                    label:OnFrame()
                 end
             end
         end
+        driver:SetNeedsFrameUpdate(true); driver:OnFrame(1/30)
     end
     return self
 end

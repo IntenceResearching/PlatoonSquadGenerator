@@ -217,6 +217,7 @@ class PlaytestUITests(unittest.TestCase):
             if path=='/mod/lua/localization.lua' then return {GetLocalization=function() return localization end} end
             if path=='/mod/lua/factory_counters.lua' then return {GetFactoryCounters=function() return counterModule end} end
             if path=='/mod/lua/map_markers.lua' then return {GetMapMarkers=function() return markers end} end
+            if path=='/lua/ui/game/tooltip.lua' then return {CreateMouseoverDisplay=function(c,data,delay) tooltip={control=c,data=data,delay=delay} end,DestroyMouseoverDisplay=function() tooltip=false end} end
             if path=='/lua/ui/uiutil.lua' then return {
               bodyFont='font', UIFile=function(path) return path end,
               CreateTextBox=function(parent)
@@ -292,7 +293,7 @@ class PlaytestUITests(unittest.TestCase):
     def test_arbitrary_editor_sends_exact_counts_and_formation(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
           buttons['+ Состав']:OnClick(); lists[2]:OnClick(0)
-          buttons['+']:OnClick(); buttons['+']:OnClick(); buttons['Широкий']:OnClick()
+          buttons['Юнит +']:OnClick(); buttons['Юнит +']:OnClick(); buttons['Широкий']:OnClick()
           buttons['Применить']:OnClick()
         """)
         self.assertEqual(self.ev('sent[1].Args.action'),'plans_save')
@@ -387,7 +388,7 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_empty_catalogue_and_add_unit_explain_missing_input(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={}}})
-          buttons['+ Состав']:OnClick(); buttons['+']:OnClick()
+          buttons['+ Состав']:OnClick(); buttons['Юнит +']:OnClick()
           assert(string.find(lists[1].rows[1],'Пустой состав',1,true))
           assert(string.find(lists[2].rows[1],'Нет доступных типов',1,true))
           found=false
@@ -400,6 +401,53 @@ class PlaytestUITests(unittest.TestCase):
         self.runlua("""buttons['+ Состав']:OnClick(); assert(sent[1].Args.action=='power')
           Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
           assert(table.getn(lists[1].rows)==1)
-          lists[2]:OnClick(0); buttons['+']:OnClick(); buttons['Применить']:OnClick()
+          lists[2]:OnClick(0); buttons['Юнит +']:OnClick(); buttons['Применить']:OnClick()
           assert(sent[2].Args.action=='plans_save' and sent[2].Args.plans[1].items[1].blueprint=='tank')
+        """)
+
+    def test_projection_driver_survives_missing_hidden_method_and_camera_motion_without_sync(self):
+        self.runlua("""view.IsHidden=nil
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={{action='patrol',position={100,0,100}}}},counters={{id=1,root={50,0,50},height=7,arrived=1,total=8}}})
+          marker=false; counter=false
+          for _,c in ipairs(labels) do if c.text=='[P1]' then marker=c elseif c.text=='1' then counter=c end end
+          assert(marker and counter)
+          local x,y=marker.Left(),counter.Left()
+          view.Left:Set(80)
+          for _,c in ipairs(controls) do if c.needsFrame and not c.destroyed then c:OnFrame(1/30) end end
+          assert(marker.Left()==x+80 and counter.Left()==y+80)
+          assert(not marker.needsFrame and not counter.needsFrame)
+          assert(lists[4].rows[1] and string.find(lists[4].rows[1],'100',1,true))
+        """)
+
+    def test_broken_projection_does_not_abort_route_list_and_logs_are_bounded(self):
+        self.runlua("""function view:Project() error('projection fault') end
+          s={id=1,state='running',plans={},items={},catalogue={},route={{action='patrol',position={100,0,100}}}}
+          for i=1,500 do
+            Update({army=1,snapshot=s,counters={{id=1,root={50,0,50},height=7,arrived=1,total=8}}})
+            for _,c in ipairs(controls) do if c.needsFrame and not c.destroyed then c:OnFrame(.1) end end
+          end
+          assert(table.getn(lists[4].rows)==1)
+          n=0
+          for _,line in ipairs(messages) do if string.find(line,'disabled:',1,true) then n=n+1 end end
+          assert(n<=6)
+        """)
+
+    def test_native_hover_delay_and_mouse_exit_keep_click_behavior(self):
+        self.runlua("""local c=buttons['Юнит +']
+          c:HandleEvent({Type='MouseEnter'})
+          assert(tooltip.delay==1.2 and string.find(tooltip.data.body,'ОДНОГО',1,true))
+          c:HandleEvent({Type='MouseExit'}); assert(not tooltip)
+          lists[2]:HandleEvent({Type='MouseEnter'}); assert(tooltip.delay==1.2)
+          buttons['Ещё']:OnClick(); assert(not tooltip)
+        """)
+
+    def test_constant_visual_state_does_not_allocate_controls_each_sync(self):
+        self.runlua("""local s={id=1,state='running',plans={},items={},catalogue={},route={{action='patrol',position={100,0,100}}}}
+          local data={army=1,snapshot=s,counters={{id=1,root={50,0,50},height=7,arrived=1,total=8}}}
+          Update(data); local before=table.getn(controls)
+          for i=1,500 do Update(data) end
+          assert(table.getn(controls)==before)
+          local drivers=0
+          for _,c in ipairs(controls) do if c.needsFrame and not c.destroyed then drivers=drivers+1 end end
+          assert(drivers==3) -- panel selection + marker driver + counter driver
         """)

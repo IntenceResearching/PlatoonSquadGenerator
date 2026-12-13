@@ -48,6 +48,18 @@ local function Rows(list,rows)
 end
 -- Maui visibility must be applied to the descendants explicitly. A hidden
 -- Group alone is not a reliable visibility boundary for separately drawn controls.
+local function Help(control,key,title)
+    local previous=control.psgHelpBase or control.HandleEvent or function() return false end
+    control.psgHelpBase=previous
+    control:EnableHitTest(false)
+    control.HandleEvent=function(self,event)
+        if event.Type=='MouseEnter' then
+            local text=type(title)=='function' and title() or title or T(key)
+            S.Tooltip.CreateMouseoverDisplay(self,{text=text,body=T('tip_' .. key)},1.2,true,320,true)
+        elseif event.Type=='MouseExit' then S.Tooltip.DestroyMouseoverDisplay() end
+        return previous(self,event)
+    end
+end
 local function TreeVisible(root,visible)
     root:ApplyFunction(function(control)
         if visible and not control.psgHidden then control:Show() else control:Hide() end
@@ -58,6 +70,7 @@ local function PagesVisible()
 end
 local function ShowTab(name)
     S.tab=name; S.armed=false
+    if S.Tooltip then S.Tooltip.DestroyMouseoverDisplay() end
     S.Render()
 end
 local function Arm(action)
@@ -76,9 +89,13 @@ function Update(payload)
         if table.getn(S.draft)==0 then table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.dirty=true end
         S.planIndex=1
     elseif S.addAfterEnable and payload.message and not S.snapshot.id then S.addAfterEnable=false end
-    S.markers:Update(S.snapshot,payload.army)
-    S.counters:Update(payload.counters or {},payload.army)
     S.Render()
+    for _,item in ipairs({{name='markers',layer=S.markers,data=S.snapshot},{name='counters',layer=S.counters,data=payload.counters or {}}}) do
+        if not item.layer.psgDisabled then
+            local ok,err=pcall(item.layer.Update,item.layer,item.data,payload.army)
+            if not ok then item.layer.psgDisabled=true; pcall(item.layer.Clear,item.layer); WARN('[PSG_PLAYTEST_UI] ' .. item.name .. '_disabled: ' .. tostring(err)) end
+        end
+    end
     if payload.message then
         S.notice:SetText(S.L.Message(payload.message,S.language))
         LOG('[PSG_PLAYTEST_UI] response=' .. tostring(payload.message.key))
@@ -87,6 +104,7 @@ end
 function Create(metadata)
     if S.panel then return end
     S.L=import(metadata.location .. '/lua/localization.lua').GetLocalization(); S.language=__language or 'us'
+    S.Tooltip=import('/lua/ui/game/tooltip.lua')
     S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
     S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
     S.markers=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(S.UI,S.L,S.language)
@@ -96,7 +114,8 @@ function Create(metadata)
     local function Place(c,parent,x,y) S.Layout.AtLeftTopIn(c,parent,x,y) end
     local function Text(parent,text,x,y,size)
         local c=S.UI.CreateText(parent,text,size or 12,S.UI.bodyFont)
-        Place(c,parent,x,y); c.Depth:Set(depth+3); c:DisableHitTest(); return c
+        Place(c,parent,x,y); c.Depth:Set(depth+3)
+        Help(c,'status',function() return c.GetText and c:GetText() or text end); return c
     end
     local function Button(parent,key,x,y,w,fn)
         local c=S.UI.CreateButtonWithDropshadow(parent,'/BUTTON/medium/',T(key))
@@ -106,11 +125,12 @@ function Create(metadata)
             local ok,err=pcall(fn)
             if not ok then WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
         end
+        Help(c,key)
         return c
     end
-    local function List(parent,x,y,w,h)
+    local function List(parent,x,y,w,h,key)
         local c=S.UI.CreateTextBox(parent); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+3)
-        c:EnableHitTest(); return c
+        c:EnableHitTest(); Help(c,key or 'list'); return c
     end
     S.panel=S.Group(frame); Size(S.panel,360,510); S.Layout.AtRightIn(S.panel,frame,16)
     S.panel.Top:Set(function() return frame.Top()+math.max(S.Layout.ScaleNumber(38),math.min(frame.Height()*.22,frame.Height()-S.panel.Height()-S.Layout.ScaleNumber(85))) end)
@@ -124,7 +144,7 @@ function Create(metadata)
     local stripe=S.Bitmap(S.panel); Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2)
     Text(S.panel,'PLATOON SQUAD GENERATOR',12,10,14)
     -- The visibility button follows the panel, but remains visible when it is hidden.
-    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; if S.panel:IsHidden() then TreeVisible(S.panel,true); PagesVisible() else TreeVisible(S.panel,false) end end)
+    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); PagesVisible() else TreeVisible(S.panel,false) end end)
     -- Button() already anchored Left/Top. Do not add Right as well: that
     -- stretches the native nine-patch from frame.Left to panel.Right.
     visibility.Left:Set(function() return S.panel.Right()-visibility.Width() end)
@@ -146,7 +166,7 @@ function Create(metadata)
     Button(page,'release',4,312,336,function() Send('release') end)
     page=S.pages.squads
     Text(page,T('composition_hint'),4,0,11)
-    S.planList=List(page,4,20,320,54)
+    S.planList=List(page,4,20,320,54,'plan_list')
     S.planList.OnClick=function(self,row) S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil or false; S.Render() end
     Button(page,'add_plan',4,78,106,function()
         if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
@@ -155,30 +175,30 @@ function Create(metadata)
     end)
     Button(page,'up',118,78,102,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
     Button(page,'down',228,78,108,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
-    S.catalogueList=List(page,4,112,174,94)
+    S.catalogueList=List(page,4,112,174,94,'unit_list')
     S.catalogueList.OnClick=function(self,row) S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]; S.Render()
         if S.selectedBlueprint then S.notice:SetText(T('type_selected',{Name(S.selectedBlueprint)})) else S.notice:SetText(T('catalogue_empty')) end end
-    S.icon=S.Bitmap(page); Size(S.icon,42,42); Place(S.icon,page,192,112); S.icon.Depth:Set(depth+3); S.icon:DisableHitTest()
-    Button(page,'minus',240,114,42,function()
+    S.icon=S.Bitmap(page); Size(S.icon,42,42); Place(S.icon,page,192,112); S.icon.Depth:Set(depth+3); S.icon:DisableHitTest(); Help(S.icon,'unit_list')
+    Button(page,'remove_unit',236,114,48,function()
         if not Plan() then S.notice:SetText(T('add_plan_first')); return end
         if not S.selectedBlueprint then S.notice:SetText(T('select_type_first')); return end
         for i,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count-1; if item.count==0 then table.remove(Plan().items,i) end; Changed(); return end end
     end)
-    Button(page,'plus',288,114,42,function()
+    Button(page,'add_unit',288,114,48,function()
         if not Plan() then S.notice:SetText(T('add_plan_first')); return end
         if not S.selectedBlueprint then S.notice:SetText(T('select_type_first')); return end
         for _,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count+1; Changed(); return end end
         table.insert(Plan().items,{blueprint=S.selectedBlueprint,count=1}); Changed()
     end)
-    S.repeatText=Text(page,'',190,164,11)
-    Button(page,'previous',190,181,62,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
-    Button(page,'next',266,181,62,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
-    S.compositionList=List(page,4,214,320,46)
+    S.repeatText=Text(page,'',190,164,11); Help(S.repeatText,'repeat_more',T('repeat_more'))
+    Button(page,'repeat_less',190,181,62,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
+    Button(page,'repeat_more',266,181,62,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
+    S.compositionList=List(page,4,214,320,46,'composition_list')
     S.compositionList.OnClick=function(self,row) if Plan() and Plan().items[row+1] then S.selectedBlueprint=Plan().items[row+1].blueprint; S.Render() end end
     Button(page,'queue_read',4,268,106,function() Send('queue_read',nil,{index=S.planIndex}) end)
     Button(page,'delete_plan',118,268,106,function() if Plan() then table.remove(S.draft,S.planIndex); S.planIndex=math.max(1,S.planIndex-1); Changed() end end)
     Button(page,'save_plans',232,268,106,function() Send('plans_save',nil,{plans=Copy(S.draft)}) end)
-    S.formationText=Text(page,'',4,305,11)
+    S.formationText=Text(page,'',4,305,11); Help(S.formationText,'column',T('formation'))
     -- Schematics are native text, not assets or custom movement algorithms.
     Button(page,'wide',4,322,164,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
     Button(page,'column',176,322,164,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
@@ -192,14 +212,14 @@ function Create(metadata)
         end
     end
     page=S.pages.route_tab
-    S.routeTitle=Text(page,'',4,0,12)
+    S.routeTitle=Text(page,'',4,0,12); Help(S.routeTitle,'route_scope',T('route_scope'))
     Button(page,'route_scope',4,25,332,function()
         if not Plan() then S.notice:SetText(T('no_group')); return end
         S.routeOwn=not S.routeOwn
         if S.routeOwn then Plan().route=Copy(S.snapshot.route or {}) else Plan().route=nil end
         Changed()
     end)
-    S.pointList=List(page,4,62,320,152)
+    S.pointList=List(page,4,62,320,152,'route_list')
     S.pointList.OnClick=function(self,row) S.selectedRoute=row+1 end
     Text(page,T('route_hint'),4,220,11)
     Button(page,'move',4,244,164,function() Arm('move') end)
@@ -309,6 +329,6 @@ function Create(metadata)
             end
         end
     end
-    S.panel.OnDestroy=function() S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
+    S.panel.OnDestroy=function() S.Tooltip.DestroyMouseoverDisplay(); S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
     LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version))
 end

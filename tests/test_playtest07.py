@@ -169,3 +169,52 @@ class SimplifiedAssemblyTests(unittest.TestCase):
           Request(Runtime,1,'focus',{root})
           assert(Sync.SquadAssemblyPlaytest.message.key=='status_unavailable')
         """)
+
+    def test_repeated_dispatch_has_fixed_buffer_and_linear_metrics_queries(self):
+        self.runlua("""setup(); queries=0
+          for batch=1,500 do
+            local a=build(root,1000+batch*2); local b=build(root,1001+batch*2)
+            now=batch*30; arrive(a); arrive(b); rt:Tick()
+            assert(table.getn(g.units)==0 and g.sent==batch and not g.fault)
+          end
+          a=build(root,9001); b=build(root,9002); now=15030
+          arrive(a); arrive(b); action('toggle'); rt:Tick()
+          for _,u in ipairs({a,b}) do
+            local old=u.GetCommandQueue
+            u.GetCommandQueue=function(self) queries=queries+1; return old(self) end
+          end
+          local s=rt:Snapshot(1); local c=rt:Counters(1)
+          assert(queries<=4 and s.arrived==2 and c[1].arrived==2)
+          local old=rt.Snapshot; rt.Snapshot=function() error('expensive full snapshot called') end
+          assert(table.getn(rt:Counters(1))==1); rt.Snapshot=old
+        """)
+
+    def test_invalid_and_transient_native_rally_cannot_release_buffer_every_tick(self):
+        self.runlua("""setup(); a=build(root,201)
+          root.rally={-1,0,-1}
+          for i=1,50 do now=i*10; rt:Tick() end
+          assert(table.getn(g.units)==1 and g.released==0)
+          root.rally={80,0,80}
+          for i=1,3 do now=now+10; rt:Tick() end
+          assert(g.rally[1]==80 and g.released==1)
+          for i=1,50 do now=now+10; rt:Tick() end
+          assert(g.released==1)
+        """)
+
+    def test_metrics_scale_with_candidates_not_number_of_blueprint_types(self):
+        self.runlua("""function root:CanBuild() return true end
+          local items={}
+          for i=1,32 do items[i]={blueprint='type' .. i,count=2} end
+          assert(rt:Action(1,'plans_save',{},nil,{plans={{items=items,repeats=1}}}).key=='plans_saved')
+          setup(); action('toggle')
+          queries=0
+          for i=1,32 do for j=1,2 do
+            local u=build(root,1000+i*2+j,'type' .. i); arrive(u)
+            local old=u.GetCommandQueue
+            u.GetCommandQueue=function(self) queries=queries+1; return old(self) end
+          end end
+          now=30; rt:Tick(); queries=0
+          local snapshot=rt:Snapshot(1); local counters=rt:Counters(1)
+          assert(snapshot.arrived==64 and counters[1].arrived==64)
+          assert(queries<=128,'more than two linear passes')
+        """)

@@ -247,7 +247,7 @@ function Methods:Configure(army, f)
     g.planIndex=1; g.planRepeat=1
     for _, e in ipairs(template) do g.required[e.blueprint] = e.count end
     local native=f:GetRallyPoint()
-    if native then g.rally=checkedPoint(native) end
+    if native then g.rally=checkedPoint(native); g.nativeRally=self:Copy(g.rally) end
     table.insert(self.groups, g)
     self.current[army] = g
     local ok, why = self:Install(g, f)
@@ -275,13 +275,22 @@ function Methods:TickGroup(g)
     for _, rec in ipairs(g.factories) do
         if not self:GuardValid(rec) then self:Fail(g, 'factory_or_guard_changed'); return end
     end
-    if g.rally then
-        local native=g.root:GetRallyPoint()
-        if native and distance(native,g.rally)>1 then
-            g.released=g.released+size(g.units); g.units={}
-            g.rally=checkedPoint(native); self:Trace(g,'native_rally_adopted',g.root)
+    local native=checkedPoint(g.root:GetRallyPoint())
+    if native and (not g.nativeRally or distance(native,g.nativeRally)>1) then
+        if g.nativeCandidate and distance(native,g.nativeCandidate)<=1 then g.nativeSamples=g.nativeSamples+1
+        else g.nativeCandidate=native; g.nativeSamples=1 end
+        -- Debounce engine roll-off/transient rally readings; never release the
+        -- whole buffer for an invalid coordinate or every repeated poll.
+        if g.nativeSamples>=3 then
+            g.nativeRally=native; g.nativeCandidate=nil; g.nativeSamples=0
+            if not g.rally or distance(native,g.rally)>1 then
+                g.released=g.released+size(g.units); g.units={}; g.rally=native
+                self:Trace(g,'native_rally_adopted',g.root)
+            end
         end
-    end
+    else g.nativeCandidate=nil; g.nativeSamples=0 end
+    local radius=self:Radius(g)
+
     local kept = {}
     for _, e in ipairs(g.units) do
         local u = e.object
@@ -295,7 +304,7 @@ function Methods:TickGroup(g)
                 keep=false; g.released=g.released+1
                 self:Trace(g,'external_queue_released',u)
             end
-            if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>self:Radius(g)^2 then
+            if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>radius^2 then
                 keep=false; g.released=g.released+1
                 self:Trace(g,'native_rally_timeout',u)
             end
@@ -307,7 +316,7 @@ function Methods:TickGroup(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
     for _, e in ipairs(g.units) do
-        if e.phase == 'rally' and distance(position(e.object),g.rally) <= self:Radius(g)^2
+        if e.phase == 'rally' and distance(position(e.object),g.rally) <= radius^2
             and rallyQueue(e.object,g.rally) and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
             if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
@@ -436,7 +445,7 @@ function Methods:Action(army, action, units, point, data)
             -- Native factory rally only: no extra Move to produced units.
             IssueClearFactoryCommands({g.root})
             IssueFactoryRallyPoint({g.root},p)
-            g.rally=p
+            g.rally=p; g.nativeRally=self:Copy(p); g.nativeCandidate=nil; g.nativeSamples=0
             self:Trace(g,'factory_rally_set',g.root)
         else
             local route=g.route
@@ -489,6 +498,26 @@ function Methods:Action(army, action, units, point, data)
     end
     return Msg('m30')
 end
+function Methods:Metrics(g)
+    local metrics={}; metrics.radius=self:Radius(g)
+    metrics.total=0; metrics.arrived=0; metrics.ready=0; metrics.missing={}; metrics.waitTicks=0; metrics.tracked=size(g.units); metrics.pool={}
+    for _,t in ipairs(g.template) do metrics.total=metrics.total+t.count end
+    for _,e in ipairs(g.units) do
+        metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
+        local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
+        metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
+        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=metrics.radius^2 and rallyQueue(e.object,g.rally) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
+    end
+    metrics.missing={}; metrics.items={}
+    for _,t in ipairs(g.template) do
+        local pool=metrics.pool[t.blueprint] or {tracked=0,arrived=0}
+        metrics.ready=metrics.ready+math.min(pool.arrived,t.count)
+        if pool.arrived<t.count then table.insert(metrics.missing,{blueprint=t.blueprint,count=t.count-pool.arrived}) end
+        table.insert(metrics.items,{blueprint=t.blueprint,count=pool.tracked,required=t.count,ready=pool.arrived})
+    end
+    metrics.reason=g.fault and 'fault' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or 'dispatch_ready'
+    return metrics
+end
 function Methods:Snapshot(army)
     local g=self.current[army]
     if not g then return {state='none',step='step_configure',route={},items={}} end
@@ -507,30 +536,11 @@ function Methods:Snapshot(army)
     out.planIndex=g.planIndex; out.planRepeat=g.planRepeat
     out.catalogue=own(g.root,g.army) and self:Catalogue(g) or {}; out.root=own(g.root,g.army) and position(g.root) or {0,0,0}
     out.entityId=g.root:GetEntityId(); out.height=(g.root:GetBlueprint().SizeY or 5)+2
-    out.total=0; out.arrived=0; out.ready=0; out.missing={}; out.waitTicks=0; out.tracked=size(g.units); out.pool={}
-    for _,t in ipairs(g.template) do out.total=out.total+t.count end
-    for _,e in ipairs(g.units) do
-        out.waitTicks=math.max(out.waitTicks,GetGameTick()-e.tick)
-        local pool=out.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
-        out.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=out.radius^2 and rallyQueue(e.object,g.rally) then out.arrived=out.arrived+1; pool.arrived=pool.arrived+1 end
-    end
+    local metrics=self:Metrics(g)
+    for key,value in pairs(metrics) do out[key]=value end
     if g.enabled then
         if g.rally then out.rally={g.rally[1],g.rally[2],g.rally[3]} end
         for _,r in ipairs(self:Route(g)) do table.insert(out.route,{action=r.action,position={r.position[1],r.position[2],r.position[3]}}) end
-    end
-    for _,t in ipairs(g.template) do
-        local n,ready=0,0
-        for _,e in ipairs(g.units) do
-            if e.blueprint==t.blueprint then
-                n=n+1
-                if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=out.radius^2
-                    and rallyQueue(e.object,g.rally) then ready=ready+1 end
-            end
-        end
-        out.ready=out.ready+math.min(ready,t.count)
-        if ready<t.count then table.insert(out.missing,{blueprint=t.blueprint,count=t.count-ready}) end
-        table.insert(out.items,{blueprint=t.blueprint,count=n,required=t.count,ready=ready})
     end
     out.queueDiff=false
     if own(g.root,g.army) and size(g.plans)==1 then
@@ -545,10 +555,11 @@ function Methods:Snapshot(army)
 end
 function Methods:Counters(army)
     local counters={}
-    local old=self.current[army]
     for _,g in ipairs(self.groups) do
         if g.army==army and g.enabled and own(g.root,army) then
-            self.current[army]=g; local s=self:Snapshot(army)
+            local s=self:Metrics(g)
+            s.id=g.id; s.entityId=g.root:GetEntityId(); s.root=position(g.root)
+            s.height=(g.root:GetBlueprint().SizeY or 5)+2; s.planIndex=g.planIndex
             table.insert(counters,{id=s.id,entityId=s.entityId,root=s.root,height=s.height,arrived=s.arrived,total=s.total,planIndex=s.planIndex,reason=s.reason})
             if not g.lastCounter or GetGameTick()-g.lastCounter>=100 then
                 g.lastCounter=GetGameTick()
@@ -560,7 +571,7 @@ function Methods:Counters(army)
             end
         end
     end
-    self.current[army]=old; return counters
+    return counters
 end
 function GetRuntime() return Runtime end
 return Runtime
