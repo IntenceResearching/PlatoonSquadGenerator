@@ -118,6 +118,7 @@ class PlaytestUITests(unittest.TestCase):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
         self.lua.globals().localization=self.lua.execute((MOD / 'lua/localization.lua').read_text())
         self.lua.globals().counterModule=self.lua.execute((MOD / 'lua/factory_counters.lua').read_text())
+        self.lua.globals().routeDiagnostics=self.lua.execute((MOD / 'lua/route_diagnostics.lua').read_text())
         self.lua.globals().markers=self.lua.execute((MOD / 'lua/map_markers.lua').read_text())
         self.lua.execute('''
           __language='RU'
@@ -215,6 +216,7 @@ class PlaytestUITests(unittest.TestCase):
             c.Left:Set(p.Left); c.Top:Set(p.Top); c.Width:Set(p.Width); c.Height:Set(p.Height)
           end
           function import(path)
+            if path=='/mod/lua/route_diagnostics.lua' then return {GetRouteDiagnostics=function() return routeDiagnostics end} end
             if path=='/mod/lua/localization.lua' then return {GetLocalization=function() return localization end} end
             if path=='/mod/lua/factory_counters.lua' then return {GetFactoryCounters=function() return counterModule end} end
             if path=='/mod/lua/map_markers.lua' then return {GetMapMarkers=function() return markers end} end

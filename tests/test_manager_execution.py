@@ -188,3 +188,17 @@ class ManagerUITests(unittest.TestCase):
           buttons['Автопроизводство']:OnClick()
           assert(sent[1].Args.action=='production_disable' and sent[1].Args.groupId==3)
         ''')
+
+    def test_route_diagnostic_is_read_only_and_clicks_are_throttled(self):
+        self.runlua('''
+          function GetUnitById(id)
+            return {IsDead=function() return false end,GetArmy=function() return 1 end,
+              GetCommandQueue=function() return {{type='Patrol',ID=7,position={10,0,20}}} end}
+          end
+          Update({army=1,snapshot={id=3,entityId=30,state='running',plans={},items={},route={},catalogue={},diagnosticUnits={{entityId=31}}}})
+          buttons['Снимок маршрута']:OnClick(); before=table.getn(messages)
+          assert(table.getn(sent)==0)
+          buttons['Снимок маршрута']:OnClick(); assert(table.getn(messages)==before)
+          overlay:OnFrame(1.1)
+          buttons['Снимок маршрута']:OnClick(); assert(table.getn(messages)>before and table.getn(sent)==0)
+        ''')

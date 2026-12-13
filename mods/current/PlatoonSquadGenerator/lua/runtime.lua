@@ -66,26 +66,36 @@ function Methods:Fail(g, reason)
 end
 function Methods:GuardValid(rec)
     local g, f = rec.group, rec.object
-    if not g.enabled or not own(g.root, g.army) or not own(f, g.army) then return false end
+    if rec.retired or not g.enabled or not own(g.root, g.army) or not own(f, g.army) then return false end
     if g.root:GetGuardedUnit() ~= nil then return false end
     return rawequal(f, g.root) or rawequal(f:GetGuardedUnit(), g.root)
 end
-function Methods:Install(g, f)
+function Methods:Install(g, f, automatic)
     local prior = self.bindings[f]
-    if prior and prior.group.enabled then return false, 'factory_already_registered' end
-    local rec = {group=g, object=f}
-    if not self:GuardValid(rec) then return false, 'direct_guard_required' end
+    if prior and prior.group.enabled and not prior.retired then return false, 'factory_already_registered' end
+    if not self:GuardValid({group=g,object=f}) then return false, 'direct_guard_required' end
+    -- Rebind an existing watch instead of stacking native callbacks on rejoin.
+    local rec=prior or {object=f}
+    rec.group=g; rec.retired=false; rec.automatic=automatic==true
+    rec.pending=nil; rec.collectPending=nil
     g.catalogue=nil
     self.bindings[f] = rec
     table.insert(g.factories, rec)
+    if rec.watched then return true end
+    rec.watched=true
     local function safe(fn)
         return function(a, b)
-            if not g.enabled or g.fault or self.bindings[f] ~= rec then return end
-            local ok, err = pcall(fn, a, b)
+            local g=rec.group
+            if rec.retired or not g.enabled or g.fault or self.bindings[f] ~= rec then return end
+            local ok, err = pcall(function()
+                if rec.automatic and not self:GuardValid(rec) then self:RetireHelper(g,rec); return end
+                fn(a,b)
+            end)
             if not ok then self:Fail(g, tostring(err)) end
         end
     end
     f:AddOnStartBuildCallback(safe(function(source, u)
+        local g=rec.group
         if not rawequal(source, f) or not self:GuardValid(rec) then error('factory_changed') end
         if not own(u, g.army) then error('build_owner_unknown') end
         if rawequal(rec.pending,u) then return end
@@ -101,6 +111,7 @@ function Methods:Install(g, f)
         self:Trace(g,'start',u)
     end))
     f:AddOnUnitBuiltCallback(safe(function(source, u)
+        local g=rec.group
         if not rawequal(source, f) or not self:GuardValid(rec) then error('factory_changed') end
         -- An in-progress build at enrollment was never observed: do not claim it.
         if not rec.pending then g.skipped = g.skipped + 1; return end
@@ -125,15 +136,65 @@ function Methods:Install(g, f)
     end), categories.ALLUNITS)
     local invalidate = safe(function(source)
         if not rawequal(source, f) then error('factory_identity_unknown') end
+        if rec.automatic then self:RetireHelper(rec.group,rec); return end
         error('factory_lifecycle_changed')
     end)
     f:AddUnitCallback(safe(function()
+        local g=rec.group
         if g.production and g.production.enabled then g.production.blocked='build_cancelled' end
     end), 'OnFailedToBuild')
     f:AddUnitCallback(invalidate, 'OnKilled')
     f:AddUnitCallback(invalidate, 'OnGiven')
     f:AddUnitCallback(invalidate, 'OnCaptured')
     return true
+end
+-- Auto-discovery is rooted ONLY at an explicitly registered factory.
+-- No global unit scan or Guard orders; engineers are never enrolled.
+function Methods:RetireHelper(g,rec)
+    if rec.retired or rawequal(rec.object,g.root) then return end
+    rec.retired=true; rec.pending=nil; rec.collectPending=false
+    local kept={}
+    for _,e in ipairs(g.units) do
+        if rawequal(e.producer,rec.object) then g.released=g.released+1
+        else table.insert(kept,e) end
+    end
+    g.units=kept
+    for i=size(g.factories),1,-1 do if g.factories[i]==rec then table.remove(g.factories,i) end end
+    g.catalogue=nil; g.revision=(g.revision or 0)+1
+    if g.production and g.production.enabled then g.production.blocked='guard_changed' end
+    if rec.object.Dead then self.bindings[rec.object]=nil end
+end
+function Methods:DiscoverHelpers(g)
+    if not g.enabled or g.fault or not own(g.root,g.army) then return end
+    if not g.root.GetGuards then g.discoveryStatus='unavailable'; return end
+    if not g.guardSnapshot then
+        local list=g.root:GetGuards()
+        if type(list)~='table' then
+            g.discoveryStatus='unavailable'
+            if g.production and g.production.enabled then g.production.blocked='guard_unknown' end
+            return
+        end
+        g.guardSnapshot=list; g.guardCursor=1; g.guardConflict=false
+    end
+    -- One global discovery slot processes at most 16 entries per service tick.
+    local count=0
+    while count<16 and g.guardCursor<=size(g.guardSnapshot) do
+        local f=g.guardSnapshot[g.guardCursor]; g.guardCursor=g.guardCursor+1; count=count+1
+        if own(f,g.army) and factory(f) and not rawequal(f,g.root) and rawequal(f:GetGuardedUnit(),g.root) then
+            local prior=self.bindings[f]
+            if not prior or prior.retired or not prior.group.enabled then
+                local ok=self:Install(g,f,true)
+                if ok then
+                    g.revision=(g.revision or 0)+1
+                    if g.production and g.production.enabled then g.production.blocked='guard_changed' end
+                else g.guardConflict=true end
+            elseif prior.group~=g then g.guardConflict=true end
+        end
+    end
+    if g.guardCursor>size(g.guardSnapshot) then
+        g.guardSnapshot=nil; g.guardCursor=nil
+        g.discoveryStatus=g.guardConflict and 'conflict' or 'ready'
+    else g.discoveryStatus='scanning' end
 end
 -- Plans are arbitrary exact blueprint/count compositions, never role tags.
 function Methods:Copy(value)
@@ -302,10 +363,14 @@ function Methods:Radius(g)
 end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
-    for _, rec in ipairs(g.factories) do
+    for i=size(g.factories),1,-1 do
+        local rec=g.factories[i]
         if not self:GuardValid(rec) then
-            g.faultFactory=rec.object:GetEntityId(); g.faultRoot=rawequal(rec.object,g.root)
-            self:Fail(g, 'factory_or_guard_changed'); return
+            if rec.automatic then self:RetireHelper(g,rec)
+            else
+                g.faultFactory=rec.object:GetEntityId(); g.faultRoot=rawequal(rec.object,g.root)
+                self:Fail(g, 'factory_or_guard_changed'); return
+            end
         end
     end
     local native=checkedPoint(g.root:GetRallyPoint())
@@ -399,6 +464,7 @@ function Methods:StartProduction(g,nativeRepeat)
     if g.root.PSGNativeRepeat~=nil then nativeRepeat=g.root.PSGNativeRepeat end
     if nativeRepeat~=false then return Msg('production_repeat') end
     if g.fault or g.completed or size(g.template)==0 then return Msg('production_not_ready') end
+    if g.root.GetGuards and g.discoveryStatus~='ready' then return Msg('production_guard_waiting') end
     -- Enrol only an empty queue. Never clear/rewrite an existing player queue.
     for _,rec in ipairs(g.factories) do
         if not self:GuardValid(rec) or rec.pending then return Msg('production_queue_busy') end
@@ -420,8 +486,13 @@ function Methods:ProductionTick(g)
     local p=g.production
     if not p or not p.enabled then return end
     if g.root.PSGNativeRepeat~=nil then p.nativeRepeat=g.root.PSGNativeRepeat end
-    if p.nativeRepeat~=false then p.blocked='native_repeat' end
+    if not p.blocked and p.nativeRepeat~=false then p.blocked='native_repeat' end
     if p.blocked then p.status=p.blocked; return end
+    if g.root.GetGuards and g.discoveryStatus~='ready' then
+        if g.discoveryStatus=='conflict' or g.discoveryStatus=='unavailable' then p.blocked='guard_unknown'; p.status=p.blocked
+        else p.status='waiting_guards' end
+        return
+    end
     if not g.enabled or g.fault or not own(g.root,g.army) then p.blocked='group_fault'; p.status=p.blocked; return end
     if g.completed or g.paused or size(g.template)==0 or size(self:Route(g))==0 or not g.rally then p.status='waiting_setup'; return end
     if g.root:IsPaused() then p.status='factory_paused'; return end
@@ -476,6 +547,18 @@ function Methods:Tick()
     for _, g in ipairs(self.groups) do
         local ok, err = pcall(function() self:TickGroup(g) end)
         if not ok then self:Fail(g, tostring(err)) end
+    end
+    for _=1,size(self.groups) do
+        self.discoveryCursor=math.mod(self.discoveryCursor or 0,size(self.groups))+1
+        local g=self.groups[self.discoveryCursor]
+        if g.enabled and not g.fault then
+            local ok=pcall(function() self:DiscoverHelpers(g) end)
+            if not ok then
+                g.discoveryStatus='unavailable'; g.guardSnapshot=nil; g.guardCursor=nil
+                if g.production and g.production.enabled then g.production.blocked='guard_unknown' end
+            end
+            break
+        end
     end
     for _=1,size(self.groups) do
         self.productionCursor=math.mod(self.productionCursor or 0,size(self.groups))+1
@@ -731,10 +814,18 @@ function Methods:Snapshot(army)
     elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
     local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
+        discoveryStatus=g.discoveryStatus or 'waiting',
         production=g.production and {enabled=g.production.enabled,status=g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
         revision=g.revision,cycleList=g.cycleList~=false,completed=g.completed==true,
         step=step, fault=g.fault, faultFactory=g.faultFactory, faultRoot=g.faultRoot, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}
+    out.diagnosticUnits={}
+    for _,e in ipairs(g.units) do
+        if own(e.object,g.army) then
+            table.insert(out.diagnosticUnits,{entityId=e.object:GetEntityId(),phase=e.phase})
+            if size(out.diagnosticUnits)>=8 then break end
+        end
+    end
     out.sharedRoute=self:Copy(g.route)
     out.plans=self:Copy(g.pendingPlans or g.plans); out.pending=g.pendingPlans~=nil
     out.planIndex=g.planIndex; out.planRepeat=g.planRepeat
@@ -775,6 +866,10 @@ function Methods:Groups(army)
             table.sort(factories,function(a,b) return a.entityId<b.entityId end)
             table.insert(out,{id=g.id,revision=g.revision,rootEntityId=g.root:GetEntityId(),
                 rootBlueprintId=g.root:GetBlueprint().BlueprintId,factories=factories,
+                rootTier=(g.root:GetBlueprint().CategoriesHash or {}).EXPERIMENTAL and 'EXP'
+                    or (g.root:GetBlueprint().CategoriesHash or {}).TECH3 and 'T3'
+                    or (g.root:GetBlueprint().CategoriesHash or {}).TECH2 and 'T2' or 'T1',
+                discoveryStatus=g.discoveryStatus or 'waiting',
                 assistants=math.max(0,size(factories)-1),squads=size(g.pendingPlans or g.plans),
                 cycleList=g.cycleList~=false,completed=g.completed==true,
                 status=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',

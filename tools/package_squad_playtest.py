@@ -34,6 +34,7 @@ FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'lua/ui.lua',
     'lua/localization.lua',
     'lua/map_markers.lua',
+    'lua/route_diagnostics.lua',
     'lua/factory_counters.lua',
     'hook/lua/SimCallbacks.lua',
     'hook/lua/sim/Unit.lua',

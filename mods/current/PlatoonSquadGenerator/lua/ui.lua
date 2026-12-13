@@ -115,6 +115,7 @@ end
 function Create(metadata)
     if S.panel then return end
     S.L=import(metadata.location .. '/lua/localization.lua').GetLocalization(); S.language=__language or 'us'
+    S.routeDiagnostics=import(metadata.location .. '/lua/route_diagnostics.lua').GetRouteDiagnostics()
     S.Tooltip=import('/lua/ui/game/tooltip.lua')
     S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
     S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
@@ -279,7 +280,13 @@ function Create(metadata)
     Button(page,'save_plans',176,278,164,function() if S.dirty then Send('plans_save',nil,{plans=Copy(S.draft)}) end end)
     page=S.pages.advanced
     Text(page,T('withdraw_hint'),4,0,11)
-    Button(page,'release',4,305,332,function() Send('release') end)
+    Button(page,'release',4,305,164,function() Send('release') end)
+    Button(page,'route_diagnostics',176,305,164,function()
+        if (S.diagCooldown or 0)>0 then return end
+        S.diagCooldown=1
+        local rows=S.routeDiagnostics.Emit(S.snapshot,GetFocusArmy(),GetUnitById,LOG)
+        S.notice:SetText(T('route_diagnostics_done',{rows}))
+    end)
     Button(page,'bind',4,30,332,function() Send('bind') end)
     local productionButton=Button(page,'production_toggle',4,68,332,function()
         local s=S.snapshot
@@ -321,14 +328,14 @@ function Create(metadata)
         local s=S.snapshot
         local groupRows={}
         for _,g in ipairs(S.groups) do
-            table.insert(groupRows,'#' .. g.id .. ' ' .. tostring(g.rootBlueprintId) .. ' | ' .. T('state_' .. g.status) .. ' | ' .. T('group_counts',{g.assistants,g.squads}))
+            table.insert(groupRows,'#' .. g.id .. ' ' .. tostring(g.rootBlueprintId) .. ' ' .. tostring(g.rootTier or '') .. ' | ' .. T('state_' .. g.status) .. ' | ' .. T('group_counts',{g.assistants,g.squads}))
         end
         Rows(S.groupList,groupRows)
         local factoryRows={}
         for _,g in ipairs(S.groups) do
             if g.id==s.id then
                 for _,f in ipairs(g.factories or {}) do
-                    table.insert(factoryRows,'#' .. f.entityId .. ' ' .. tostring(f.blueprintId) .. ' ' .. tostring(f.tier) .. ' ' .. T('factory_' .. f.kind))
+                    table.insert(factoryRows,'#' .. f.entityId .. ' ' .. tostring(f.blueprintId) .. ' ' .. tostring(f.tier) .. ' ' .. T('factory_' .. f.kind) .. ' ' .. T('factory_role_' .. f.role))
                 end
             end
         end
@@ -342,7 +349,7 @@ function Create(metadata)
         if s.state=='fault' then table.insert(lines,T(s.faultRoot and 'root_connection' or 'assistant_connection',{s.faultFactory or '?',s.entityId or '?'}))
         elseif s.id and (s.total or 0)==0 then table.insert(lines,T('empty_next')) end
         if s.id then
-            table.insert(lines,T('counters',{s.factories,s.sent}))
+            table.insert(lines,T('counters',{s.factories,s.sent}) .. ' | ' .. T('guards_' .. (s.discoveryStatus or 'waiting')))
             table.insert(lines,T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
             if s.pending then table.insert(lines,T('pending_note')) elseif s.queueDiff then table.insert(lines,T('queue_diff')) end
             for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end
@@ -392,6 +399,7 @@ function Create(metadata)
     local elapsed=0; local lastSelection=false
     S.panel:SetNeedsFrameUpdate(true)
     S.panel.OnFrame=function(self,delta)
+        S.diagCooldown=math.max(0,(S.diagCooldown or 0)-(delta or 0))
         if S.openingGroup then
             S.openWait=(S.openWait or 0)+(delta or 0)
             if S.openWait>=5 then S.openingGroup=false; S.notice:SetText(T('group_unavailable')) end
