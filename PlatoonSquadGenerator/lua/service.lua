@@ -9,7 +9,7 @@ local function Authorized(source)
 end
 local function Publish(message)
     if not runtime or not army then return end
-    Sync.SquadAssemblyPlaytest={army=army, text=runtime:Status(army), message=message}
+    Sync.SquadAssemblyPlaytest={army=army, snapshot=runtime:Snapshot(army), message=message}
 end
 function Request(Runtime, source, action, units, point)
     if not Authorized(source) then
@@ -38,7 +38,7 @@ function Request(Runtime, source, action, units, point)
     if not ok then
         local g=runtime.current[source]
         if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
-        message='Ошибка действия. Группа остановлена; подробности в game.log [PSG_PLAYTEST].'
+        message={key='action_failed',args={}}
     end
     Publish(message)
 end

@@ -23,6 +23,7 @@ function make(id,isfactory,army)
   function u:GetArmy() return self.army end
   function u:GetEntityId() return self.id end
   function u:GetBlueprint() return {BlueprintId=self.bp} end
+  function u:GetRallyPoint() return self.rally end
   function u:GetGuardedUnit() return self.guard end
   function u:GetCommandQueue() return self.q end
   function u:GetPosition() return self.pos end
@@ -40,6 +41,9 @@ function make(id,isfactory,army)
   end
   return u
 end
+function IssueClearFactoryCommands(units) end
+function IssueFactoryRallyPoint(units,p) for _,u in ipairs(units) do u.rally=p end end
+function IssueClearCommands(units) for _,u in ipairs(units) do u.q={} end end
 function IssueMove(units,p)
   table.insert(calls,{'rally',units,p})
   for _,u in ipairs(units) do u.q={{commandType=2,x=p[1],y=p[2],z=p[3]}} end
@@ -66,12 +70,12 @@ setup()
 a=build(root,101); b=build(root,102)
 now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick(); rt:Tick()
 assert(g.sent==1 and table.getn(g.units)==0)
-assert(table.getn(calls)==4 and calls[3][1]=='move' and calls[4][1]=='patrol')
+assert(table.getn(calls)==2 and calls[1][1]=='move' and calls[2][1]=='patrol')
 c=build(root,103); d=build(root,104)
 now=60; rt:Tick(); arrive(c); arrive(d); rt:Tick()
-assert(g.sent==2 and table.getn(calls)==8)
+assert(g.sent==2 and table.getn(calls)==4)
 for _,path in ipairs({
-    'lua/service.lua', 'lua/ui.lua', 'mod_info.lua',
+    'lua/service.lua', 'lua/ui.lua', 'lua/localization.lua', 'lua/map_markers.lua', 'mod_info.lua',
     'hook/lua/SimCallbacks.lua', 'hook/lua/UserSync.lua',
     'hook/lua/ui/game/gamemain.lua',
 }) do assert(loadfile('PlatoonSquadGenerator/' .. path)) end

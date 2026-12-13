@@ -5,16 +5,30 @@ local notice=false
 local armed=false
 local panel=false
 local swallowed=false
-local pointNames={rally='точку сбора',move='точку Move',patrol='точку Patrol',release_move='точку вывода'}
+local L=false
+local language='us'
+local pointList=false
+local markerLayer=false
+local listSignature=false
+local function T(key,args) return L.Text(key,args,language) end
 local function Send(action,point)
     armed=false
     LOG('[PSG_PLAYTEST_UI] send action=' .. tostring(action))
-    if notice then notice:SetText('Запрос отправлен: ' .. tostring(action)) end
+    if notice then notice:SetText(T('sending',{T(action)})) end
     SimCallback({Func='SquadAssemblyPlaytest',Args={action=action,point=point}},true)
 end
 function Update(payload)
     if not status or not payload or payload.army~=GetFocusArmy() then return end
-    lastStatus=payload.text or ''
+    local snapshot=payload.snapshot or {state='none',step='step_configure',items={},route={}}
+    lastStatus=L.Summary(snapshot,language)
+    local rows=L.Points(snapshot,language)
+    local signature=table.concat(rows,'\n')
+    if signature~=listSignature then
+        pointList:DeleteAllItems()
+        for _,row in ipairs(rows) do pointList:AddItem(row) end
+        listSignature=signature
+    end
+    markerLayer:Update(snapshot,payload.army)
     local i=0
     for line in string.gfind(lastStatus .. '\n','(.-)\n') do
         i=i+1
@@ -22,15 +36,18 @@ function Update(payload)
     end
     for n=i+1,table.getn(status) do status[n]:SetText('') end
     if payload.message then
-        lastMessage=payload.message
-        notice:SetText(payload.message)
-        LOG('[PSG_PLAYTEST_UI] ' .. payload.message)
+        lastMessage=L.Message(payload.message,language)
+        notice:SetText(lastMessage)
+        LOG('[PSG_PLAYTEST_UI] response=' .. tostring(payload.message.key or 'unknown') .. ' ' .. lastMessage)
     end
 end
 function Create(metadata)
     metadata=metadata or {}
     if panel then return end
+    L=import(metadata.location .. '/lua/localization.lua').GetLocalization()
+    language=__language or 'us'
     local UI=import('/lua/ui/uiutil.lua')
+    markerLayer=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(UI,L,language)
     local Layout=import('/lua/maui/layouthelpers.lua')
     local Group=import('/lua/maui/group.lua').Group
     local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
@@ -39,11 +56,11 @@ function Create(metadata)
     -- the world view: visible buttons then receive no mouse events.
     local overlayDepth=frame:GetTopmostDepth()+10
     panel=Group(frame)
-    Layout.SetDimensions(panel,350,440)
+    Layout.SetDimensions(panel,350,560)
     Layout.AtRightIn(panel,frame,16)
     panel.Top:Set(function()
-        return frame.Top()+math.max(Layout.ScaleNumber(180),
-            math.min(math.floor(frame.Height()*0.39),frame.Height()-panel.Height()-Layout.ScaleNumber(150)))
+        return frame.Top()+math.max(Layout.ScaleNumber(36),
+            math.min(math.floor(frame.Height()*0.30),frame.Height()-panel.Height()-Layout.ScaleNumber(80)))
     end)
     panel.Depth:Set(overlayDepth)
     panel:EnableHitTest()
@@ -74,17 +91,10 @@ function Create(metadata)
     Layout.AtLeftTopIn(title,panel,8,4)
     title.Depth:Set(overlayDepth+2)
     title:DisableHitTest()
-    local choices={
-        {'Состав / открыть','configure'}, {'Ассистенты +','bind'},
-        {'Точка сбора','rally'}, {'Маршрут: Move +','move'},
-        {'Маршрут: Patrol +','patrol'}, {'Очистить маршрут','clear'},
-        {'Пуск / пауза','toggle'}, {'Сменить строй','formation'},
-        {'Вывести выбранных','release'}, {'Выключить','disable'},
-        {'Подробный статус','details'}, {'Вывести и Move','release_move'},
-    }
+    local choices={'configure','bind','rally','move','patrol','clear','toggle','formation','release','disable','details','release_move'}
     for i,entry in ipairs(choices) do
-        local action=entry[2]
-        local button=UI.CreateButtonWithDropshadow(panel,'/BUTTON/medium/',entry[1])
+        local action=entry
+        local button=UI.CreateButtonWithDropshadow(panel,'/BUTTON/medium/',T(action))
         Layout.SetDimensions(button,170,30)
         Layout.AtLeftTopIn(button,panel,math.mod(i-1,2)*175,26+math.floor((i-1)/2)*32)
         button.Depth:Set(overlayDepth+2)
@@ -95,14 +105,15 @@ function Create(metadata)
             local ok,err=pcall(function()
                 if action=='details' then
                     armed=false
-                    UI.ShowInfoDialog(frame,lastStatus .. '\n\n' .. lastMessage,'<LOC _Ok>')
+                    pointList:ScrollToTop()
+                    notice:SetText(T('list_hint'))
                 elseif action=='rally' or action=='move' or action=='patrol' or action=='release_move' then
                     armed=action
-                    notice:SetText('Укажите ' .. pointNames[action] .. ': ЛКМ по карте. ПКМ — отмена.')
+                    notice:SetText(T('pick',{T(action)}))
                 else Send(action) end
             end)
             if not ok then
-                notice:SetText('Ошибка кнопки: ' .. action .. '. См. game.log [PSG_PLAYTEST_UI].')
+                notice:SetText(T('click_error',{T(action)}))
                 WARN('[PSG_PLAYTEST_UI] click_failed action=' .. action .. ' error=' .. tostring(err))
             end
         end
@@ -116,13 +127,23 @@ function Create(metadata)
         status[i].Depth:Set(overlayDepth+2)
         status[i]:DisableHitTest()
     end
-    status[1]:SetText('Выделите фабрику на паузе → «Состав».')
+    status[1]:SetText(T('step_configure'))
+    local listTitle=UI.CreateText(panel,T('list_title'),12,UI.bodyFont)
+    Layout.AtLeftTopIn(listTitle,panel,8,342)
+    listTitle.Depth:Set(overlayDepth+2); listTitle:DisableHitTest()
+    pointList=UI.CreateTextBox(panel)
+    Layout.SetDimensions(pointList,310,100)
+    Layout.AtLeftTopIn(pointList,panel,8,360)
+    pointList.Depth:Set(overlayDepth+2)
+    pointList:EnableHitTest()
+    pointList.OnClick=function() end -- Selecting a row must not change unit selection.
+    pointList:AddItem(T('no_rally')); pointList:AddItem(T('no_route'))
     -- Native Maui Text is one line. Wrap feedback into real text controls so
     -- the actionable part of an error is not clipped off the right edge.
     local feedback={}
     for i=1,5 do
         feedback[i]=UI.CreateText(panel,'',12,UI.bodyFont)
-        Layout.AtLeftTopIn(feedback[i],panel,8,354+(i-1)*15)
+        Layout.AtLeftTopIn(feedback[i],panel,8,478+(i-1)*15)
         Layout.SetWidth(feedback[i],334)
         feedback[i]:SetNewClipToWidth(true)
         feedback[i].Depth:Set(overlayDepth+2)
@@ -132,9 +153,9 @@ function Create(metadata)
     notice={SetText=function(self,text)
         local lines=WrapText(text,feedback[1].Width(),function(value) return feedback[1]:GetStringAdvance(value) end)
         for i=1,5 do feedback[i]:SetText(lines[i] or '') end
-        if table.getn(lines)>5 then feedback[5]:SetText('Продолжение: «Подробный статус».') end
+        if table.getn(lines)>5 then feedback[5]:SetText(T('more')) end
     end}
-    notice:SetText('Выберите фабрику и нажмите «Состав / открыть».')
+    notice:SetText(T('step_configure'))
     -- Intercept only the next explicit point-picking click on a world view.
     -- Outside this mode the stock handler and all normal orders are untouched.
     for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do
@@ -146,7 +167,7 @@ function Create(metadata)
                 end
                 if armed and event.Type=='ButtonPress' then
                     if event.Modifiers and event.Modifiers.Right then
-                        armed=false; swallowed=true; notice:SetText('Выбор точки отменён.'); return true
+                        armed=false; swallowed=true; notice:SetText(T('cancel')); return true
                     elseif event.Modifiers and event.Modifiers.Left then
                         swallowed=true
                         local p=GetMouseWorldPos()
@@ -158,5 +179,6 @@ function Create(metadata)
             end
         end
     end
+    panel.OnDestroy=function() markerLayer:Clear(); panel=false; status=false; armed=false end
     LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version or 'unknown') .. ' side=right')
 end

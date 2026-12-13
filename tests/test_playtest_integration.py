@@ -24,8 +24,8 @@ class PlaytestIntegrationTests(unittest.TestCase):
           now=30; assert(coroutine.resume(co)); arrive(a); arrive(b)
           assert(coroutine.resume(co))
         ''')
-        self.assertEqual(self.ev('calls[3][1]'), 'move')
-        self.assertIn('Подано комплектов: 1', self.ev('Sync.SquadAssemblyPlaytest.text'))
+        self.assertEqual(self.ev('calls[1][1]'), 'move')
+        self.assertEqual(1,self.ev('Sync.SquadAssemblyPlaytest.snapshot.sent'))
 
     def test_manual_release_move_retires_before_clear_and_order(self):
         self.runlua('''
@@ -52,7 +52,7 @@ class PlaytestIntegrationTests(unittest.TestCase):
           Request(Runtime,1,'release_move',{a},{100,0,100})
           Request(Runtime,1,'release_move',{a},{100,0,100})
         ''')
-        self.assertIn('остановка', self.ev('Sync.SquadAssemblyPlaytest.message'))
+        self.assertIn('остановка', self.ev("L.Message(Sync.SquadAssemblyPlaytest.message,'ru')"))
 
     def test_sim_hook_uses_secure_selection_and_command_source_not_ui_fields(self):
         self.lua.globals().runtimeSource = (MOD / 'lua/runtime.lua').read_text()
@@ -117,7 +117,11 @@ class PlaytestIntegrationTests(unittest.TestCase):
 class PlaytestUITests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.lua.globals().localization=self.lua.execute((MOD / 'lua/localization.lua').read_text())
+        self.lua.globals().markers=self.lua.execute((MOD / 'lua/map_markers.lua').read_text())
         self.lua.execute('''
+          __language='RU'
+          function Vector(x,y,z) return {x,y,z} end
           buttons={}; labels={}; sent={}; stockEvents=0; controls={}; messages={}
           function slot(value)
             return setmetatable({value=value, Set=function(self,v) self.value=v end},
@@ -142,6 +146,10 @@ class PlaytestUITests(unittest.TestCase):
             function c:DisableHitTest() self.noHit=true end
             function c:EnableHitTest() self.noHit=false end
             function c:UseAlphaHitTest(v) self.alphaHit=v end
+            function c:SetColor(v) self.color=v end
+            function c:IsHidden() return self.hidden end
+            function c:Destroy() self.destroyed=true end
+            function c:SetNeedsFrameUpdate(v) self.needsFrame=v end
             function c:SetSolidColor(v) self.color=v end
             function c:Hide() self.hidden=true end
             function c:Show() self.hidden=false end
@@ -157,6 +165,7 @@ class PlaytestUITests(unittest.TestCase):
           function WARN(s) table.insert(messages,s) end
           function SimCallback(data,selection) assert(selection==true); table.insert(sent,data) end
           view=control(frame); view.Width:Set(1568); view.Height:Set(882); view.Depth:Set(100)
+          function view:Project(p) return {x=p[1],y=p[3]} end
           view.HandleEvent=function(self,event) stockEvents=stockEvents+1; return 'stock' end
           function hidden(c)
             return c.hidden or (c.parent and hidden(c.parent))
@@ -193,8 +202,18 @@ class PlaytestUITests(unittest.TestCase):
             c.Left:Set(p.Left); c.Top:Set(p.Top); c.Width:Set(p.Width); c.Height:Set(p.Height)
           end
           function import(path)
+            if path=='/mod/lua/localization.lua' then return {GetLocalization=function() return localization end} end
+            if path=='/mod/lua/map_markers.lua' then return {GetMapMarkers=function() return markers end} end
             if path=='/lua/ui/uiutil.lua' then return {
               bodyFont='font',
+              CreateTextBox=function(parent)
+                list=control(parent); list.rows={}; list.scrollbar=true
+                function list:DeleteAllItems() self.rows={} end
+                function list:AddItem(text) table.insert(self.rows,text) end
+                function list:ScrollToTop() self.scrolled=true end
+                return list
+              end,
+              CreateVertScrollbarFor=function(c) c.scrollbar=true end,
               CreateText=function(parent,text) local c=control(parent); c.text=text; table.insert(labels,c); return c end,
               CreateButtonWithDropshadow=function(parent,texture,text)
                 local c=control(parent); buttons[text]=c
@@ -225,13 +244,13 @@ class PlaytestUITests(unittest.TestCase):
           end
         ''')
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
-        self.lua.execute("Create({name='Platoon Squad Generator',version=4})")
+        self.lua.execute("Create({name='Platoon Squad Generator',version=6,location='/mod'})")
 
     def ev(self, text): return self.lua.eval(text)
     def runlua(self, text): return self.lua.execute(text)
 
     def test_buttons_send_actions_and_point_picker_consumes_press_and_release(self):
-        self.runlua("buttons['Состав / открыть'].OnClick(); buttons['Точка сбора'].OnClick()")
+        self.runlua("buttons['Состав / открыть'].OnClick(); buttons['Rally фабрики'].OnClick()")
         self.assertEqual(self.ev('sent[1].Args.action'), 'configure')
         self.runlua("view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Left=true}})")
         self.assertEqual(self.ev('stockEvents'), 0)
@@ -246,14 +265,16 @@ class PlaytestUITests(unittest.TestCase):
         self.assertEqual(self.ev('stockEvents'), 0)
 
     def test_status_focus_filter_and_details(self):
-        self.runlua("Update({army=2,text='secret',message='no'}); buttons['Подробный статус'].OnClick()")
-        self.assertNotIn('secret', self.ev('dialog'))
-        self.runlua("Update({army=1,text='line1\\nline2',message='result'}); buttons['Подробный статус'].OnClick()")
-        self.assertIn('line1\nline2', self.ev('dialog'))
-        self.assertIn('result', self.ev('dialog'))
+        self.runlua("Update({army=2,snapshot={rally={999,0,999}}}); buttons['Список точек'].OnClick()")
+        self.assertNotIn('999',self.ev("table.concat(list.rows,'|')"))
+        self.runlua("Update({army=1,snapshot={state='paused',step='step_start',items={},rally={40,0,60},route={{action='patrol',position={70,0,90}}}}})")
+        self.assertIn('40.0, 60.0',self.ev("table.concat(list.rows,'|')"))
+        self.assertIn('1.',self.ev("table.concat(list.rows,'|')"))
+        self.assertTrue(self.ev('list.scrollbar'))
+        self.assertTrue(self.ev('list.scrolled'))
 
     def test_hide_cancels_point_pick(self):
-        self.runlua("buttons['Точка сбора'].OnClick(); buttons['Auto squads'].OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
+        self.runlua("buttons['Rally фабрики'].OnClick(); buttons['Auto squads'].OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
         self.assertEqual(self.ev('stockEvents'), 1)
         self.assertEqual(self.ev('table.getn(sent)'), 0)
 
@@ -262,17 +283,17 @@ class PlaytestUITests(unittest.TestCase):
         self.assertEqual(self.ev('sent[1].Args.action'), 'release_move')
 
     def test_actual_hit_routing_buttons_above_world_and_selection_not_cleared(self):
-        self.runlua("click(buttons['Состав / открыть']); click(buttons['Подробный статус'])")
+        self.runlua("click(buttons['Состав / открыть']); click(buttons['Список точек'])")
         self.assertEqual(self.ev('table.getn(sent)'), 1)
         self.assertEqual(self.ev('sent[1].Args.action'), 'configure')
-        self.assertIsNotNone(self.ev('dialog'))
+        self.assertTrue(self.ev('list.scrolled'))
         self.assertEqual(self.ev('stockEvents'), 0)
         self.assertGreater(self.ev('overlay.Depth()'), self.ev('view.Depth()'))
 
     def test_panel_right_position_and_background_consumes_empty_space(self):
         self.assertGreater(self.ev('overlay.Left()'), 1200)
         self.assertLess(self.ev('overlay.Right()'), 1568)
-        self.assertGreater(self.ev('overlay.Top()'), 300)
+        self.assertGreater(self.ev('overlay.Top()'), 100)
         self.runlua('dispatch(overlay.Left()+2,overlay.Bottom()-2,{Type="ButtonPress",Modifiers={Left=true}})')
         self.assertEqual(self.ev('stockEvents'), 0)
         self.assertGreater(self.ev('buttons["Пуск / пауза"].Depth()'), self.ev('background.Depth()'))
@@ -304,3 +325,27 @@ class PlaytestUITests(unittest.TestCase):
         """)
         self.assertEqual(self.ev('visibleText'),message)
         self.assertGreater(self.ev('table.getn(visible)'),1)
+
+    def test_persistent_markers_reproject_without_intercepting_input(self):
+        self.runlua("""Update({army=1,snapshot={state='paused',step='step_start',items={},
+          rally={40,0,60},route={{action='move',position={90,0,100}},{action='patrol',position={120,0,140}}}}})
+          mapLabels={}
+          for _,c in ipairs(controls) do if c.needsFrame then table.insert(mapLabels,c) end end
+          assert(table.getn(mapLabels)==3)
+          first=mapLabels[1]; assert(first.noHit and not first.hidden)
+          oldLeft=first.Left(); view.Left:Set(10); first:OnFrame(); assert(first.Left()==oldLeft+10)
+          Update({army=1,snapshot={state='paused',step='step_start',items={},rally={40,0,60},route={}}})
+          assert(first.destroyed)
+          Update({army=1,snapshot={state='off',step='step_configure',items={},route={}}})
+          for _,c in ipairs(controls) do if c.needsFrame then assert(c.destroyed) end end
+        """)
+
+    def test_long_waypoint_list_preserves_scroll_on_counter_updates(self):
+        self.runlua("""local steps={}
+          for i=1,32 do steps[i]={action='patrol',position={i,0,i}} end
+          snapshot={state='paused',step='step_start',items={},rally={40,0,60},route=steps}
+          Update({army=1,snapshot=snapshot})
+          assert(table.getn(list.rows)==33)
+          rowsBefore=list.rows; Update({army=1,snapshot=snapshot}); assert(list.rows==rowsBefore)
+          buttons['Список точек']:OnClick(); assert(list.scrolled)
+        """)

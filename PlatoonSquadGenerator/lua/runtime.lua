@@ -1,6 +1,7 @@
 -- Experimental gameplay implementation. Single-human sandbox only.
--- No world scans, ArmyPool, AI changes, control groups or factory orders.
+-- No world scans, ArmyPool, AI changes or control-group bindings.
 local Runtime = {}
+local function Msg(key,args) return {key=key,args=args or {}} end
 local Methods = {}
 Methods.__index = Methods
 local function size(t) return table.getn(t) end
@@ -70,9 +71,9 @@ function Methods:GuardValid(rec)
 end
 function Methods:Install(g, f)
     local prior = self.bindings[f]
-    if prior and prior.group.enabled then return false, 'Фабрика уже привязана.' end
+    if prior and prior.group.enabled then return false, 'factory_already_registered' end
     local rec = {group=g, object=f}
-    if not self:GuardValid(rec) then return false, 'Нужен прямой Guard главной фабрики.' end
+    if not self:GuardValid(rec) then return false, 'direct_guard_required' end
     self.bindings[f] = rec
     table.insert(g.factories, rec)
     local function safe(fn)
@@ -115,29 +116,30 @@ function Methods:Install(g, f)
 end
 function Methods:Configure(army, f)
     if not own(f, army) or not factory(f) or f:GetGuardedUnit() then
-        return 'Выделите одну свою главную фабрику без Guard.'
+        return Msg('m01')
     end
     local prior = self.bindings[f]
     if prior and prior.group.enabled then
         self.current[army] = prior.group
-        return 'Открыта группа ' .. tostring(prior.group.id) .. '. Для нового состава сначала «Выключить».'
+        return Msg('opened',{prior.group.id})
     end
-    if not f:IsPaused() then return 'Перед чтением состава поставьте фабрику на паузу.' end
+    if not f:IsPaused() then return Msg('m02') end
     local template = candidate(queue(f))
-    if not template then return 'Нужна непустая очередь только из постройки юнитов (до 128 записей). Снимок не обрезается.' end
-    if self.nextId >= 256 then return 'Лимит настроек этой тестовой партии (256). Начните новую партию.' end
+    if not template then return Msg('m03') end
+    if self.nextId >= 256 then return Msg('m04') end
     self.nextId = self.nextId + 1
     local g = {id=self.nextId, army=army, root=f, enabled=true, paused=true,
         required={}, template=template, units={}, factories={}, route={},
         sent=0, released=0, skipped=0, formation='GrowthFormation'}
     for _, e in ipairs(template) do g.required[e.blueprint] = e.count end
+    local native=f:GetRallyPoint()
+    if native then g.rally=checkedPoint(native) end
     table.insert(self.groups, g)
     self.current[army] = g
     local ok, why = self:Install(g, f)
     if not ok then g.enabled=false; return why end
-    return 'Состав прочитан. Проверьте числа в статусе: снимок может быть неполным. Задайте сбор и маршрут; «Пуск/пауза» явно подтверждает этот состав.'
+    return Msg('m05')
 end
-local function idle(u) return size(queue(u)) == 0 end
 -- A rally move is the only command this layer owns before dispatch. A different
 -- observed queue releases the candidate instead of clearing player orders.
 local function rallyQueue(u, p)
@@ -149,34 +151,36 @@ local function rallyQueue(u, p)
         and math.abs(c.x-p[1]) < 0.5 and math.abs(c.z-p[3]) < 0.5
         and (c.commandType == 2 or c.commandType == 4)
 end
+function Methods:Radius(g)
+    local n=0
+    for _,entry in ipairs(g.template) do n=n+entry.count end
+    return math.min(48,math.max(24,10+math.sqrt(n)*3))
+end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
     for _, rec in ipairs(g.factories) do
         if not self:GuardValid(rec) then self:Fail(g, 'factory_or_guard_changed'); return end
     end
+    if g.rally then
+        local native=g.root:GetRallyPoint()
+        if not native or distance(native,g.rally)>1 then self:Fail(g,'factory_rally_changed'); return end
+    end
     local kept = {}
     for _, e in ipairs(g.units) do
         local u = e.object
         local keep = own(u, g.army) and u:GetFractionComplete() == 1
-        if keep and e.phase == 'exit' and g.rally and not g.paused then
-            -- Do not replace stock roll-off or factory rally orders. Wait for
-            -- idle and a physical gap, including for aircraft. Never clear.
-            if GetGameTick()-e.tick >= 20 and not u:IsUnitState('Attached')
-                and distance(position(u), position(e.producer)) >= 36 and idle(u) then
-                e.phase = 'rally'
-                e.rally = {g.rally[1],g.rally[2],g.rally[3]}
-                e.tick = GetGameTick()
-                IssueMove({u}, e.rally)
-                self:Trace(g,'rally_move',u)
-            end
-        elseif keep and e.phase == 'rally' then
-            if not rallyQueue(u, e.rally) then
+        if keep and g.rally then
+            if e.phase=='exit' and GetGameTick()-e.tick>=20 and not u:IsUnitState('Attached')
+                and distance(position(u),position(e.producer))>=36 and rallyQueue(u,g.rally) then
+                e.phase='rally'; e.rally={g.rally[1],g.rally[2],g.rally[3]}
+                self:Trace(g,'native_rally_tracking',u)
+            elseif e.phase=='rally' and not rallyQueue(u,e.rally) then
                 keep=false; g.released=g.released+1
                 self:Trace(g,'external_queue_released',u)
-            elseif GetGameTick()-e.tick > 1800 and distance(position(u),e.rally) > 144 then
-                -- Stuck/externally stopped units are not repeatedly ordered.
+            end
+            if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>self:Radius(g)^2 then
                 keep=false; g.released=g.released+1
-                self:Trace(g,'rally_timeout_released',u)
+                self:Trace(g,'native_rally_timeout',u)
             end
         end
         if keep then table.insert(kept,e) end
@@ -185,17 +189,27 @@ function Methods:TickGroup(g)
     if g.paused or not g.rally or size(g.route) == 0 then return end
     local counts, chosen, selected = {}, {}, {}
     for _, e in ipairs(g.units) do
-        if e.phase == 'rally' and distance(position(e.object),g.rally) <= 144
-            and idle(e.object) and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
+        if e.phase == 'rally' and distance(position(e.object),g.rally) <= self:Radius(g)^2
+            and rallyQueue(e.object,g.rally) and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
+            if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
             table.insert(chosen,e.object); selected[e.object]=true
         end
+    end
+    if not g.lastReadiness or GetGameTick()-g.lastReadiness>=100 then
+        g.lastReadiness=GetGameTick()
+        local parts={}
+        for _,t in ipairs(g.template) do table.insert(parts,t.blueprint .. ':' .. tostring(counts[t.blueprint] or 0) .. '/' .. tostring(t.count)) end
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)))
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     g.units=kept
+    -- Only verified empty/native-rally queues were admitted. Retired before
+    -- clearing the remaining approach so congestion cannot block departure.
+    IssueClearCommands(chosen)
     for _, step in ipairs(g.route) do
         if step.action == 'patrol' then IssueFormPatrol(chosen,step.position,g.formation,0)
         else IssueFormMove(chosen,step.position,g.formation,0) end
@@ -211,94 +225,97 @@ function Methods:Tick()
     end
 end
 function Methods:Action(army, action, units, point)
-    if type(units) ~= 'table' then return 'Нет выделения.' end
+    if type(units) ~= 'table' then return Msg('m06') end
     if action == 'configure' then
-        if size(units) ~= 1 then return 'Выделите одну фабрику.' end
+        if size(units) ~= 1 then return Msg('m07') end
         return self:Configure(army,units[1])
     end
     local g = self.current[army]
-    if not g or not g.enabled then return 'Сначала откройте главную фабрику кнопкой «Состав».' end
+    if not g or not g.enabled then return Msg('m08') end
     if action == 'disable' then
         g.enabled=false; g.units={}
         for _, rec in ipairs(g.factories) do rec.pending=nil end
-        return 'Выключено. Приказы и repeat не изменены. Для нового запуска прочитайте состав заново.'
+        return Msg('m09')
     end
-    if g.fault then return 'Аварийная остановка: ' .. tostring(g.fault) .. '. Выключите и настройте заново.' end
+    if g.fault then return Msg('fault',{g.fault}) end
     if action == 'toggle' then
-        if not g.rally then return 'Не задана точка сбора. Нажмите «Точка сбора», затем ЛКМ по карте. Маршрут не заменяет сбор.' end
-        if size(g.route)==0 then return 'Сбор задан, но маршрут пуст. Нажмите Move или Patrol, затем ЛКМ по карте.' end
+        if not g.rally then return Msg('m10') end
+        if size(g.route)==0 then return Msg('m11') end
         g.paused=not g.paused
-        return g.paused and 'Автосбор и новые отправки на паузе. Уже выданные приказы продолжаются.'
-            or 'Состав подтверждён. Сбор и отправка включены; снимите штатную паузу фабрики.'
+        return Msg(g.paused and 'paused' or 'started')
     elseif action == 'bind' then
-        if size(units)==0 then return 'Выделите ассистирующие фабрики.' end
+        if size(units)==0 then return Msg('m12') end
         -- Preflight all selections; including the root is harmless, while
         -- already-connected assistants are idempotent. Never issue Guard.
         local additions, already, seenFactories={},0,{}
         for _, f in ipairs(units) do
-            if seenFactories[f] then return 'В выделении повторяется фабрика. Никто не подключён.' end
+            if seenFactories[f] then return Msg('m13') end
             seenFactories[f]=true
             if not own(f,army) or not factory(f) then
-                return 'В выделении есть не своя фабрика. Выберите только свои фабрики-ассистенты.'
+                return Msg('m14')
             end
             if not rawequal(f,g.root) then
                 local bound=self.bindings[f]
                 if bound and bound.group.enabled and bound.group~=g then
-                    return 'Фабрика уже занята другой группой. Никто не перепривязан.'
+                    return Msg('m15')
                 end
                 if not rawequal(f:GetGuardedUnit(),g.root) then
-                    return 'Ассистент не помогает главной: задайте ему обычный Guard на главную, затем «Ассистенты +».'
+                    return Msg('m16')
                 end
                 if bound and bound.group.enabled then already=already+1
                 else table.insert(additions,f) end
             end
         end
         if size(additions)==0 and already==0 then
-            return 'Выбрана только главная. Выделите другие фабрики, задайте Guard на главную и нажмите «Ассистенты +».'
+            return Msg('m17')
         end
         for _, f in ipairs(additions) do
             local ok, why = self:Install(g,f)
             if not ok then error(why) end
         end
-        return 'Подключено новых ассистентов: ' .. tostring(size(additions)) .. '. Уже подключено: ' .. tostring(already) .. '.'
+        return Msg('bound',{size(additions),already})
     elseif action == 'rally' or action == 'move' or action == 'patrol' then
-        if not g.paused then return 'Для настройки точек поставьте автосбор на паузу.' end
+        if not g.paused then return Msg('m18') end
         local p=checkedPoint(point)
-        if not p then return 'Некорректная точка или точка вне карты.' end
+        if not p then return Msg('m19') end
         if action=='rally' then
             -- First rally can be supplied after production started: exit-phase
             -- candidates have received no orders from us. Do not relocate units
-            -- already walking to or waiting at an established rally.
+            -- already tracked at an established native rally.
             for _,e in ipairs(g.units) do
-                if e.phase~='exit' then return 'Сбор уже начался. Сначала выведите кандидатов или выключите группу для переноса точки.' end
+                if e.phase~='exit' then return Msg('m20') end
             end
+            -- Native factory rally only: no extra Move to produced units.
+            IssueClearFactoryCommands({g.root})
+            IssueFactoryRallyPoint({g.root},p)
             g.rally=p
+            self:Trace(g,'factory_rally_set',g.root)
         else
-            if size(g.route)>=32 then return 'Лимит маршрута — 32 точки.' end
+            if size(g.route)>=32 then return Msg('m21') end
             if action=='move' then
-                for _,step in ipairs(g.route) do if step.action=='patrol' then return 'Move должен идти перед Patrol. Очистите маршрут для перестройки.' end end
+                for _,step in ipairs(g.route) do if step.action=='patrol' then return Msg('m22') end end
             end
             table.insert(g.route,{action=action,position=p})
         end
-        return 'Записана точка ' .. action .. ': ' .. string.format('%.1f, %.1f',p[1],p[3])
+        return Msg('point_set',{action,p[1],p[3]})
     elseif action == 'clear' then
-        if not g.paused then return 'Сначала пауза автосбора.' end
-        g.route={}; return 'Маршрут очищен. Уже отправленные отряды не затронуты.'
+        if not g.paused then return Msg('m23') end
+        g.route={}; return Msg('m24')
     elseif action == 'formation' then
-        if not g.paused then return 'Сначала пауза автосбора.' end
+        if not g.paused then return Msg('m25') end
         g.formation = g.formation=='GrowthFormation' and 'AttackFormation' or 'GrowthFormation'
-        return 'Строй: ' .. g.formation
+        return Msg('formation_set',{g.formation})
     elseif action == 'release' or action == 'release_move' then
         local p=nil
         if action=='release_move' then
             p=checkedPoint(point)
-            if not p then return 'Некорректная точка вывода.' end
+            if not p then return Msg('m26') end
         end
-        if size(units)==0 then return 'Выделите кандидатов этой группы.' end
+        if size(units)==0 then return Msg('m27') end
         local selected, tracked={},{}
         for _, e in ipairs(g.units) do tracked[e.object]=true end
         for _, u in ipairs(units) do
-            if not own(u,army) or not tracked[u] or selected[u] then return 'Смешанное или чужое выделение: никто не выведен.' end
+            if not own(u,army) or not tracked[u] or selected[u] then return Msg('m28') end
             selected[u]=true
         end
         local kept={}
@@ -309,47 +326,42 @@ function Methods:Action(army, action, units, point)
             -- orders. Retire before either call; never retry partial success.
             IssueClearCommands(units)
             IssueMove(units,p)
-            return 'Юниты выведены; новый Move передан. Остальные ждут замену.'
+            return Msg('m29')
         end
-        -- Do not clear the rally move. The player can now give any stock order;
+        -- Do not clear the native rally order. The player can now give any stock order;
         -- these objects will never be reclaimed by this runtime.
-        return 'Выведено: ' .. tostring(size(units)) .. '. Теперь отдайте им обычный приказ; остальные ждут замену.'
+        return Msg('released',{size(units)})
     end
-    return 'Статус обновлён.'
+    return Msg('m30')
 end
-function Methods:NextStep(army)
+function Methods:Snapshot(army)
     local g=self.current[army]
-    if not g or not g.enabled then return 'Далее: фабрика на паузе → «Состав».' end
-    if g.fault then return 'Ошибка: выключите группу и настройте заново.' end
-    if not g.rally then return 'Далее: «Точка сбора» → ЛКМ по карте.' end
-    if size(g.route)==0 then return 'Далее: Move/Patrol → ЛКМ по карте.' end
-    if g.paused then return 'Готово к запуску: «Пуск / пауза».' end
-    return 'Сбор включён: полный комплект уйдёт сам.'
-end
-function Methods:Status(army)
-    local g=self.current[army]
-    if not g then return self:NextStep(army) end
-    local lines={self:NextStep(army), 'Группа ' .. tostring(g.id) .. ': ' .. (not g.enabled and 'ВЫКЛ' or g.fault and 'ОШИБКА' or g.paused and 'ПАУЗА' or 'РАБОТА'),
-        'Сбор: ' .. (g.rally and 'задан' or 'НЕТ') .. ' | Маршрут: ' .. tostring(size(g.route)) .. ' точек',
-        'Фабрик: ' .. tostring(size(g.factories)),
-        'Подано комплектов: ' .. tostring(g.sent) .. ' | Выведено: ' .. tostring(g.released),
-        'Пропущено без start: ' .. tostring(g.skipped), g.formation}
-    for _, t in ipairs(g.template) do
+    if not g then return {state='none',step='step_configure',route={},items={}} end
+    local step='step_running'
+    if not g.enabled then step='step_configure'
+    elseif g.fault then step='step_fault'
+    elseif not g.rally then step='step_rally'
+    elseif size(g.route)==0 then step='step_route'
+    elseif g.paused then step='step_start' end
+    local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.paused and 'paused' or 'running',
+        step=step, fault=g.fault, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
+        formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}
+    if g.enabled then
+        if g.rally then out.rally={g.rally[1],g.rally[2],g.rally[3]} end
+        for _,r in ipairs(g.route) do table.insert(out.route,{action=r.action,position={r.position[1],r.position[2],r.position[3]}}) end
+    end
+    for _,t in ipairs(g.template) do
         local n,ready=0,0
-        for _, e in ipairs(g.units) do
+        for _,e in ipairs(g.units) do
             if e.blueprint==t.blueprint then
                 n=n+1
-                if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=144 then ready=ready+1 end
+                if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=out.radius^2
+                    and rallyQueue(e.object,g.rally) then ready=ready+1 end
             end
         end
-        table.insert(lines,t.blueprint .. ': ' .. tostring(n) .. '/' .. tostring(t.count) .. ' (у сбора ' .. tostring(ready) .. ')')
+        table.insert(out.items,{blueprint=t.blueprint,count=n,required=t.count,ready=ready})
     end
-    if g.rally then table.insert(lines,'Сбор: ' .. string.format('%.1f, %.1f',g.rally[1],g.rally[3])) end
-    for i,step in ipairs(g.route) do
-        table.insert(lines,tostring(i) .. '. ' .. step.action .. ': ' .. string.format('%.1f, %.1f',step.position[1],step.position[3]))
-    end
-    if g.fault then table.insert(lines,tostring(g.fault)) end
-    return table.concat(lines,'\n')
+    return out
 end
 function GetRuntime() return Runtime end
 return Runtime
