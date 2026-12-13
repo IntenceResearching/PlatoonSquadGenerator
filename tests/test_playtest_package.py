@@ -33,3 +33,20 @@ class PlaytestPackageTests(unittest.TestCase):
         self.assertIn('IssueFormPatrol(chosen', runtime)
         self.assertNotIn('GetListOfUnits', runtime)
         self.assertNotIn('ArmyPool', runtime.replace('-- No world scans, ArmyPool, AI changes, control groups or factory orders.', ''))
+
+    def test_public_metadata_identifies_author_and_describes_gameplay(self):
+        from lupa.lua51 import LuaRuntime
+        lua = LuaRuntime()
+        lua.execute((ROOT / 'SquadAssemblyPlaytest/mod_info.lua').read_text())
+        metadata = lua.globals()
+        self.assertEqual(metadata.name, 'Platoon Squad Generator')
+        self.assertEqual(metadata.author, 'MacJoystick')
+        self.assertEqual(metadata.version, 3)
+        self.assertEqual(metadata.uid, 'platoon_squad_assembly_playtest_01')
+        self.assertEqual(metadata.github, 'https://github.com/IntenceResearching/PlatoonSquadGenerator')
+        for section in ('Move or Patrol', 'AI disclosure:', 'Attribution:', 'Compatibility:'):
+            self.assertIn(section, metadata.description)
+        self.assertNotIn('Playtest', metadata.name)
+        self.assertNotIn('Experimental', metadata.description)
+        self.assertNotIn('MIT License', metadata.copyright)
+        self.assertFalse(metadata.ui_only)

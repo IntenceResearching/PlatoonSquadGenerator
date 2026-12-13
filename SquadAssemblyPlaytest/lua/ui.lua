@@ -68,7 +68,7 @@ function Create()
         visible=not visible; armed=false
         if visible then panel:Show() else panel:Hide() end
     end
-    local title=UI.CreateText(panel,'AUTO SQUADS — PLAYTEST 02',14,UI.bodyFont)
+    local title=UI.CreateText(panel,'PLATOON SQUAD GENERATOR',14,UI.bodyFont)
     Layout.AtLeftTopIn(title,panel,8,4)
     title.Depth:Set(overlayDepth+2)
     title:DisableHitTest()
@@ -115,7 +115,7 @@ function Create()
         status[i]:DisableHitTest()
     end
     status[1]:SetText('Выделите фабрику на паузе → «Состав».')
-    notice=UI.CreateText(panel,'Только отдельная одиночная тестовая партия.',12,UI.bodyFont)
+    notice=UI.CreateText(panel,'Выберите фабрику и нажмите «Состав / открыть».',12,UI.bodyFont)
     Layout.AtLeftTopIn(notice,panel,8,354)
     Layout.SetWidth(notice,334)
     notice:SetNewClipToWidth(true)
@@ -144,5 +144,5 @@ function Create()
             end
         end
     end
-    LOG('[PSG_PLAYTEST_UI] ready version=02 side=right')
+    LOG('[PSG_PLAYTEST_UI] ready version=03 side=right')
 end

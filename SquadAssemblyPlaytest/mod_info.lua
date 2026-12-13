@@ -1,8 +1,10 @@
-name = "Squad Assembly — Gameplay Playtest 02"
+name = "Platoon Squad Generator"
 uid = "platoon_squad_assembly_playtest_01"
-version = 2
-author = "IntenceResearching"
-description = "Experimental single-player factory squad assembly and route dispatch. Actual gameplay orders. Use a disposable test game."
+version = 3
+author = "MacJoystick"
+copyright = "Copyright (c) 2026 MacJoystick. Hooked FAF/Gas Powered Games files retain their original copyrights."
+github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+description = "Platoon Squad Generator assembles newly produced factory units into squads and sends each completed squad along your chosen route. Select a main factory, read and confirm the squad composition from its production queue, then place a gathering point and Move or Patrol waypoints on the map. Directly assisting factories can be connected to the same squad group; other factory groups keep their own composition and route. Units gather before departure, a complete squad receives its formation and route once, and the next squad starts assembling without taking back units already sent. The panel shows progress and lets you pause dispatch, disable a group, change the formation or withdraw selected gathering units with a new Move order while the others wait for replacements. Your factory production queue, repeat settings and standard control groups remain under your control. AI disclosure: developed with extensive AI assistance in analysis, code, tests, documentation and packaging; MacJoystick defines the gameplay rules and provides in-game feedback. Attribution: original work by MacJoystick; FAF/Gas Powered Games files used through hooks retain their original copyrights. Compatibility: currently supports single-player skirmish with one human army. Disable earlier Squad Assembly preview and Factory Probe mods. Multiplayer and save/load support are not established."
 selectable = true
 enabled = true
 exclusive = false
