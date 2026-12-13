@@ -51,6 +51,19 @@ local function queueClean(baseline, u)
     end
     return true
 end
+-- Head of the live queue, or nil when the queue is empty/consumed.
+-- Inheritance order is [move-off Move, rally Move?, Patrol tail...]; the tail
+-- head means the approach is over and only the patrol remains.
+local function queueHead(u)
+    local q = queue(u)
+    if size(q) == 0 then return nil end
+    local c = q[1]
+    if type(c) ~= 'table' then return false end
+    return c.commandType
+end
+local function isPatrolHead(head)
+    return head == 16 or head == 18
+end
 local function setBlocked(u, blocked)
     if not u or not u.SetBlockCommandQueue then return false end
     local ok = pcall(function() u:SetBlockCommandQueue(blocked) end)
@@ -248,9 +261,72 @@ function Methods:Wanted(g,bp)
     end
     return false
 end
+-- Native route recovery from an inherited queue. The engine copies the
+-- factory rally queue onto every built unit, so the patrol tail of any tracked
+-- unit is the authoritative native route. This needs no UI round-trip and no
+-- editor route: the player sets rally/Patrol with stock commands only.
+local function routeFromQueue(q, rally)
+    -- The inherited queue is [move-off, rally approach, patrol tail...]. Only
+    -- the patrol tail is the player's route; the approach is stock departure
+    -- and must never be re-issued as a dispatch route.
+    local start=nil
+    for i=1,size(q) do
+        local c=q[i]
+        if type(c)=='table' and (c.commandType==16 or c.commandType==18) then start=i; break end
+    end
+    if not start then return {} end
+    local route={}
+    for i=start,size(q) do
+        local c=q[i]
+        if type(c)=='table' and type(c.x)=='number' and type(c.z)=='number' then
+            local kind=c.commandType
+            if kind==16 or kind==18 then
+                table.insert(route,{action='patrol',position={c.x,0,c.z}})
+            elseif kind==2 or kind==4 then
+                table.insert(route,{action='move',position={c.x,0,c.z}})
+            end
+        end
+    end
+    -- The engine seats the rally point itself as the first patrol entry
+    -- (observed in game_28266174: [Move rally, Patrol rally, Patrol A, ...]).
+    -- Re-issuing it would only make the squad orbit the assembly point.
+    local first=route[1]
+    if first and rally and size(route)>1
+        and math.abs(first.position[1]-rally[1])<0.5
+        and math.abs(first.position[3]-rally[3])<0.5 then
+        table.remove(route,1)
+    end
+    return route
+end
 function Methods:Route(g)
     local plan=g.plans[g.planIndex]
-    return plan and plan.route or g.route
+    local route = plan and plan.route or g.route
+    if route and size(route)>0 then return route end
+    -- Fall back to the native factory route, read from an inherited queue of a
+    -- tracked unit (preferred: always fresh) or from the last UI observation.
+    for _,e in ipairs(g.units) do
+        if self:OwnedQueue(e.baseline) then
+            local native=routeFromQueue(e.baseline, g.rally)
+            if size(native)>0 then return native end
+        end
+    end
+    local obs=g.nativeObservation
+    if obs and obs.status=='ok' and size(obs.route)>0
+        and GetGameTick()-obs.observedTick<=30 then
+        return obs.route
+    end
+    return route
+end
+-- An inherited baseline is "ours" when every entry is a route command.
+function Methods:OwnedQueue(baseline)
+    if type(baseline)~='table' or size(baseline)==0 then return false end
+    for i=1,size(baseline) do
+        local c=baseline[i]
+        if type(c)~='table' then return false end
+        local kind=c.commandType
+        if kind~=2 and kind~=4 and kind~=16 and kind~=18 then return false end
+    end
+    return true
 end
 function Methods:Activate(g)
     local plan=g.plans[g.planIndex]
@@ -449,6 +525,20 @@ function Methods:TickGroup(g)
                 if e.baseline then
                     self:Trace(g,'baseline_observed',u)
                     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=baseline_observed unit=' .. tostring(u:GetEntityId()) .. ' queue=' .. tostring(size(queue(u))))
+                    -- Freeze as early as the inherited route is first visible.
+                    -- The engine does not interrupt a running command on this
+                    -- flag, so departure and the rally approach still complete
+                    -- natively; only the patrol tail cannot start. Blocking
+                    -- later (once the tail is already running) is useless: a
+                    -- patrol is a loop and never hands control back.
+                    local h0=queueHead(u)
+                    if (h0==2 or h0==4) and setBlocked(u,true) then
+                        e.blocked=true
+                        self:Trace(g,'hold_blocked',u)
+                        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=hold_blocked unit='
+                            .. tostring(u:GetEntityId()) .. ' head=' .. tostring(h0)
+                            .. ' queue=' .. tostring(size(queue(u))))
+                    end
                 end
             end
             if e.phase=='exit' and GetGameTick()-e.tick>=20 and not u:IsUnitState('Attached')
@@ -456,32 +546,45 @@ function Methods:TickGroup(g)
                 and (rallyQueue(u,g.rally) or queueClean(e.baseline,u)) then
                 e.phase='rally'; e.rally={g.rally[1],g.rally[2],g.rally[3]}
                 self:Trace(g,'native_rally_tracking',u)
-                if not e.blocked and queueClean(e.baseline,u) then
-                    if setBlocked(u,true) then
-                        e.blocked=true
-                        self:Trace(g,'hold_blocked',u)
-                    else
-                        keep=false; g.released=g.released+1
-                        if g.production and g.production.enabled then g.production.blocked='candidate_released' end
-                        self:Trace(g,'hold_unavailable_released',u)
-                    end
-                elseif not e.blocked and not queueClean(e.baseline,u) then
+            end
+            -- A manual order can arrive before the unit ever reaches the rally
+            -- (phase 'exit'); it must release immediately, not linger in buffer.
+            local head=queueHead(u)
+            if keep and e.phase=='exit' and not queueClean(e.baseline,u) then
+                -- Distinguish engine progression (move-off consumed, next route
+                -- command promoted) from a player order. Only route commands may
+                -- pass; anything else is the player taking the unit.
+                local routeOnly=self:OwnedQueue(captureBaseline(u))
+                if not routeOnly then
+                    if e.blocked then setBlocked(u,false); e.blocked=false end
                     keep=false; g.released=g.released+1
                     if g.production and g.production.enabled then g.production.blocked='candidate_released' end
                     self:Trace(g,'external_queue_released',u)
                 end
-            elseif e.phase=='rally' then
-                if e.blocked then
-                    if not queueClean(e.baseline,u) then
-                        setBlocked(u,false); e.blocked=false
-                        keep=false; g.released=g.released+1
-                        if g.production and g.production.enabled then g.production.blocked='candidate_released' end
-                        self:Trace(g,'manual_intervention_released',u)
-                    end
-                elseif not rallyQueue(u,e.rally) then
+            end
+            if keep and e.phase=='rally' then
+                if not queueClean(e.baseline,u) then
+                    -- Any non-suffix change is a player order: release at once.
+                    local was=e.blocked
+                    if e.blocked then setBlocked(u,false); e.blocked=false end
                     keep=false; g.released=g.released+1
                     if g.production and g.production.enabled then g.production.blocked='candidate_released' end
-                    self:Trace(g,'external_queue_released',u)
+                    self:Trace(g,was and 'manual_intervention_released' or 'external_queue_released',u)
+                elseif isPatrolHead(head) and distance(position(u),g.rally)>radius^2 then
+                    -- The tail is already running and the hold flag cannot stop
+                    -- a command in progress. Nothing left to intercept: release
+                    -- instead of holding a unit that will keep driving away.
+                    -- Reported as a timeout: the candidate never assembled.
+                    if e.blocked then setBlocked(u,false); e.blocked=false end
+                    keep=false; g.released=g.released+1
+                    if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
+                    self:Trace(g,'patrol_already_running',u)
+                elseif distance(position(u),g.rally)<=radius^2 then
+                    -- Latch once inside the rally radius. The hold stops the
+                    -- patrol tail but not the approach, so nothing pulls the
+                    -- unit back out; a live distance check made the counter
+                    -- oscillate and never reach the required total.
+                    e.arrived=true
                 end
             end
             if keep and GetGameTick()-e.tick>1800 and distance(position(u),g.rally)>radius^2 then
@@ -500,8 +603,8 @@ function Methods:TickGroup(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
     for _, e in ipairs(g.units) do
-        if e.phase == 'rally' and distance(position(e.object),g.rally) <= radius^2
-            and e.blocked and queueClean(e.baseline,e.object) and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
+        if e.phase == 'rally' and e.arrived and queueClean(e.baseline,e.object)
+            and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
             if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
             table.insert(chosen,e.object); selected[e.object]=true
@@ -515,7 +618,7 @@ function Methods:TickGroup(g)
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
     for _, e in ipairs(g.units) do
-        if selected[e.object] and not (e.blocked and queueClean(e.baseline,e.object)) then
+        if selected[e.object] and not queueClean(e.baseline,e.object) then
             setBlocked(e.object,false); e.blocked=false
             local kept2={}
             for _, x in ipairs(g.units) do if x ~= e then table.insert(kept2,x) end end
@@ -544,7 +647,7 @@ function Methods:TickGroup(g)
 end
 -- Production has one global work slot per service tick, regardless of groups.
 -- Ledger reservations survive uncertain calls: no timer-based re-issuance.
-function Methods:StartProduction(g,nativeRepeat)
+function Methods:StartProduction(g,nativeRepeat,resolveLock)
     local old=g.production
     local lock=self.productionLocks[g.root]
     if lock then
@@ -556,7 +659,14 @@ function Methods:StartProduction(g,nativeRepeat)
         if lock.waiting then
             if not IsCommandDone or not IsCommandDone(lock.waiting) then unresolved=true end
         end
-        if unresolved then return Msg('production_unresolved') end
+        if unresolved then
+            -- The lock exists so an unknown native result is never re-ordered
+            -- blindly. It must still be escapable by an explicit user decision,
+            -- otherwise one aborted request disables the group for the match
+            -- (game_28266174: 11 enable attempts, 7 refusals, no recovery).
+            if not resolveLock then return Msg('production_unresolved') end
+            self.productionLocks[g.root]=nil
+        end
     end
     if old and old.enabled then return Msg('production_busy') end
     if g.root.PSGNativeRepeat~=nil then nativeRepeat=g.root.PSGNativeRepeat end
@@ -780,15 +890,28 @@ function Methods:ClearSquads(g)
 end
 -- A validated observation is still not proof of inheritance/ownership of a
 -- candidate's commands. Keep it separate from g.route and all Issue* paths.
+function Methods:ObserveLog(g,outcome,why)
+    local tick=GetGameTick()
+    if g.lastObserveLog and tick-g.lastObserveLog<300 then return end
+    g.lastObserveLog=tick
+    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=native_route_' .. tostring(outcome)
+        .. ' reason=' .. tostring(why))
+end
 function Methods:ObserveNativeRoute(g,data)
     if g.fault or size(g.plans)==0 then return nil end
     local tick=GetGameTick()
     if self.lastNativeObservation and tick-self.lastNativeObservation<10 then return nil end
     self.lastNativeObservation=tick
-    if data.entityId~=g.root:GetEntityId() or type(data.observedTick)~='number'
+    local reject
+    if data.entityId~=g.root:GetEntityId() then reject='foreign_entity'
+    elseif type(data.observedTick)~='number'
         or data.observedTick~=data.observedTick or data.observedTick~=math.floor(data.observedTick)
-        or data.observedTick<0 or data.observedTick<tick-30 or data.observedTick>tick then return nil end
-    if g.nativeObservation and data.observedTick<=g.nativeObservation.observedTick then return nil end
+        or data.observedTick<0 or data.observedTick<tick-30 or data.observedTick>tick then reject='bad_tick'
+    end
+    if reject then self:ObserveLog(g,'rejected',reject); return nil end
+    if g.nativeObservation and data.observedTick<=g.nativeObservation.observedTick then
+        self:ObserveLog(g,'rejected','stale_sample'); return nil
+    end
     local status=data.status
     if status~='ok' and status~='empty' and status~='unavailable' and status~='overflow' and status~='unsupported' and status~='invalid' then return nil end
     local commands=data.commands
@@ -812,6 +935,14 @@ function Methods:ObserveNativeRoute(g,data)
         table.insert(route,{action=(c.type=='Patrol' or c.type=='FormPatrol') and 'patrol' or 'move',position=point,commandId=c.ID,nativeType=c.type})
     end
     g.nativeObservation={status=status,entityId=data.entityId,sourceRevision=g.revision,observedTick=data.observedTick,receivedTick=tick,route=route}
+    g.observeAccepted=(g.observeAccepted or 0)+1
+    if not g.lastObserveLog or tick-g.lastObserveLog>=300 then
+        g.lastObserveLog=tick
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=native_route_accepted status=' .. status
+            .. ' commands=' .. tostring(n) .. ' route=' .. tostring(size(route))
+            .. ' newTicks=' .. tostring(size(route)-size(g.nativeRouteUsed or {})))
+        g.nativeRouteUsed=self:Copy(route)
+    end
     -- No configuration revision bump: passive observations cannot conflict with
     -- an independent composition draft or restart production.
     return nil
@@ -851,9 +982,25 @@ function Methods:Action(army, action, units, point, data)
     end
     if action=='production_enable' or action=='production_disable' then
         if not addressed or data.expectedRevision==nil then return Msg('revision_conflict') end
-        if action=='production_enable' then return self:StartProduction(addressed,data.nativeRepeat) end
-        -- Stop new requests only. Keep unresolved intent, never cancel native orders.
-        if addressed.production then addressed.production.enabled=false; addressed.production.status='off' end
+        if action=='production_enable' then return self:StartProduction(addressed,data.nativeRepeat,data.resolveLock==true) end
+        -- Stop new requests only. Never cancel native orders, but do not let a
+        -- stale assembly/queue verdict survive an explicit stop: in
+        -- game_28266174 a single candidate_timeout left the group permanently
+        -- unable to restart (7x production_unresolved). Locks that guard an
+        -- *uncertain native issue* stay; block reasons owned by assembly go.
+        if addressed.production then
+            addressed.production.enabled=false; addressed.production.status='off'
+            -- Assembly verdicts are not uncertain native issues: they describe
+            -- candidates that will never assemble, so an explicit stop clears
+            -- them. Locks on issued/active/waiting stay, and so do verdicts
+            -- about an unknown native result.
+            local verdict=addressed.production.blocked
+            if verdict=='candidate_timeout' or verdict=='candidate_released'
+                or verdict=='rally_changed' or verdict=='plan_changed'
+                or verdict=='build_cancelled' or verdict=='unattributed_build' then
+                addressed.production.blocked=nil
+            end
+        end
         addressed.revision=addressed.revision+1
         return Msg('production_stopped')
     end
@@ -1044,7 +1191,7 @@ function Methods:Metrics(g)
         metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
         local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
         metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=metrics.radius^2 and e.blocked and queueClean(e.baseline,e.object) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
+        if e.phase=='rally' and g.rally and e.arrived and queueClean(e.baseline,e.object) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
     end
     metrics.missing={}; metrics.items={}
     for _,t in ipairs(g.template) do

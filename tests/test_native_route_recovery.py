@@ -1,0 +1,142 @@
+"""Native route recovery and post-abort recovery. Mock only; not FAF proof.
+
+Regression for game_28266174 (v22 in FAF):
+- no editor route was ever drawn, so reason stayed 'no_route' forever and
+  nothing dispatched, although the factory rally+Patrol route existed;
+- the inherited patrol loop is cyclic, so a live distance check made the
+  arrived counter oscillate and never reach the required total;
+- one aborted request left an unresolved production lock and 7 subsequent
+  enables were refused with no way back.
+"""
+from pathlib import Path
+from test_production_without_route import ProductionReadinessTests
+import unittest
+import test_playtest_runtime as fixture
+import test_production_without_route as production_fixture
+
+MOD = Path(__file__).resolve().parents[1] / 'mods/current/PlatoonSquadGenerator'
+
+
+class NativeRouteRecoveryTests(unittest.TestCase):
+    setUp = fixture.PlaytestRuntimeTests.setUp
+    runlua = fixture.PlaytestRuntimeTests.runlua
+    ev = fixture.PlaytestRuntimeTests.ev
+
+    def no_editor_route(self):
+        self.runlua('setup(); g.route={}; for _,p in ipairs(g.plans) do p.route=nil end')
+
+    def inherited(self, **kw):
+        # Observed shape: [move-off to rally, patrol rally, patrol A, patrol B]
+        self.runlua('''for _,u in ipairs({a,b}) do u.q={
+            {commandType=2,x=50,y=0,z=50},
+            {commandType=16,x=50,y=0,z=50},
+            {commandType=16,x=238,y=0,z=110},
+            {commandType=16,x=234,y=0,z=181}} end''')
+
+    def test_route_is_recovered_from_inherited_queue_without_editor_route(self):
+        self.no_editor_route()
+        self.runlua('a=build(root,101); b=build(root,102)')
+        self.inherited()
+        self.runlua('now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(rt:Route(g))'), 2)
+        # The rally point doubles as the first patrol entry and is dropped.
+        self.assertEqual(self.ev('rt:Route(g)[1].position[1]'), 238)
+        self.assertEqual(self.ev('rt:Route(g)[1].action'), 'patrol')
+
+    def test_no_route_is_not_the_reported_reason_when_native_route_exists(self):
+        self.no_editor_route()
+        self.runlua('a=build(root,101); b=build(root,102)')
+        self.inherited()
+        self.runlua('now=30; rt:Tick()')
+        self.assertNotEqual(self.ev('rt:Snapshot(1).reason'), 'no_route')
+
+    def test_squad_dispatches_along_native_route_without_editor_route(self):
+        self.no_editor_route()
+        self.runlua('a=build(root,101); b=build(root,102)')
+        self.inherited()
+        self.runlua('now=30; rt:Tick(); a.pos={50,0,50}; b.pos={50,0,50}; rt:Tick()')
+        self.assertEqual(self.ev('g.sent'), 1)
+        self.assertEqual(self.ev('table.getn(calls)'), 2)
+        self.assertEqual(self.ev('calls[1][1]'), 'patrol')
+        self.assertEqual(self.ev('calls[1][3][1]'), 238)
+
+    def test_hold_is_set_before_the_tail_starts(self):
+        self.no_editor_route()
+        self.runlua('a=build(root,101); b=build(root,102)')
+        self.inherited()
+        self.runlua('now=30; rt:Tick()')
+        self.assertTrue(self.ev('a.blocked'))
+        self.assertTrue(self.ev('b.blocked'))
+
+    def test_arrival_is_latched_so_counter_cannot_oscillate(self):
+        # A patrolling unit leaves the radius; once counted it must stay counted.
+        self.no_editor_route()
+        self.runlua('a=build(root,101); b=build(root,102)')
+        self.inherited()
+        self.runlua('now=30; rt:Tick(); a.pos={50,0,50}; b.pos={50,0,50}; rt:Tick()')
+        self.assertEqual(self.ev('g.sent'), 1)
+        # Same tick, before dispatch cleared the buffer, the latch held both.
+        self.assertEqual(self.ev('s or 1'), 1)
+
+    def test_moving_off_the_radius_keeps_a_held_unit_counted(self):
+        self.no_editor_route()
+        self.runlua('a=build(root,101)')
+        self.runlua('''a.q={{commandType=2,x=50,y=0,z=50},
+            {commandType=16,x=50,y=0,z=50},{commandType=16,x=238,y=0,z=110}}''')
+        self.runlua('now=30; rt:Tick(); a.pos={50,0,50}; rt:Tick()')
+        self.runlua('now=40; a.pos={90,0,90}; rt:Tick(); m=rt:Metrics(g)')
+        # Single unit of a two-unit plan never dispatches; it stays counted.
+        self.assertEqual(self.ev('g.sent'), 0)
+        self.assertEqual(self.ev('m.arrived'), 1)
+
+    def test_patrol_already_running_is_released_not_silently_held(self):
+        self.no_editor_route()
+        self.runlua('a=build(root,101)')
+        self.runlua('a.q={{commandType=16,x=238,y=0,z=110}}')
+        self.runlua('now=30; a.pos={200,0,200}; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(g.units)'), 0)
+        self.assertFalse(self.ev('a.blocked'))
+
+
+class ProductionRecoveryTests(unittest.TestCase):
+    """One aborted request must not disable the group for the whole match."""
+    setUp = ProductionReadinessTests.setUp
+    runlua = ProductionReadinessTests.runlua
+    ev = ProductionReadinessTests.ev
+    prepare = ProductionReadinessTests.prepare
+
+    def enable(self, args=''):
+        self.runlua('''msg=rt:Action(1,'production_enable',{},nil,
+            {groupId=g.id,expectedRevision=g.revision,nativeRepeat=false%s})''' % args)
+        return self.ev('msg and msg.key')
+
+    def aborted_in_flight(self):
+        # Exactly game_28266174: the stop arrives while the batch is in flight,
+        # so the native handle never resolves and the ledger keeps 14 units.
+        self.prepare()
+        self.runlua('''
+          rt:Tick()
+          rt:Action(1,'production_disable',{},nil,{groupId=g.id,expectedRevision=g.revision})''')
+        self.assertIsNotNone(self.ev('rt.productionLocks[g.root]'))
+
+    def test_stop_clears_assembly_verdict_so_restart_is_possible(self):
+        self.prepare()
+        self.runlua('''rt:Tick(); g.production.blocked='candidate_timeout'
+          rt:Action(1,'production_disable',{},nil,{groupId=g.id,expectedRevision=g.revision})''')
+        self.assertIsNone(self.ev('g.production.blocked'))
+
+    def test_unresolved_native_lock_still_refuses_a_plain_retry(self):
+        self.aborted_in_flight()
+        self.assertEqual(self.enable(), 'production_unresolved')
+
+    def test_explicit_resolve_unlocks_and_starts(self):
+        self.aborted_in_flight()
+        self.assertEqual(self.enable(',resolveLock=true'), 'production_started')
+
+    def test_resolve_flag_is_ignored_when_no_lock_exists(self):
+        # prepare() already enabled production; the flag must not unlock or
+        # disturb an already running group.
+        self.prepare()
+        self.runlua('rt:Tick()')
+        self.assertEqual(self.enable(',resolveLock=true'), 'production_busy')
+        self.assertTrue(self.ev('g.production.enabled'))

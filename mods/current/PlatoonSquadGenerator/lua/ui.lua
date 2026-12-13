@@ -163,6 +163,10 @@ function Update(payload)
     if payload.message then
         S.notice:SetText(S.L.Message(payload.message,S.language))
         LOG('[PSG_PLAYTEST_UI] response=' .. tostring(payload.message.key))
+        if payload.message.key=='production_unresolved' then S.refusedProduction=S.snapshot and S.snapshot.id
+        elseif payload.message.key=='production_started' or payload.message.key=='production_stopped' then
+            S.refusedProduction=false; S.armUnresolved=false
+        end
     end
 end
 function Create(metadata)
@@ -544,6 +548,15 @@ function Create(metadata)
                 S.notice:SetText(T('production_repeat')); return
             end
             args.nativeRepeat=u:IsRepeatQueue()
+            -- A previous aborted request can leave a lock the runtime must not
+            -- release on its own. Offer the explicit override only after the
+            -- refusal was actually reported, and require a second press.
+            if S.armUnresolved==s.id then
+                args.resolveLock=true; S.armUnresolved=false
+            elseif S.refusedProduction==s.id then
+                S.armUnresolved=s.id
+                S.notice:SetText(T('production_resolve_confirm')); return
+            end
         end
         Send(enabled and 'production_disable' or 'production_enable',nil,args)
         S.notice:SetText(T(enabled and 'production_stopping' or 'production_starting'))
