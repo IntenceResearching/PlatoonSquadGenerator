@@ -1,6 +1,6 @@
 -- Standard Lua 5.0 smoke test; mocks only, not a native game launch.
 local env=setmetatable({}, {__index=_G})
-local chunk=assert(loadfile('SquadAssemblyPlaytest/lua/runtime.lua'))
+local chunk=assert(loadfile('PlatoonSquadGenerator/lua/runtime.lua'))
 setfenv(chunk,env); chunk()
 Runtime=env.GetRuntime()
 
@@ -74,5 +74,5 @@ for _,path in ipairs({
     'lua/service.lua', 'lua/ui.lua', 'mod_info.lua',
     'hook/lua/SimCallbacks.lua', 'hook/lua/UserSync.lua',
     'hook/lua/ui/game/gamemain.lua',
-}) do assert(loadfile('SquadAssemblyPlaytest/' .. path)) end
+}) do assert(loadfile('PlatoonSquadGenerator/' .. path)) end
 print('Playtest gameplay cycle and hook syntax: Lua 5.0 OK (mocks only)')

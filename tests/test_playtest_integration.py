@@ -4,7 +4,7 @@ import unittest
 from lupa.lua51 import LuaRuntime
 import test_playtest_runtime as fixture
 
-MOD = Path(__file__).resolve().parents[1] / 'SquadAssemblyPlaytest'
+MOD = Path(__file__).resolve().parents[1] / 'PlatoonSquadGenerator'
 
 
 class PlaytestIntegrationTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class PlaytestIntegrationTests(unittest.TestCase):
           end
           local service=loadmodule(serviceSource)
           local r=loadmodule(runtimeSource)
-          __active_mods={{uid='platoon_squad_assembly_playtest_01',location='/playtest'}}
+          __active_mods={{uid='platoon_squad_generator_04',location='/playtest'}}
           Callbacks={}; secureCalls=0; source=1
           function SecureUnits(units) secureCalls=secureCalls+1; return {root} end
           function import(path)
@@ -80,6 +80,38 @@ class PlaytestIntegrationTests(unittest.TestCase):
         self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.army'), 1)
         self.runlua("source=2; Sync={}; Callbacks.SquadAssemblyPlaytest({action='configure',army=1},{root})")
         self.assertIsNone(self.ev('Sync.SquadAssemblyPlaytest'))
+
+    def test_all_hooks_find_future_uid_and_use_supplied_location(self):
+        from lupa.lua51 import LuaRuntime
+        for uid in ('platoon_squad_generator_04', 'platoon_squad_generator_99'):
+            with self.subTest(uid=uid):
+                lua = LuaRuntime(unpack_returned_tuples=True)
+                lua.globals().release_uid = uid
+                lua.execute('''
+                  __active_mods={{uid=release_uid,version=99,name='Platoon Squad Generator',location='/custom-install'}}
+                  Callbacks={}; oldCreate=0; oldSync=0
+                  function CreateUI(replay) oldCreate=oldCreate+1 end
+                  function OnSync() oldSync=oldSync+1 end
+                  Sync={SquadAssemblyPlaytest={army=1,text='status'}}
+                  function SecureUnits(units) return units end
+                  function WARN(message) error(message) end
+                  function import(path)
+                    assert(string.find(path,'/custom-install/',1,true) or path=='/lua/simutils.lua')
+                    if path=='/lua/simutils.lua' then return {GetCurrentCommandSourceArmy=function() return 1 end} end
+                    if string.find(path,'runtime.lua',1,true) then return {GetRuntime=function() return {} end} end
+                    if string.find(path,'service.lua',1,true) then return {Request=function() requested=true end} end
+                    return {Create=function(metadata) created=metadata.version; createdName=metadata.name end, Update=function(payload) updated=payload.text end}
+                  end
+                ''')
+                for name in ('SimCallbacks.lua', 'UserSync.lua', 'ui/game/gamemain.lua'):
+                    lua.execute((MOD / 'hook/lua' / name).read_text())
+                lua.execute("CreateUI(false); OnSync(); Callbacks.SquadAssemblyPlaytest({action='configure'},{})")
+                self.assertEqual(lua.eval('created'), 99)
+                self.assertEqual(lua.eval('createdName'), 'Platoon Squad Generator')
+                self.assertEqual(lua.eval('updated'), 'status')
+                self.assertTrue(lua.eval('requested'))
+                self.assertEqual(lua.eval('oldCreate'), 1)
+                self.assertEqual(lua.eval('oldSync'), 1)
 
 
 class PlaytestUITests(unittest.TestCase):
@@ -182,7 +214,7 @@ class PlaytestUITests(unittest.TestCase):
           end
         ''')
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
-        self.lua.execute('Create()')
+        self.lua.execute("Create({name='Platoon Squad Generator',version=4})")
 
     def ev(self, text): return self.lua.eval(text)
     def runlua(self, text): return self.lua.execute(text)

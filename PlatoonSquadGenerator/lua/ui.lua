@@ -26,7 +26,8 @@ function Update(payload)
         LOG('[PSG_PLAYTEST_UI] ' .. payload.message)
     end
 end
-function Create()
+function Create(metadata)
+    metadata=metadata or {}
     if panel then return end
     local UI=import('/lua/ui/uiutil.lua')
     local Layout=import('/lua/maui/layouthelpers.lua')
@@ -68,7 +69,7 @@ function Create()
         visible=not visible; armed=false
         if visible then panel:Show() else panel:Hide() end
     end
-    local title=UI.CreateText(panel,'PLATOON SQUAD GENERATOR',14,UI.bodyFont)
+    local title=UI.CreateText(panel,metadata.name or 'Auto squads',14,UI.bodyFont)
     Layout.AtLeftTopIn(title,panel,8,4)
     title.Depth:Set(overlayDepth+2)
     title:DisableHitTest()
@@ -144,5 +145,5 @@ function Create()
             end
         end
     end
-    LOG('[PSG_PLAYTEST_UI] ready version=03 side=right')
+    LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version or 'unknown') .. ' side=right')
 end

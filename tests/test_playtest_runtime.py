@@ -4,7 +4,7 @@ import unittest
 from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD = ROOT / 'SquadAssemblyPlaytest'
+MOD = ROOT / 'PlatoonSquadGenerator'
 
 
 class PlaytestRuntimeTests(unittest.TestCase):
