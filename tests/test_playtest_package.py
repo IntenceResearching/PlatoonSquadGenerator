@@ -17,18 +17,18 @@ class PlaytestPackageTests(unittest.TestCase):
             self.assertIsNone(archive.testzip())
             for name in packager.FILES:
                 self.assertEqual(archive.read(name), (ROOT / name).read_bytes(), name)
-                self.assertTrue(name.startswith('SquadAssemblyPlaytest/'))
+                self.assertTrue(name.startswith('PlatoonSquadGenerator/'))
 
     def test_hooks_and_runtime_have_no_preview_dependency(self):
-        for path in (ROOT / 'SquadAssemblyPlaytest').rglob('*.lua'):
+        for path in (ROOT / 'PlatoonSquadGenerator').rglob('*.lua'):
             text = path.read_text()
             self.assertNotIn("import('/mods/SquadAssembly/", text)
             self.assertNotIn('observer.lua', text)
             self.assertNotIn('dispatch_executor.lua', text)
-        hook = (ROOT / 'SquadAssemblyPlaytest/hook/lua/SimCallbacks.lua').read_text()
+        hook = (ROOT / 'PlatoonSquadGenerator/hook/lua/SimCallbacks.lua').read_text()
         self.assertIn('SecureUnits(units)', hook)
         self.assertIn('GetCurrentCommandSourceArmy()', hook)
-        runtime = (ROOT / 'SquadAssemblyPlaytest/lua/runtime.lua').read_text()
+        runtime = (ROOT / 'PlatoonSquadGenerator/lua/runtime.lua').read_text()
         self.assertIn('IssueFormMove(chosen', runtime)
         self.assertIn('IssueFormPatrol(chosen', runtime)
         self.assertNotIn('GetListOfUnits', runtime)
@@ -37,16 +37,47 @@ class PlaytestPackageTests(unittest.TestCase):
     def test_public_metadata_identifies_author_and_describes_gameplay(self):
         from lupa.lua51 import LuaRuntime
         lua = LuaRuntime()
-        lua.execute((ROOT / 'SquadAssemblyPlaytest/mod_info.lua').read_text())
+        lua.execute((ROOT / 'PlatoonSquadGenerator/mod_info.lua').read_text())
         metadata = lua.globals()
         self.assertEqual(metadata.name, 'Platoon Squad Generator')
         self.assertEqual(metadata.author, 'MacJoystick')
-        self.assertEqual(metadata.version, 3)
-        self.assertEqual(metadata.uid, 'platoon_squad_assembly_playtest_01')
+        self.assertEqual(metadata.version, 4)
+        self.assertEqual(metadata.uid, 'platoon_squad_generator_04')
         self.assertEqual(metadata.github, 'https://github.com/IntenceResearching/PlatoonSquadGenerator')
         for section in ('Move or Patrol', 'AI disclosure:', 'Attribution:', 'Compatibility:'):
             self.assertIn(section, metadata.description)
         self.assertNotIn('Playtest', metadata.name)
         self.assertNotIn('Experimental', metadata.description)
-        self.assertNotIn('MIT License', metadata.copyright)
+        self.assertIn('MIT License', metadata.copyright)
         self.assertFalse(metadata.ui_only)
+
+    def test_license_terms_match_with_distinct_repo_and_mod_attribution(self):
+        repo = (ROOT / 'LICENSE').read_text()
+        mod = (ROOT / 'PlatoonSquadGenerator/LICENSE').read_text()
+        self.assertIn('Copyright (c) 2026 IntenceResearching', repo)
+        self.assertNotIn('MacJoystick', repo)
+        self.assertIn('Copyright (c) 2026 MacJoystick', mod)
+        for text in (repo, mod):
+            self.assertIn('https://github.com/IntenceResearching', text)
+            self.assertTrue(text.startswith('MIT License\n'))
+        marker = 'Permission is hereby granted'
+        self.assertEqual(repo.split(marker, 1)[1], mod.split(marker, 1)[1])
+        self.assertIn('PlatoonSquadGenerator/LICENSE', packager.FILES)
+
+    def test_archive_name_comes_from_metadata_and_folder_is_permanent(self):
+        self.assertEqual(packager.MOD_FOLDER, 'PlatoonSquadGenerator')
+        self.assertEqual(packager.ARCHIVE.name, f'PlatoonSquadGenerator-{packager.VERSION:02d}.zip')
+        self.assertFalse((ROOT / 'SquadAssemblyPlaytest').exists())
+
+    def test_future_release_metadata_does_not_require_folder_change(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            metadata = Path(directory) / 'mod_info.lua'
+            metadata.write_text('version = 9\nuid = "platoon_squad_generator_09"\n')
+            self.assertEqual(packager.read_release(metadata), (9, 'platoon_squad_generator_09'))
+            metadata.write_text('version = 10\nuid = "platoon_squad_generator_09"\n')
+            with self.assertRaises(ValueError):
+                packager.read_release(metadata)
+            metadata.write_text('version = -1\nuid = "bad"\n')
+            with self.assertRaises(ValueError):
+                packager.read_release(metadata)

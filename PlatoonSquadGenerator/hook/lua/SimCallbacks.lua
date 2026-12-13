@@ -1,7 +1,7 @@
 do
     local location=false
     for _,mod in pairs(__active_mods or {}) do
-        if mod.uid=='platoon_squad_assembly_playtest_01' then location=mod.location; break end
+        if type(mod.uid)=='string' and string.find(mod.uid,'^platoon_squad_generator_%d+$') then location=mod.location; break end
     end
     if location then
         local service=import(location .. '/lua/service.lua')
