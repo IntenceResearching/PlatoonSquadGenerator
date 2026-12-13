@@ -3,3 +3,6 @@ __pycache__/
 
 # User-supplied voice recordings stay local, not in the main tree.
 audio/
+
+# Local Python mock-test environment.
+.venv/

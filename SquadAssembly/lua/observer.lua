@@ -143,11 +143,45 @@ function Methods:Event(kind, rec, factory, unit)
         -- An exception is caught by the outer callback wrapper, invalidating
         -- observation instead of leaving an apparently complete tracking set.
         -- This notification does not establish roll-off or guard continuity.
-        if why == 'collected_not_ready' and self.onCollected then
-            self.onCollected(rec.root, data.id, unit, data.blueprint)
+        if why == 'collected_not_ready' then
+            self:WatchCollected(rec.root, data.id, unit)
+            if self.onCollected then
+                self.onCollected(rec.root, data.id, unit, data.blueprint)
+            end
         end
     end
     return accepted, why
+end
+
+-- Only bookkeeping: loss of a buffered candidate must cancel any outstanding
+-- selection/release and leave the remaining units waiting for a replacement.
+-- Keep the exact callback object; death/transfer may already have changed its
+-- owner or made Read() unavailable. Never resolve an ID to a different object.
+function Methods:WatchCollected(rootId, id, unit)
+    local retired = false
+    local function lost(object)
+        if self.invalid or retired then return end
+        local ok = pcall(function()
+            if not rawequal(object, unit) then
+                self:Invalidate('candidate_callback_ambiguous')
+                return
+            end
+            local removed, why = self.core:RemoveUnit(rootId, id)
+            if not removed and why ~= 'not_collected' then
+                self:Invalidate('candidate_removal_failed')
+                return
+            end
+            -- not_collected includes a candidate already released/committed.
+            -- A late lifecycle notification must not affect its former group.
+            retired = true
+        end)
+        if not ok then self:Invalidate('candidate_callback_error') end
+    end
+    -- Partial registration failure propagates to the outer event wrapper,
+    -- making even already-installed callbacks inert through self.invalid.
+    unit:AddUnitCallback(lost, 'OnKilled')
+    unit:AddUnitCallback(lost, 'OnCaptured')
+    unit:AddUnitCallback(lost, 'OnGiven')
 end
 
 -- Explicit audit is a snapshot, not a proof of guard continuity between audits.
