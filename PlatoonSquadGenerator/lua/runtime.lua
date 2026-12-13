@@ -74,6 +74,7 @@ function Methods:Install(g, f)
     if prior and prior.group.enabled then return false, 'factory_already_registered' end
     local rec = {group=g, object=f}
     if not self:GuardValid(rec) then return false, 'direct_guard_required' end
+    g.catalogue=nil
     self.bindings[f] = rec
     table.insert(g.factories, rec)
     local function safe(fn)
@@ -99,7 +100,7 @@ function Methods:Install(g, f)
         self.seen[u] = true
         if not own(u, g.army) or u:GetFractionComplete() ~= 1 or not mobile(u) then return end
         local bp = u:GetBlueprint().BlueprintId
-        if not g.required[bp] then return end
+        if not self:Wanted(g,bp) then return end
         if size(g.units) >= 512 then error('buffer_budget_512') end
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
             phase='exit', tick=GetGameTick()})
@@ -114,6 +115,101 @@ function Methods:Install(g, f)
     f:AddUnitCallback(invalidate, 'OnCaptured')
     return true
 end
+-- Plans are arbitrary exact blueprint/count compositions, never role tags.
+function Methods:Copy(value)
+    if type(value)~='table' then return value end
+    local out={}; for k,v in pairs(value) do out[k]=self:Copy(v) end; return out
+end
+function Methods:Wanted(g,bp)
+    for _,plans in ipairs({g.plans,g.pendingPlans or {}}) do
+        for _,plan in ipairs(plans) do for _,item in ipairs(plan.items) do
+            if item.blueprint==bp then return true end
+        end end
+    end
+    return false
+end
+function Methods:Route(g)
+    local plan=g.plans[g.planIndex]
+    return plan and plan.route or g.route
+end
+function Methods:Activate(g)
+    local plan=g.plans[g.planIndex]
+    g.template=plan and plan.items or {}; g.required={}
+    for _,item in ipairs(g.template) do g.required[item.blueprint]=item.count end
+    if plan then g.formation=plan.formation or 'GrowthFormation' end
+end
+function Methods:Advance(g)
+    if g.pendingPlans then
+        g.plans=g.pendingPlans; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
+    else
+        g.planRepeat=g.planRepeat+1
+        if g.planRepeat>(g.plans[g.planIndex].repeats or 1) then
+            g.planRepeat=1; g.planIndex=math.mod(g.planIndex,size(g.plans))+1
+        end
+    end
+    self:Activate(g)
+    local kept={}
+    for _,e in ipairs(g.units) do
+        if self:Wanted(g,e.blueprint) then table.insert(kept,e) else g.released=g.released+1 end
+    end
+    g.units=kept
+end
+function Methods:Buildable(g,bp)
+    for _,rec in ipairs(g.factories) do if rec.object:CanBuild(bp) then return true end end
+    return false
+end
+function Methods:SavePlans(g,plans,immediate)
+    if type(plans)~='table' or size(plans)<1 or size(plans)>16 then return Msg('invalid_plan') end
+    local clean={}
+    for _,plan in ipairs(plans) do
+        if type(plan)~='table' or type(plan.items)~='table' or size(plan.items)<1 or size(plan.items)>32 then return Msg('invalid_plan') end
+        local n=plan.repeats or 1
+        if type(n)~='number' or n~=math.floor(n) or n<1 or n>99 then return Msg('invalid_plan') end
+        local out={items={},repeats=n,formation=plan.formation or 'GrowthFormation'}
+        if out.formation~='GrowthFormation' and out.formation~='AttackFormation' then return Msg('invalid_plan') end
+        local seen={}; local total=0
+        for _,item in ipairs(plan.items) do
+            if type(item)~='table' or type(item.blueprint)~='string' or seen[item.blueprint]
+                or type(item.count)~='number' or item.count~=math.floor(item.count) or item.count<1 or item.count>512
+                or not self:Buildable(g,item.blueprint) then return Msg('invalid_plan') end
+            seen[item.blueprint]=true; total=total+item.count
+            table.insert(out.items,{blueprint=item.blueprint,count=item.count})
+        end
+        if total>512 then return Msg('invalid_plan') end
+        if plan.route then
+            if type(plan.route)~='table' or size(plan.route)>32 then return Msg('invalid_plan') end
+            out.route={}; local patrol=false
+            for _,step in ipairs(plan.route) do
+                if type(step)~='table' or (step.action~='move' and step.action~='patrol') then return Msg('invalid_plan') end
+                if patrol and step.action=='move' then return Msg('invalid_plan') end
+                patrol=patrol or step.action=='patrol'
+                local p=checkedPoint(step.position); if not p then return Msg('invalid_plan') end
+                table.insert(out.route,{action=step.action,position=p})
+            end
+        end
+        table.insert(clean,out)
+    end
+    -- Supplying the first route for the unchanged current composition must not
+    -- deadlock behind a dispatch that has no route yet.
+    local first=clean[1]; local same=size(first.items)==size(g.template)
+    for _,item in ipairs(first.items) do if g.required[item.blueprint]~=item.count then same=false end end
+    if same and size(self:Route(g))==0 then immediate=true end
+    -- Keep an in-progress composition stable; new sequence starts after dispatch.
+    if not immediate and size(g.units)>0 and size(g.template)>0 then g.pendingPlans=clean; return Msg('plans_pending') end
+    g.plans=clean; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1; self:Activate(g)
+    local kept={}
+    for _,e in ipairs(g.units) do if self:Wanted(g,e.blueprint) then table.insert(kept,e) else g.released=g.released+1 end end
+    g.units=kept
+    return Msg('plans_saved')
+end
+function Methods:Catalogue(g)
+    if g.catalogue then return self:Copy(g.catalogue) end
+    local list={}
+    for bp,definition in pairs(__blueprints or {}) do
+        if definition.CategoriesHash and definition.CategoriesHash.MOBILE and self:Buildable(g,bp) then table.insert(list,bp) end
+    end
+    table.sort(list); g.catalogue=list; return self:Copy(list)
+end
 function Methods:Configure(army, f)
     if not own(f, army) or not factory(f) or f:GetGuardedUnit() then
         return Msg('m01')
@@ -123,14 +219,16 @@ function Methods:Configure(army, f)
         self.current[army] = prior.group
         return Msg('opened',{prior.group.id})
     end
-    if not f:IsPaused() then return Msg('m02') end
     local template = candidate(queue(f))
-    if not template then return Msg('m03') end
+    template=template or {}
     if self.nextId >= 256 then return Msg('m04') end
     self.nextId = self.nextId + 1
-    local g = {id=self.nextId, army=army, root=f, enabled=true, paused=true,
+    local g = {id=self.nextId, army=army, root=f, enabled=true, paused=false,
         required={}, template=template, units={}, factories={}, route={},
         sent=0, released=0, skipped=0, formation='GrowthFormation'}
+    g.plans={}
+    if size(template)>0 then g.plans={{items=template,repeats=1,formation=g.formation}} end
+    g.planIndex=1; g.planRepeat=1
     for _, e in ipairs(template) do g.required[e.blueprint] = e.count end
     local native=f:GetRallyPoint()
     if native then g.rally=checkedPoint(native) end
@@ -163,7 +261,10 @@ function Methods:TickGroup(g)
     end
     if g.rally then
         local native=g.root:GetRallyPoint()
-        if not native or distance(native,g.rally)>1 then self:Fail(g,'factory_rally_changed'); return end
+        if native and distance(native,g.rally)>1 then
+            g.released=g.released+size(g.units); g.units={}
+            g.rally=checkedPoint(native); self:Trace(g,'native_rally_adopted',g.root)
+        end
     end
     local kept = {}
     for _, e in ipairs(g.units) do
@@ -186,11 +287,12 @@ function Methods:TickGroup(g)
         if keep then table.insert(kept,e) end
     end
     g.units = kept
-    if g.paused or not g.rally or size(g.route) == 0 then return end
+    local route=self:Route(g)
+    if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
     for _, e in ipairs(g.units) do
         if e.phase == 'rally' and distance(position(e.object),g.rally) <= self:Radius(g)^2
-            and rallyQueue(e.object,g.rally) and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
+            and rallyQueue(e.object,g.rally) and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
             if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
             table.insert(chosen,e.object); selected[e.object]=true
@@ -210,13 +312,14 @@ function Methods:TickGroup(g)
     -- Only verified empty/native-rally queues were admitted. Retired before
     -- clearing the remaining approach so congestion cannot block departure.
     IssueClearCommands(chosen)
-    for _, step in ipairs(g.route) do
+    for _, step in ipairs(route) do
         if step.action == 'patrol' then IssueFormPatrol(chosen,step.position,g.formation,0)
         else IssueFormMove(chosen,step.position,g.formation,0) end
     end
     g.sent = g.sent+1
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' submitted_batch=' .. tostring(g.sent)
-        .. ' units=' .. tostring(size(chosen)))
+        .. ' units=' .. tostring(size(chosen)) .. ' template=' .. tostring(g.planIndex))
+    self:Advance(g)
 end
 function Methods:Tick()
     for _, g in ipairs(self.groups) do
@@ -224,8 +327,28 @@ function Methods:Tick()
         if not ok then self:Fail(g, tostring(err)) end
     end
 end
-function Methods:Action(army, action, units, point)
+function Methods:Action(army, action, units, point, data)
+    data=data or {}
     if type(units) ~= 'table' then return Msg('m06') end
+    if action=='power' then
+        if size(units)==1 and own(units[1],army) and factory(units[1]) then
+            local rec=self.bindings[units[1]]
+            if not rec or not rec.group.enabled then return self:Configure(army,units[1]) end
+            self.current[army]=rec.group
+        end
+        local current=self.current[army]
+        if not current or not current.enabled then return Msg('m07') end
+        if current.fault then return Msg('fault',{current.fault}) end
+        current.paused=not current.paused
+        return Msg(current.paused and 'paused' or 'started')
+    end
+    if action=='focus' then
+        if size(units)==1 and own(units[1],army) then
+            local rec=self.bindings[units[1]]
+            if rec and rec.group.enabled then self.current[army]=rec.group end
+        end
+        return nil
+    end
     if action == 'configure' then
         if size(units) ~= 1 then return Msg('m07') end
         return self:Configure(army,units[1])
@@ -238,9 +361,20 @@ function Methods:Action(army, action, units, point)
         return Msg('m09')
     end
     if g.fault then return Msg('fault',{g.fault}) end
-    if action == 'toggle' then
-        if not g.rally then return Msg('m10') end
-        if size(g.route)==0 then return Msg('m11') end
+    if action=='plans_save' then return self:SavePlans(g,data.plans,data.immediate==true)
+    elseif action=='queue_read' then
+        local items=candidate(queue(g.root))
+        if not items then return Msg('m03') end
+        local plans=self:Copy(g.pendingPlans or g.plans)
+        local index=tonumber(data.index) or 1
+        if index<1 or index>size(plans)+1 or index~=math.floor(index) then return Msg('invalid_plan') end
+        plans[index]={items=items,repeats=1,formation=g.formation}
+        return self:SavePlans(g,plans)
+    elseif action=='route_delete' then
+        local route=g.route
+        if type(data.index)=='number' and data.index>=1 and data.index<=size(route) and data.index==math.floor(data.index) then table.remove(route,data.index) end
+        return Msg('m24')
+    elseif action == 'toggle' then
         g.paused=not g.paused
         return Msg(g.paused and 'paused' or 'started')
     elseif action == 'bind' then
@@ -275,35 +409,40 @@ function Methods:Action(army, action, units, point)
         end
         return Msg('bound',{size(additions),already})
     elseif action == 'rally' or action == 'move' or action == 'patrol' then
-        if not g.paused then return Msg('m18') end
         local p=checkedPoint(point)
         if not p then return Msg('m19') end
         if action=='rally' then
             -- First rally can be supplied after production started: exit-phase
             -- candidates have received no orders from us. Do not relocate units
             -- already tracked at an established native rally.
-            for _,e in ipairs(g.units) do
-                if e.phase~='exit' then return Msg('m20') end
-            end
+            -- Existing approaches retain their orders, but leave our buffer.
+            g.released=g.released+size(g.units); g.units={}
             -- Native factory rally only: no extra Move to produced units.
             IssueClearFactoryCommands({g.root})
             IssueFactoryRallyPoint({g.root},p)
             g.rally=p
             self:Trace(g,'factory_rally_set',g.root)
         else
-            if size(g.route)>=32 then return Msg('m21') end
-            if action=='move' then
-                for _,step in ipairs(g.route) do if step.action=='patrol' then return Msg('m22') end end
+            local route=g.route
+            if data.plan then
+                local plans=g.pendingPlans or g.plans
+                local plan=plans[data.plan]
+                if not plan then return Msg('invalid_plan') end
+                plan.route=plan.route or {}; route=plan.route
             end
-            table.insert(g.route,{action=action,position=p})
+            if size(route)>=32 then return Msg('m21') end
+            if action=='move' then
+                for _,step in ipairs(route) do if step.action=='patrol' then return Msg('m22') end end
+            end
+            table.insert(route,{action=action,position=p})
         end
         return Msg('point_set',{action,p[1],p[3]})
     elseif action == 'clear' then
-        if not g.paused then return Msg('m23') end
         g.route={}; return Msg('m24')
     elseif action == 'formation' then
-        if not g.paused then return Msg('m25') end
-        g.formation = g.formation=='GrowthFormation' and 'AttackFormation' or 'GrowthFormation'
+        g.formation = data.value=='AttackFormation' and 'AttackFormation' or data.value=='GrowthFormation' and 'GrowthFormation' or (g.formation=='GrowthFormation' and 'AttackFormation' or 'GrowthFormation')
+        local plans=g.pendingPlans or g.plans
+        if plans[g.planIndex] then plans[g.planIndex].formation=g.formation end
         return Msg('formation_set',{g.formation})
     elseif action == 'release' or action == 'release_move' then
         local p=nil
@@ -341,14 +480,28 @@ function Methods:Snapshot(army)
     if not g.enabled then step='step_configure'
     elseif g.fault then step='step_fault'
     elseif not g.rally then step='step_rally'
-    elseif size(g.route)==0 then step='step_route'
+    elseif size(g.template)==0 then step='step_template'
+    elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
     local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.paused and 'paused' or 'running',
         step=step, fault=g.fault, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}
+    out.sharedRoute=self:Copy(g.route)
+    out.plans=self:Copy(g.pendingPlans or g.plans); out.pending=g.pendingPlans~=nil
+    out.planIndex=g.planIndex; out.planRepeat=g.planRepeat
+    out.catalogue=own(g.root,g.army) and self:Catalogue(g) or {}; out.root=own(g.root,g.army) and position(g.root) or {0,0,0}
+    out.entityId=g.root:GetEntityId(); out.height=(g.root:GetBlueprint().SizeY or 5)+2
+    out.total=0; out.arrived=0; out.ready=0; out.missing={}; out.waitTicks=0; out.tracked=size(g.units); out.pool={}
+    for _,t in ipairs(g.template) do out.total=out.total+t.count end
+    for _,e in ipairs(g.units) do
+        out.waitTicks=math.max(out.waitTicks,GetGameTick()-e.tick)
+        local pool=out.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
+        out.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
+        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=out.radius^2 and rallyQueue(e.object,g.rally) then out.arrived=out.arrived+1; pool.arrived=pool.arrived+1 end
+    end
     if g.enabled then
         if g.rally then out.rally={g.rally[1],g.rally[2],g.rally[3]} end
-        for _,r in ipairs(g.route) do table.insert(out.route,{action=r.action,position={r.position[1],r.position[2],r.position[3]}}) end
+        for _,r in ipairs(self:Route(g)) do table.insert(out.route,{action=r.action,position={r.position[1],r.position[2],r.position[3]}}) end
     end
     for _,t in ipairs(g.template) do
         local n,ready=0,0
@@ -359,9 +512,39 @@ function Methods:Snapshot(army)
                     and rallyQueue(e.object,g.rally) then ready=ready+1 end
             end
         end
+        out.ready=out.ready+math.min(ready,t.count)
+        if ready<t.count then table.insert(out.missing,{blueprint=t.blueprint,count=t.count-ready}) end
         table.insert(out.items,{blueprint=t.blueprint,count=n,required=t.count,ready=ready})
     end
+    out.queueDiff=false
+    if own(g.root,g.army) and size(g.plans)==1 then
+        local live=candidate(queue(g.root))
+        if live then
+            out.queueDiff=size(live)~=size(g.template)
+            for _,item in ipairs(live) do if g.required[item.blueprint]~=item.count then out.queueDiff=true end end
+        end
+    end
+    out.reason=g.fault and 'fault' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or out.ready<out.total and 'waiting_units' or 'dispatch_ready'
     return out
+end
+function Methods:Counters(army)
+    local counters={}
+    local old=self.current[army]
+    for _,g in ipairs(self.groups) do
+        if g.army==army and g.enabled and own(g.root,army) then
+            self.current[army]=g; local s=self:Snapshot(army)
+            table.insert(counters,{id=s.id,entityId=s.entityId,root=s.root,height=s.height,arrived=s.arrived,total=s.total,planIndex=s.planIndex,reason=s.reason})
+            if not g.lastCounter or GetGameTick()-g.lastCounter>=100 then
+                g.lastCounter=GetGameTick()
+                LOG('[PSG_PLAYTEST] group=' .. g.id .. ' count=' .. s.arrived .. '/' .. s.total .. ' ready=' .. s.ready .. ' tracked=' .. size(g.units) .. ' reason=' .. s.reason .. ' template=' .. g.planIndex .. ' waiting_ticks=' .. s.waitTicks)
+                for bp,item in pairs(s.pool) do
+                    LOG('[PSG_PLAYTEST] group=' .. g.id .. ' blueprint=' .. bp .. ' tracked=' .. item.tracked .. ' arrived=' .. item.arrived .. ' required=' .. item.required .. ' missing=' .. math.max(0,item.required-item.arrived))
+                end
+                for _,item in ipairs(s.missing) do LOG('[PSG_PLAYTEST] group=' .. g.id .. ' missing_blueprint=' .. item.blueprint .. ' count=' .. item.count) end
+            end
+        end
+    end
+    self.current[army]=old; return counters
 end
 function GetRuntime() return Runtime end
 return Runtime

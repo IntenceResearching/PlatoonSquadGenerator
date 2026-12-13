@@ -18,7 +18,6 @@ class PlaytestIntegrationTests(unittest.TestCase):
           Request(Runtime,1,'configure',{root})
           Request(Runtime,1,'rally',{}, {50,0,50})
           Request(Runtime,1,'move',{}, {100,0,100})
-          Request(Runtime,1,'toggle',{})
           a=build(root,101); b=build(root,102)
           co=coroutine.create(threads[1]); assert(coroutine.resume(co))
           now=30; assert(coroutine.resume(co)); arrive(a); arrive(b)
@@ -118,10 +117,15 @@ class PlaytestUITests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
         self.lua.globals().localization=self.lua.execute((MOD / 'lua/localization.lua').read_text())
+        self.lua.globals().counterModule=self.lua.execute((MOD / 'lua/factory_counters.lua').read_text())
         self.lua.globals().markers=self.lua.execute((MOD / 'lua/map_markers.lua').read_text())
         self.lua.execute('''
           __language='RU'
           function Vector(x,y,z) return {x,y,z} end
+          function GetSelectedUnits() return {} end
+          function GetCamera() return {GetTargetZoom=function() return 20 end, GetMaxZoom=function() return 1000 end,GetMinZoom=function() return 0 end} end
+          function LOC(text) return (string.gsub(text,'^<LOC [^>]+>','')) end
+          lists={}
           buttons={}; labels={}; sent={}; stockEvents=0; controls={}; messages={}
           function slot(value)
             return setmetatable({value=value, Set=function(self,v) self.value=v end},
@@ -146,6 +150,8 @@ class PlaytestUITests(unittest.TestCase):
             function c:DisableHitTest() self.noHit=true end
             function c:EnableHitTest() self.noHit=false end
             function c:UseAlphaHitTest(v) self.alphaHit=v end
+            function c:SetTexture(v) self.texture=v end
+            function c:SetFont(f,s) self.fontSize=s end
             function c:SetColor(v) self.color=v end
             function c:IsHidden() return self.hidden end
             function c:Destroy() self.destroyed=true end
@@ -203,11 +209,12 @@ class PlaytestUITests(unittest.TestCase):
           end
           function import(path)
             if path=='/mod/lua/localization.lua' then return {GetLocalization=function() return localization end} end
+            if path=='/mod/lua/factory_counters.lua' then return {GetFactoryCounters=function() return counterModule end} end
             if path=='/mod/lua/map_markers.lua' then return {GetMapMarkers=function() return markers end} end
             if path=='/lua/ui/uiutil.lua' then return {
-              bodyFont='font',
+              bodyFont='font', UIFile=function(path) return path end,
               CreateTextBox=function(parent)
-                list=control(parent); list.rows={}; list.scrollbar=true
+                list=control(parent); list.rows={}; list.scrollbar=true; table.insert(lists,list)
                 function list:DeleteAllItems() self.rows={} end
                 function list:AddItem(text) table.insert(self.rows,text) end
                 function list:ScrollToTop() self.scrolled=true end
@@ -237,115 +244,95 @@ class PlaytestUITests(unittest.TestCase):
               return lines
             end} end
             if path=='/lua/maui/layouthelpers.lua' then return layout end
-            if path=='/lua/maui/group.lua' then return {Group=function(parent) overlay=control(parent); return overlay end} end
-            if path=='/lua/maui/bitmap.lua' then return {Bitmap=function(parent) background=control(parent); return background end} end
+            if path=='/lua/maui/group.lua' then return {Group=function(parent) local c=control(parent); if not overlay then overlay=c end; return c end} end
+            if path=='/lua/maui/bitmap.lua' then return {Bitmap=function(parent) local c=control(parent); if not background then background=c end; return c end} end
             if path=='/lua/ui/game/worldview.lua' then return {GetWorldViews=function() return {main=view} end} end
             error(path)
           end
         ''')
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
-        self.lua.execute("Create({name='Platoon Squad Generator',version=6,location='/mod'})")
+        self.lua.execute("Create({name='Platoon Squad Generator',version=7,location='/mod'})")
 
     def ev(self, text): return self.lua.eval(text)
     def runlua(self, text): return self.lua.execute(text)
 
-    def test_buttons_send_actions_and_point_picker_consumes_press_and_release(self):
-        self.runlua("buttons['Состав / открыть'].OnClick(); buttons['Rally фабрики'].OnClick()")
-        self.assertEqual(self.ev('sent[1].Args.action'), 'configure')
-        self.runlua("view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Left=true}})")
-        self.assertEqual(self.ev('stockEvents'), 0)
-        self.assertEqual(self.ev('sent[2].Args.action'), 'rally')
-        self.assertEqual(self.ev('sent[2].Args.point[1]'), 42)
-        self.runlua("view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
-        self.assertEqual(self.ev('stockEvents'), 1)
+    def test_power_button_and_live_route_picker(self):
+        self.runlua("click(buttons['Автоотряды: вкл / выкл']); buttons['Маршрут: Move +']:OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Left=true}})")
+        self.assertEqual(self.ev('sent[1].Args.action'),'power')
+        self.assertEqual(self.ev('sent[2].Args.action'),'move')
+        self.assertEqual(self.ev('stockEvents'),0)
 
     def test_right_click_cancels_without_stock_order(self):
-        self.runlua("buttons['Маршрут: Move +'].OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Right=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Right=true}})")
-        self.assertEqual(self.ev('table.getn(sent)'), 0)
-        self.assertEqual(self.ev('stockEvents'), 0)
+        self.runlua("buttons['Маршрут: Move +']:OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Right=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Right=true}})")
+        self.assertEqual(self.ev('table.getn(sent)'),0)
+        self.assertEqual(self.ev('stockEvents'),0)
 
-    def test_status_focus_filter_and_details(self):
-        self.runlua("Update({army=2,snapshot={rally={999,0,999}}}); buttons['Список точек'].OnClick()")
-        self.assertNotIn('999',self.ev("table.concat(list.rows,'|')"))
-        self.runlua("Update({army=1,snapshot={state='paused',step='step_start',items={},rally={40,0,60},route={{action='patrol',position={70,0,90}}}}})")
-        self.assertIn('40.0, 60.0',self.ev("table.concat(list.rows,'|')"))
-        self.assertIn('1.',self.ev("table.concat(list.rows,'|')"))
-        self.assertTrue(self.ev('list.scrollbar'))
-        self.assertTrue(self.ev('list.scrolled'))
+    def test_blank_map_and_hide_preserve_stock_orders(self):
+        self.runlua("view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
+        self.assertEqual(self.ev('stockEvents'),1)
+        self.runlua("buttons['Маршрут: Move +']:OnClick(); click(buttons['Составы']); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
+        self.assertEqual(self.ev('stockEvents'),2)
 
-    def test_hide_cancels_point_pick(self):
-        self.runlua("buttons['Rally фабрики'].OnClick(); buttons['Auto squads'].OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
-        self.assertEqual(self.ev('stockEvents'), 1)
-        self.assertEqual(self.ev('table.getn(sent)'), 0)
+    def test_tabbed_panel_above_world_and_inside_screen(self):
+        self.assertGreater(self.ev('overlay.Depth()'),self.ev('view.Depth()'))
+        self.assertGreater(self.ev('overlay.Left()'),1200)
+        self.assertLess(self.ev('overlay.Right()'),1568)
+        self.assertLess(self.ev('overlay.Bottom()'),882)
 
-    def test_release_move_has_actual_ui_entry(self):
-        self.runlua("buttons['Вывести и Move'].OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
-        self.assertEqual(self.ev('sent[1].Args.action'), 'release_move')
+    def test_click_failure_logged(self):
+        self.runlua("SimCallback=function() error('send failed') end; click(buttons['Автоотряды: вкл / выкл'])")
+        self.assertIn('click_failed power',self.ev('messages[table.getn(messages)]'))
 
-    def test_actual_hit_routing_buttons_above_world_and_selection_not_cleared(self):
-        self.runlua("click(buttons['Состав / открыть']); click(buttons['Список точек'])")
-        self.assertEqual(self.ev('table.getn(sent)'), 1)
-        self.assertEqual(self.ev('sent[1].Args.action'), 'configure')
-        self.assertTrue(self.ev('list.scrolled'))
-        self.assertEqual(self.ev('stockEvents'), 0)
-        self.assertGreater(self.ev('overlay.Depth()'), self.ev('view.Depth()'))
-
-    def test_panel_right_position_and_background_consumes_empty_space(self):
-        self.assertGreater(self.ev('overlay.Left()'), 1200)
-        self.assertLess(self.ev('overlay.Right()'), 1568)
-        self.assertGreater(self.ev('overlay.Top()'), 100)
-        self.runlua('dispatch(overlay.Left()+2,overlay.Bottom()-2,{Type="ButtonPress",Modifiers={Left=true}})')
-        self.assertEqual(self.ev('stockEvents'), 0)
-        self.assertGreater(self.ev('buttons["Пуск / пауза"].Depth()'), self.ev('background.Depth()'))
-
-    def test_blank_map_keeps_stock_handling_and_hidden_panel_does_not_block(self):
-        self.runlua('dispatch(100,400,{Type="ButtonPress",Modifiers={Left=true}})')
-        self.assertEqual(self.ev('stockEvents'), 1)
-        self.runlua('click(buttons["Auto squads"]); dispatch(overlay.Left()+2,overlay.Top()+2,{Type="ButtonPress",Modifiers={Left=true}})')
-        self.assertEqual(self.ev('stockEvents'), 2)
-        self.runlua('click(buttons["Auto squads"])')
-        self.assertFalse(self.ev('overlay.hidden'))
-
-    def test_click_failure_is_reported_instead_of_silent(self):
-        self.runlua('SimCallback=function() error("test_send_failure") end; click(buttons["Состав / открыть"])')
-        self.assertIn('click_failed action=configure', self.ev('messages[table.getn(messages)]'))
-        self.assertEqual(self.ev('stockEvents'), 0)
-
-
-    def test_actionable_feedback_wraps_into_visible_lines(self):
-        message='Не задана точка сбора. Нажмите «Точка сбора», затем ЛКМ по карте. Маршрут не заменяет сбор.'
-        self.lua.globals().feedback_message=message
-        self.runlua("""
-          Update({army=1,text='status',message=feedback_message})
-          visible={}
-          for i=table.getn(labels)-4,table.getn(labels) do
-            if labels[i].text~='' then table.insert(visible,labels[i].text) end
-          end
-          visibleText=table.concat(visible,' ')
+    def test_arbitrary_editor_sends_exact_counts_and_formation(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
+          buttons['+ Состав']:OnClick(); lists[2]:OnClick(0)
+          buttons['+']:OnClick(); buttons['+']:OnClick(); buttons['Широкий']:OnClick()
+          buttons['Применить']:OnClick()
         """)
-        self.assertEqual(self.ev('visibleText'),message)
-        self.assertGreater(self.ev('table.getn(visible)'),1)
+        self.assertEqual(self.ev('sent[1].Args.action'),'plans_save')
+        self.assertEqual(self.ev('sent[1].Args.plans[1].items[1].count'),2)
+        self.assertEqual(self.ev('sent[1].Args.plans[1].formation'),'AttackFormation')
 
-    def test_persistent_markers_reproject_without_intercepting_input(self):
-        self.runlua("""Update({army=1,snapshot={state='paused',step='step_start',items={},
-          rally={40,0,60},route={{action='move',position={90,0,100}},{action='patrol',position={120,0,140}}}}})
-          mapLabels={}
-          for _,c in ipairs(controls) do if c.needsFrame then table.insert(mapLabels,c) end end
-          assert(table.getn(mapLabels)==3)
-          first=mapLabels[1]; assert(first.noHit and not first.hidden)
-          oldLeft=first.Left(); view.Left:Set(10); first:OnFrame(); assert(first.Left()==oldLeft+10)
-          Update({army=1,snapshot={state='paused',step='step_start',items={},rally={40,0,60},route={}}})
-          assert(first.destroyed)
-          Update({army=1,snapshot={state='off',step='step_configure',items={},route={}}})
-          for _,c in ipairs(controls) do if c.needsFrame then assert(c.destroyed) end end
+    def test_foreign_payload_not_shown_and_long_route_scroll_stable(self):
+        self.runlua("""local route={}
+          for i=1,32 do route[i]={action='patrol',position={i,0,i}} end
+          s={id=1,state='running',items={},plans={},catalogue={},route=route}
+          Update({army=1,snapshot=s}); rows=lists[4].rows
+          Update({army=1,snapshot=s}); assert(rows==lists[4].rows)
+          Update({army=2,snapshot={id=999}})
+          assert(table.getn(lists[4].rows)==32 and lists[4].scrollbar)
         """)
 
-    def test_long_waypoint_list_preserves_scroll_on_counter_updates(self):
-        self.runlua("""local steps={}
-          for i=1,32 do steps[i]={action='patrol',position={i,0,i}} end
-          snapshot={state='paused',step='step_start',items={},rally={40,0,60},route=steps}
-          Update({army=1,snapshot=snapshot})
-          assert(table.getn(list.rows)==33)
-          rowsBefore=list.rows; Update({army=1,snapshot=snapshot}); assert(list.rows==rowsBefore)
-          buttons['Список точек']:OnClick(); assert(list.scrolled)
+    def test_counter_colours_projection_focus_and_cleanup(self):
+        self.runlua("""Update({army=1,counters={{id=1,root={50,0,50},height=7,arrived=11,total=8}}})
+          numerator=false; denominator=false
+          for _,c in ipairs(labels) do if c.text=='11' then numerator=c elseif c.text=='/8' then denominator=c end end
+          assert(numerator and denominator and numerator.noHit and denominator.noHit)
+          assert(numerator.color=='ffffcf55' and denominator.color=='ffacb8c0')
+          local x=numerator.Left(); view.Left:Set(20); numerator:OnFrame(); assert(numerator.Left()==x+20)
+          Update({army=1,counters={{id=1,root={50,0,50},height=7,arrived=16,total=8}}})
+          assert(numerator.color=='ffff6060')
+          Update({army=1,counters={}}); assert(numerator.destroyed and denominator.destroyed)
         """)
+
+    def test_counter_strategic_size_and_offset(self):
+        self.runlua("""function GetCamera() return {GetTargetZoom=function() return 900 end,GetMaxZoom=function() return 1000 end,GetMinZoom=function() return 0 end} end
+          Update({army=1,counters={{id=1,root={50,0,50},height=7,arrived=4,total=8}}})
+          for _,c in ipairs(labels) do if c.text=='4' then assert(c.fontSize==10 and c.Left()>50) end end
+        """)
+
+    def test_boundary_colours_and_small_strategic_text(self):
+        self.runlua("""assert(counterModule.Color(8,8)=='ffcbd6dc')
+          assert(counterModule.Color(9,8)=='ffffcf55')
+          assert(counterModule.Color(15,8)=='ffffcf55')
+          assert(counterModule.Color(16,8)=='ffff6060')
+          assert(counterModule.Color(17,8)=='ffff6060')
+        """)
+
+    def test_visibility_button_cancels_picker_but_does_not_stop_factory(self):
+        self.runlua("buttons['Маршрут: Move +']:OnClick(); click(buttons['Автоотряды']); assert(overlay.hidden); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
+        self.assertEqual(self.ev('stockEvents'),1)
+        self.assertEqual(self.ev('table.getn(sent)'),0)
+
+    def test_default_interface_has_no_pause_instruction(self):
+        self.runlua("for _,c in ipairs(labels) do assert(not string.find(c.text or '', 'фабрика на паузе',1,true)) end")

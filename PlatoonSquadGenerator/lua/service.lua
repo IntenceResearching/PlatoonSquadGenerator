@@ -9,9 +9,9 @@ local function Authorized(source)
 end
 local function Publish(message)
     if not runtime or not army then return end
-    Sync.SquadAssemblyPlaytest={army=army, snapshot=runtime:Snapshot(army), message=message}
+    Sync.SquadAssemblyPlaytest={army=army, snapshot=runtime:Snapshot(army), counters=runtime:Counters(army), message=message}
 end
-function Request(Runtime, source, action, units, point)
+function Request(Runtime, source, action, units, point, data)
     if not Authorized(source) then
         WARN('[PSG_PLAYTEST] request_rejected unauthorized_source')
         return
@@ -34,7 +34,7 @@ function Request(Runtime, source, action, units, point)
             end
         end)
     end
-    local ok, message=pcall(function() return runtime:Action(source,action,units,point) end)
+    local ok, message=pcall(function() return runtime:Action(source,action,units,point,data) end)
     if not ok then
         local g=runtime.current[source]
         if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end

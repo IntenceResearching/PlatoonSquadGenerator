@@ -1,0 +1,130 @@
+"""07: no pause, arbitrary sequences, truthful overflow and command preservation."""
+import unittest
+import test_playtest_runtime as fixture
+
+class SimplifiedAssemblyTests(unittest.TestCase):
+    setUp=fixture.PlaytestRuntimeTests.setUp
+    runlua=fixture.PlaytestRuntimeTests.runlua
+    ev=fixture.PlaytestRuntimeTests.ev
+
+    def save(self,plans,immediate=False):
+        self.runlua("result=rt:Action(1,'plans_save',{},nil,{plans="+plans+",immediate="+str(immediate).lower()+"})")
+        return self.ev('result.key')
+
+    def test_power_running_factory_then_route_auto_starts_without_pause(self):
+        self.runlua("other=make(20,true); other.paused=false; other.rally={50,0,50}; template(other); rt:Action(1,'power',{other}); action('move',{}, {100,0,100}); a=build(other,201); b=build(other,202); now=30; arrive(a); arrive(b); rt:Tick()")
+        self.assertFalse(self.ev('other.paused'))
+        self.assertEqual(self.ev('rt.current[1].sent'),1)
+        self.assertEqual(self.ev('table.getn(other.q)'),2)
+
+    def test_live_edit_route_and_formation_needs_no_mod_pause(self):
+        self.runlua("setup(); action('formation'); action('clear'); action('move',{}, {110,0,110})")
+        self.assertFalse(self.ev('g.paused'))
+        self.assertEqual(self.ev('g.formation'),'AttackFormation')
+        self.assertEqual(self.ev('g.route[1].position[1]'),110)
+        self.assertEqual(self.ev('table.getn(calls)'),0)
+
+    def test_arbitrary_exact_composition_sequence_and_repeats(self):
+        self.runlua('setup()')
+        self.assertEqual(self.save("{{items={{blueprint='scout',count=1}},repeats=1,formation='GrowthFormation'},{items={{blueprint='tank',count=2},{blueprint='engineer',count=1}},repeats=2,formation='AttackFormation'}}"),'plans_saved')
+        self.runlua("scout=build(root,201,'scout'); eng=build(root,202,'engineer'); a=build(root,203); b=build(root,204); now=30; arrive(scout); arrive(eng); arrive(a); arrive(b); rt:Tick()")
+        self.assertEqual(self.ev('g.planIndex'),2)
+        self.assertEqual(self.ev('g.sent'),1)
+        self.runlua('rt:Tick()')
+        self.assertEqual(self.ev('g.sent'),2)
+        self.assertEqual(self.ev('g.planIndex'),2)
+        self.assertEqual(self.ev('g.planRepeat'),2)
+        self.assertEqual(self.ev('calls[3][4]'),'AttackFormation')
+        self.runlua("c=build(root,205); d=build(root,206); e=build(root,207,'engineer'); now=60; arrive(c); arrive(d); arrive(e); rt:Tick()")
+        self.assertEqual(self.ev('g.sent'),3)
+        self.assertEqual(self.ev('g.planIndex'),1)
+
+    def test_pending_changes_do_not_mutate_current_squad(self):
+        self.runlua('setup(); a=build(root,201)')
+        self.assertEqual(self.save("{{items={{blueprint='scout',count=3}},repeats=1}}"),'plans_pending')
+        self.assertEqual(self.ev('g.required.tank'),2)
+        self.runlua("b=build(root,202); future=build(root,203,'scout'); now=30; arrive(a); arrive(b); arrive(future); rt:Tick()")
+        self.assertEqual(self.ev('g.required.scout'),3)
+        self.assertEqual(self.ev('g.units[1].object.id'),203)
+        self.assertIsNone(self.ev('g.pendingPlans'))
+
+    def test_explicit_immediate_apply_releases_excluded_types_without_order(self):
+        self.runlua('setup(); a=build(root,201)')
+        self.assertEqual(self.save("{{items={{blueprint='scout',count=1}},repeats=1}}",True),'plans_saved')
+        self.assertEqual(self.ev('g.released'),1)
+        self.assertEqual(self.ev('table.getn(g.units)'),0)
+        self.assertEqual(self.ev('table.getn(calls)'),0)
+        self.assertEqual(self.ev('a.q[1].x'),50)
+
+    def test_overflow_counts_all_arrived_but_not_as_substitute_for_missing_type(self):
+        self.runlua('setup()')
+        self.save("{{items={{blueprint='tank',count=7},{blueprint='engineer',count=1}},repeats=1}}")
+        self.runlua("for i=1,11 do local u=build(root,200+i); arrive(u) end; now=30; rt:Tick(); s=rt:Snapshot(1)")
+        self.assertEqual(self.ev('s.arrived'),11)
+        self.assertEqual(self.ev('s.total'),8)
+        self.assertEqual(self.ev('s.ready'),7)
+        self.assertEqual(self.ev('s.reason'),'waiting_units')
+        self.assertEqual(self.ev('s.missing[1].blueprint'),'engineer')
+        self.assertEqual(self.ev('g.sent'),0)
+
+    def test_numerator_resets_after_dispatch_and_retains_real_surplus(self):
+        self.runlua('setup(); a=build(root,201); b=build(root,202); now=30; arrive(a); arrive(b); rt:Tick(); s=rt:Snapshot(1)')
+        self.assertEqual(self.ev('s.arrived'),0)
+        self.assertEqual(self.ev('s.total'),2)
+        self.assertEqual(self.ev('s.sent'),1)
+
+    def test_each_plan_can_use_own_route(self):
+        self.runlua('setup()')
+        self.save("{{items={{blueprint='tank',count=1}},repeats=1,route={{action='patrol',position={180,0,180}}}}}")
+        self.runlua('a=build(root,201); arrive(a); now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'),1)
+        self.assertEqual(self.ev('calls[1][1]'),'patrol')
+        self.assertEqual(self.ev('calls[1][3][1]'),180)
+
+    def test_validation_rejects_unbuildable_duplicates_fractions_and_empty(self):
+        for plans in ["{}","{{items={}}}","{{items={{blueprint='enemy',count=1}}}}","{{items={{blueprint='tank',count=1.5}}}}","{{items={{blueprint='tank',count=1},{blueprint='tank',count=2}}}}","{{items={{blueprint='tank',count=513}}}}","{{items={{blueprint='tank',count=1}},repeats=0}}"]:
+            with self.subTest(plans=plans):
+                self.assertEqual(self.save(plans),'invalid_plan')
+                self.assertEqual(self.ev('g.required.tank'),2)
+
+    def test_multiple_factory_counters_and_focus_selection_never_enrol(self):
+        self.runlua('setup(); other=make(20,true); template(other); rt:Configure(1,other); rt:Action(1,"focus",{root}); counters=rt:Counters(1)')
+        self.assertEqual(self.ev('table.getn(counters)'),2)
+        self.assertEqual(self.ev('rt.current[1].id'),1)
+        self.runlua('foreign=make(30,true); rt:Action(1,"focus",{foreign})')
+        self.assertEqual(self.ev('table.getn(rt.groups)'),2)
+
+    def test_logs_include_wait_reason_per_type_and_overflow(self):
+        self.runlua('setup(); action("toggle"); for i=1,5 do local u=build(root,200+i); arrive(u) end; now=30; rt:Tick(); rt:Counters(1); text=table.concat(logs,"\\n")')
+        self.assertIn('count=5/2',self.ev('text'))
+        self.assertIn('reason=paused',self.ev('text'))
+        self.assertIn('blueprint=tank',self.ev('text'))
+        self.assertIn('waiting_ticks=',self.ev('text'))
+
+    def test_catalogue_and_payload_are_copies(self):
+        self.runlua('s=rt:Snapshot(1); s.plans[1].items[1].count=999; s.catalogue[1]="evil"; t=rt:Snapshot(1)')
+        self.assertEqual(self.ev('g.required.tank'),2)
+        self.assertNotEqual(self.ev('t.catalogue[1]'),'evil')
+
+    def test_sent_units_never_reclaimed_after_sequence_edits(self):
+        self.runlua('setup(); a=build(root,201); b=build(root,202); now=30; arrive(a); arrive(b); rt:Tick()')
+        self.save("{{items={{blueprint='tank',count=1}},repeats=1}}")
+        self.runlua('rt:Tick(); rt:Tick()')
+        self.assertEqual(self.ev('g.sent'),1)
+        self.assertEqual(self.ev('table.getn(g.units)'),0)
+
+    def test_setting_first_own_route_does_not_deadlock_pending_same_composition(self):
+        self.runlua("action('rally',{}, {50,0,50}); a=build(root,201)")
+        self.assertEqual(self.save("{{items={{blueprint='tank',count=2}},repeats=1,route={{action='move',position={140,0,140}}}}}"),'plans_saved')
+        self.runlua('b=build(root,202); now=30; arrive(a); arrive(b); rt:Tick()')
+        self.assertEqual(self.ev('g.sent'),1)
+
+    def test_live_queue_difference_not_automatic_composition_change(self):
+        self.runlua("root.q={{commandType=7,blueprintId='scout'}}; s=rt:Snapshot(1)")
+        self.assertTrue(self.ev('s.queueDiff'))
+        self.assertEqual(self.ev('g.required.tank'),2)
+
+    def test_fault_power_switch_does_not_silently_resume_fault(self):
+        self.runlua("rt:Fail(g,'factory_or_guard_changed'); result=rt:Action(1,'power',{root})")
+        self.assertEqual(self.ev('result.key'),'fault')
+        self.assertTrue(self.ev('g.paused'))

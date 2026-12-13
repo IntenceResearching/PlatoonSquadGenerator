@@ -1,177 +1,268 @@
-local status=false
-local lastMessage=''
-local lastStatus=''
-local notice=false
-local armed=false
-local panel=false
-local swallowed=false
-local L=false
-local language='us'
-local pointList=false
-local markerLayer=false
-local listSignature=false
-local function T(key,args) return L.Text(key,args,language) end
-local function Send(action,point)
-    armed=false
-    LOG('[PSG_PLAYTEST_UI] send action=' .. tostring(action))
-    if notice then notice:SetText(T('sending',{T(action)})) end
-    SimCallback({Func='SquadAssemblyPlaytest',Args={action=action,point=point}},true)
+-- Compact tabbed UI. Keep state in one table for Lua 5.0's 32-upvalue limit.
+local S={panel=false,armed=false,swallowed=false,
+    snapshot={state='none',items={},route={},plans={},catalogue={}},
+    draft={},dirty=false,draftGroup=false,planIndex=1,selectedBlueprint=false,
+    selectedRoute=false,routeOwn=false,tab='overview',Render=false,confirmImmediate=false}
+local function T(key,args) return S.L.Text(key,args,S.language) end
+local function Copy(value)
+    if type(value)~='table' then return value end
+    local out={}; for k,v in pairs(value) do out[k]=Copy(v) end; return out
+end
+local function Send(action,point,extra)
+    local args=extra or {}; args.action=action; args.point=point
+    if action~='focus' then S.armed=false end
+    LOG('[PSG_PLAYTEST_UI] send action=' .. action)
+    SimCallback({Func='SquadAssemblyPlaytest',Args=args},true)
+end
+local function Name(bp)
+    local definition=__blueprints and __blueprints[bp]
+    if definition then return LOC(definition.Description or (definition.General or {}).UnitName or bp) end
+    return bp
+end
+local function Plan()
+    return S.draft[S.planIndex]
+end
+local function Changed()
+    S.dirty=true; S.confirmImmediate=false; if S.notice then S.notice:SetText(T('dirty')) end
+    if S.Render then S.Render() end
+end
+local function Rows(list,rows)
+    local signature=table.concat(rows,'\n')
+    if signature==list.psgSignature then return end
+    list.psgSignature=signature
+    list:DeleteAllItems(); for _,row in ipairs(rows) do list:AddItem(row) end
+end
+local function ShowTab(name)
+    S.tab=name; S.armed=false
+    for key,page in pairs(S.pages) do if key==name then page:Show() else page:Hide() end end
+    S.Render()
+end
+local function Arm(action)
+    S.armed=action; S.notice:SetText(T('pick',{T(action)}))
 end
 function Update(payload)
-    if not status or not payload or payload.army~=GetFocusArmy() then return end
-    local snapshot=payload.snapshot or {state='none',step='step_configure',items={},route={}}
-    lastStatus=L.Summary(snapshot,language)
-    local rows=L.Points(snapshot,language)
-    local signature=table.concat(rows,'\n')
-    if signature~=listSignature then
-        pointList:DeleteAllItems()
-        for _,row in ipairs(rows) do pointList:AddItem(row) end
-        listSignature=signature
+    if not S.panel or not payload or payload.army~=GetFocusArmy() then return end
+    S.snapshot=payload.snapshot or S.snapshot
+    if payload.message and (payload.message.key=='plans_saved' or payload.message.key=='plans_pending') then S.dirty=false end
+    if S.draftGroup~=S.snapshot.id then
+        S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1; S.routeOwn=false
     end
-    markerLayer:Update(snapshot,payload.army)
-    local i=0
-    for line in string.gfind(lastStatus .. '\n','(.-)\n') do
-        i=i+1
-        if status[i] then status[i]:SetText(line) end
-    end
-    for n=i+1,table.getn(status) do status[n]:SetText('') end
+    if not S.dirty then S.draft=Copy(S.snapshot.plans or {}); S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))) end
+    S.markers:Update(S.snapshot,payload.army)
+    S.counters:Update(payload.counters or {},payload.army)
+    S.Render()
     if payload.message then
-        lastMessage=L.Message(payload.message,language)
-        notice:SetText(lastMessage)
-        LOG('[PSG_PLAYTEST_UI] response=' .. tostring(payload.message.key or 'unknown') .. ' ' .. lastMessage)
+        S.notice:SetText(S.L.Message(payload.message,S.language))
+        LOG('[PSG_PLAYTEST_UI] response=' .. tostring(payload.message.key))
     end
 end
 function Create(metadata)
-    metadata=metadata or {}
-    if panel then return end
-    L=import(metadata.location .. '/lua/localization.lua').GetLocalization()
-    language=__language or 'us'
-    local UI=import('/lua/ui/uiutil.lua')
-    markerLayer=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(UI,L,language)
-    local Layout=import('/lua/maui/layouthelpers.lua')
-    local Group=import('/lua/maui/group.lua').Group
-    local Bitmap=import('/lua/maui/bitmap.lua').Bitmap
-    local frame=GetFrame(0)
-    -- Capture before creating the overlay. Default frame+1 depth can sit below
-    -- the world view: visible buttons then receive no mouse events.
-    local overlayDepth=frame:GetTopmostDepth()+10
-    panel=Group(frame)
-    Layout.SetDimensions(panel,350,560)
-    Layout.AtRightIn(panel,frame,16)
-    panel.Top:Set(function()
-        return frame.Top()+math.max(Layout.ScaleNumber(36),
-            math.min(math.floor(frame.Height()*0.30),frame.Height()-panel.Height()-Layout.ScaleNumber(80)))
+    if S.panel then return end
+    S.L=import(metadata.location .. '/lua/localization.lua').GetLocalization(); S.language=__language or 'us'
+    S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
+    S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
+    S.markers=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(S.UI,S.L,S.language)
+    S.counters=import(metadata.location .. '/lua/factory_counters.lua').GetFactoryCounters().New(S.UI)
+    local frame=GetFrame(0); local depth=frame:GetTopmostDepth()+10
+    local function Size(c,w,h) S.Layout.SetDimensions(c,w,h) end
+    local function Place(c,parent,x,y) S.Layout.AtLeftTopIn(c,parent,x,y) end
+    local function Text(parent,text,x,y,size)
+        local c=S.UI.CreateText(parent,text,size or 12,S.UI.bodyFont)
+        Place(c,parent,x,y); c.Depth:Set(depth+3); c:DisableHitTest(); return c
+    end
+    local function Button(parent,key,x,y,w,fn)
+        local c=S.UI.CreateButtonWithDropshadow(parent,'/BUTTON/medium/',T(key))
+        Size(c,w or 160,28); Place(c,parent,x,y); c.Depth:Set(depth+4)
+        c:EnableHitTest(); c:UseAlphaHitTest(false)
+        c.OnClick=function()
+            local ok,err=pcall(fn)
+            if not ok then WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
+        end
+        return c
+    end
+    local function List(parent,x,y,w,h)
+        local c=S.UI.CreateTextBox(parent); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+3)
+        c:EnableHitTest(); return c
+    end
+    S.panel=S.Group(frame); Size(S.panel,360,510); S.Layout.AtRightIn(S.panel,frame,16)
+    S.panel.Top:Set(function() return frame.Top()+math.max(S.Layout.ScaleNumber(38),math.min(frame.Height()*.22,frame.Height()-S.panel.Height()-S.Layout.ScaleNumber(85))) end)
+    S.panel.Depth:Set(depth); S.panel:EnableHitTest()
+    local function Swallow(self,event)
+        return event.Type=='ButtonPress' or event.Type=='ButtonRelease' or event.Type=='ButtonDClick' or event.Type=='WheelRotation' or event.Type=='MouseMotion'
+    end
+    S.panel.HandleEvent=Swallow
+    local bg=S.Bitmap(S.panel); S.Layout.FillParent(bg,S.panel); bg.Depth:Set(depth+1); bg:SetSolidColor('ed101c28')
+    bg:UseAlphaHitTest(false); bg:EnableHitTest(); bg.HandleEvent=Swallow
+    local stripe=S.Bitmap(S.panel); Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2)
+    Text(S.panel,'PLATOON SQUAD GENERATOR',12,10,14)
+    -- The visibility button follows the panel, but remains visible when it is hidden.
+    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; if S.panel:IsHidden() then S.panel:Show() else S.panel:Hide() end end)
+    S.Layout.AtRightTopIn(visibility,S.panel,0,-32)
+    local powerButton=Button(S.panel,'power',8,34,344,function() Send('power') end)
+    S.pages={}
+    for i,name in ipairs({'overview','squads','route_tab','advanced'}) do
+        local key=name
+        Button(S.panel,key,8+(i-1)*87,67,84,function() ShowTab(key) end)
+        local page=S.Group(S.panel); Size(page,344,330); Place(page,S.panel,8,104); page.Depth:Set(depth+2); page:DisableHitTest(); S.pages[key]=page
+    end
+    local cardIcons={}
+    local iconSignature=false
+    local page=S.pages.overview
+    S.summary={}
+    for i=1,8 do S.summary[i]=Text(page,'',4,8+(i-1)*25,i==1 and 23 or 12); S.Layout.SetWidth(S.summary[i],334); S.summary[i]:SetNewClipToWidth(true) end
+    Button(page,'route_tab',4,278,164,function() ShowTab('route_tab') end)
+    Button(page,'squads',176,278,164,function() ShowTab('squads') end)
+    Button(page,'release',4,312,336,function() Send('release') end)
+    page=S.pages.squads
+    Text(page,T('composition_hint'),4,0,11)
+    S.planList=List(page,4,20,320,54)
+    S.planList.OnClick=function(self,row) S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil or false; S.Render() end
+    Button(page,'add_plan',4,78,106,function()
+        if table.getn(S.draft)>=16 then return end
+        table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.planIndex=table.getn(S.draft); Changed()
     end)
-    panel.Depth:Set(overlayDepth)
-    panel:EnableHitTest()
-    local function swallowPointer(self,event)
-        return event.Type=='ButtonPress' or event.Type=='ButtonRelease'
-            or event.Type=='ButtonDClick' or event.Type=='MouseMotion' or event.Type=='WheelRotation'
-    end
-    panel.HandleEvent=swallowPointer
-    local background=Bitmap(panel)
-    Layout.FillParent(background,panel)
-    background.Depth:Set(overlayDepth+1)
-    background:SetSolidColor('dd101820')
-    background:UseAlphaHitTest(false)
-    background:EnableHitTest()
-    background.HandleEvent=swallowPointer
-    local toggle=UI.CreateButtonWithDropshadow(frame,'/BUTTON/medium/','Auto squads')
-    Layout.SetDimensions(toggle,170,30)
-    Layout.AtRightTopIn(toggle,panel,0,-36)
-    toggle.Depth:Set(overlayDepth+2)
-    toggle:EnableHitTest()
-    toggle:UseAlphaHitTest(false)
-    local visible=true
-    toggle.OnClick=function()
-        visible=not visible; armed=false
-        if visible then panel:Show() else panel:Hide() end
-    end
-    local title=UI.CreateText(panel,metadata.name or 'Auto squads',14,UI.bodyFont)
-    Layout.AtLeftTopIn(title,panel,8,4)
-    title.Depth:Set(overlayDepth+2)
-    title:DisableHitTest()
-    local choices={'configure','bind','rally','move','patrol','clear','toggle','formation','release','disable','details','release_move'}
-    for i,entry in ipairs(choices) do
-        local action=entry
-        local button=UI.CreateButtonWithDropshadow(panel,'/BUTTON/medium/',T(action))
-        Layout.SetDimensions(button,170,30)
-        Layout.AtLeftTopIn(button,panel,math.mod(i-1,2)*175,26+math.floor((i-1)/2)*32)
-        button.Depth:Set(overlayDepth+2)
-        button:EnableHitTest()
-        button:UseAlphaHitTest(false)
-        button.OnClick=function()
-            LOG('[PSG_PLAYTEST_UI] click action=' .. action)
-            local ok,err=pcall(function()
-                if action=='details' then
-                    armed=false
-                    pointList:ScrollToTop()
-                    notice:SetText(T('list_hint'))
-                elseif action=='rally' or action=='move' or action=='patrol' or action=='release_move' then
-                    armed=action
-                    notice:SetText(T('pick',{T(action)}))
-                else Send(action) end
-            end)
-            if not ok then
-                notice:SetText(T('click_error',{T(action)}))
-                WARN('[PSG_PLAYTEST_UI] click_failed action=' .. action .. ' error=' .. tostring(err))
-            end
+    Button(page,'up',118,78,102,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
+    Button(page,'down',228,78,108,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
+    S.catalogueList=List(page,4,112,174,94)
+    S.catalogueList.OnClick=function(self,row) S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]; S.Render() end
+    S.icon=S.Bitmap(page); Size(S.icon,42,42); Place(S.icon,page,192,112); S.icon.Depth:Set(depth+3); S.icon:DisableHitTest()
+    Button(page,'minus',240,114,42,function()
+        if not Plan() or not S.selectedBlueprint then return end
+        for i,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count-1; if item.count==0 then table.remove(Plan().items,i) end; Changed(); return end end
+    end)
+    Button(page,'plus',288,114,42,function()
+        if not Plan() or not S.selectedBlueprint then return end
+        for _,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count+1; Changed(); return end end
+        table.insert(Plan().items,{blueprint=S.selectedBlueprint,count=1}); Changed()
+    end)
+    S.repeatText=Text(page,'',190,164,11)
+    Button(page,'previous',190,181,62,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
+    Button(page,'next',266,181,62,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
+    S.compositionList=List(page,4,214,320,46)
+    S.compositionList.OnClick=function(self,row) if Plan() and Plan().items[row+1] then S.selectedBlueprint=Plan().items[row+1].blueprint; S.Render() end end
+    Button(page,'queue_read',4,268,106,function() Send('queue_read',nil,{index=S.planIndex}) end)
+    Button(page,'delete_plan',118,268,106,function() if Plan() then table.remove(S.draft,S.planIndex); S.planIndex=math.max(1,S.planIndex-1); Changed() end end)
+    Button(page,'save_plans',232,268,106,function() Send('plans_save',nil,{plans=Copy(S.draft)}) end)
+    S.formationText=Text(page,'',4,305,11)
+    -- Schematics are native text, not assets or custom movement algorithms.
+    Button(page,'wide',4,322,164,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
+    Button(page,'column',176,322,164,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
+    for _,layout in ipairs({{x=135,wide=true},{x=307,wide=false}}) do
+        for i=1,6 do
+            local dot=S.Bitmap(page); Size(dot,3,3)
+            local col=layout.wide and math.mod(i-1,3) or math.mod(i-1,2)
+            local row=layout.wide and math.floor((i-1)/3) or math.floor((i-1)/2)
+            Place(dot,page,layout.x+col*5,330+row*4); dot:SetSolidColor('ff94d4dd')
+            dot.Depth:Set(depth+5); dot:DisableHitTest()
         end
     end
-    status={}
-    for i=1,8 do
-        status[i]=UI.CreateText(panel,'',11,UI.bodyFont)
-        Layout.AtLeftTopIn(status[i],panel,0,228+(i-1)*14)
-        Layout.SetWidth(status[i],334)
-        status[i]:SetNewClipToWidth(true)
-        status[i].Depth:Set(overlayDepth+2)
-        status[i]:DisableHitTest()
-    end
-    status[1]:SetText(T('step_configure'))
-    local listTitle=UI.CreateText(panel,T('list_title'),12,UI.bodyFont)
-    Layout.AtLeftTopIn(listTitle,panel,8,342)
-    listTitle.Depth:Set(overlayDepth+2); listTitle:DisableHitTest()
-    pointList=UI.CreateTextBox(panel)
-    Layout.SetDimensions(pointList,310,100)
-    Layout.AtLeftTopIn(pointList,panel,8,360)
-    pointList.Depth:Set(overlayDepth+2)
-    pointList:EnableHitTest()
-    pointList.OnClick=function() end -- Selecting a row must not change unit selection.
-    pointList:AddItem(T('no_rally')); pointList:AddItem(T('no_route'))
-    -- Native Maui Text is one line. Wrap feedback into real text controls so
-    -- the actionable part of an error is not clipped off the right edge.
+    page=S.pages.route_tab
+    S.routeTitle=Text(page,'',4,0,12)
+    Button(page,'route_scope',4,25,332,function()
+        if not Plan() then S.notice:SetText(T('no_group')); return end
+        S.routeOwn=not S.routeOwn
+        if S.routeOwn then Plan().route=Copy(S.snapshot.route or {}) else Plan().route=nil end
+        Changed()
+    end)
+    S.pointList=List(page,4,62,320,152)
+    S.pointList.OnClick=function(self,row) S.selectedRoute=row+1 end
+    Text(page,T('route_hint'),4,220,11)
+    Button(page,'move',4,244,164,function() Arm('move') end)
+    Button(page,'patrol',176,244,164,function() Arm('patrol') end)
+    Button(page,'route_delete',4,278,164,function()
+        if S.routeOwn and Plan() then if S.selectedRoute and Plan().route[S.selectedRoute] then table.remove(Plan().route,S.selectedRoute); Changed() end
+        elseif S.selectedRoute then Send('route_delete',nil,{index=S.selectedRoute}) end
+    end)
+    Button(page,'save_plans',176,278,164,function() if S.dirty then Send('plans_save',nil,{plans=Copy(S.draft)}) end end)
+    page=S.pages.advanced
+    Text(page,T('withdraw_hint'),4,0,11)
+    Button(page,'bind',4,30,332,function() Send('bind') end)
+    Button(page,'rally',4,68,332,function() Arm('rally') end)
+    Button(page,'clear',4,106,332,function() Send('clear') end)
+    Button(page,'release_move',4,144,332,function() Arm('release_move') end)
+    Button(page,'disable',4,182,332,function() Send('disable') end)
+    Text(page,T('sequence_hint'),4,230,11)
+    Button(page,'apply_now',4,265,332,function()
+        if not S.confirmImmediate then S.confirmImmediate=true; S.notice:SetText(T('apply_warning')); return end
+        S.confirmImmediate=false; Send('plans_save',nil,{plans=Copy(S.draft),immediate=true})
+    end)
     local feedback={}
-    for i=1,5 do
-        feedback[i]=UI.CreateText(panel,'',12,UI.bodyFont)
-        Layout.AtLeftTopIn(feedback[i],panel,8,478+(i-1)*15)
-        Layout.SetWidth(feedback[i],334)
-        feedback[i]:SetNewClipToWidth(true)
-        feedback[i].Depth:Set(overlayDepth+2)
-        feedback[i]:DisableHitTest()
-    end
-    local WrapText=import('/lua/maui/text.lua').WrapText
-    notice={SetText=function(self,text)
-        local lines=WrapText(text,feedback[1].Width(),function(value) return feedback[1]:GetStringAdvance(value) end)
-        for i=1,5 do feedback[i]:SetText(lines[i] or '') end
-        if table.getn(lines)>5 then feedback[5]:SetText(T('more')) end
+    for i=1,3 do feedback[i]=Text(S.panel,'',12,458+(i-1)*14,11); S.Layout.SetWidth(feedback[i],334); feedback[i]:SetNewClipToWidth(true) end
+    S.notice={SetText=function(self,text)
+        local lines=import('/lua/maui/text.lua').WrapText(text,feedback[1].Width(),function(value) return feedback[1]:GetStringAdvance(value) end)
+        for i=1,3 do feedback[i]:SetText(lines[i] or '') end
     end}
-    notice:SetText(T('step_configure'))
-    -- Intercept only the next explicit point-picking click on a world view.
-    -- Outside this mode the stock handler and all normal orders are untouched.
+    S.Render=function()
+        local s=S.snapshot
+        if powerButton.label then powerButton.label:SetText(T(s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
+        local lines={s.id and T('plan_progress',{s.planIndex or 1,s.arrived or 0,s.total or 0}) or T('step_configure')}
+        table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure'))
+        if s.id then
+            table.insert(lines,T('counters',{s.factories,s.sent}))
+            table.insert(lines,T(s.formation or 'GrowthFormation'))
+            if s.pending then table.insert(lines,T('pending_note')) elseif s.queueDiff then table.insert(lines,T('queue_diff')) end
+            for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end
+        end
+        for i,c in ipairs(S.summary) do c:SetText(lines[i] or '') end
+        local signature=''
+        for _,item in ipairs(s.items or {}) do signature=signature .. item.blueprint .. ':' .. item.required .. ';' end
+        if signature~=iconSignature then
+            for _,c in ipairs(cardIcons) do c:Destroy() end
+            cardIcons={}; iconSignature=signature
+            for i,item in ipairs(s.items or {}) do
+                if i<=12 then
+                    local x=4+math.mod(i-1,6)*56; local y=221+math.floor((i-1)/6)*26
+                    local image=S.Bitmap(S.pages.overview); Size(image,23,23); Place(image,S.pages.overview,x,y)
+                    image:SetTexture(S.UI.UIFile('/icons/units/' .. item.blueprint .. '_icon.dds',true)); image.Depth:Set(depth+3); image:DisableHitTest()
+                    local count=Text(S.pages.overview,'x' .. item.required,x+24,y+5,10)
+                    table.insert(cardIcons,image); table.insert(cardIcons,count)
+                end
+            end
+        end
+        local rows={}
+        for i,plan in ipairs(S.draft) do
+            local parts={}
+            for _,item in ipairs(plan.items) do table.insert(parts,Name(item.blueprint) .. ' x' .. item.count) end
+            table.insert(rows,tostring(i) .. '. ' .. table.concat(parts,' / ') .. '  [x' .. plan.repeats .. ']')
+        end
+        Rows(S.planList,rows)
+        rows={}; for _,bp in ipairs(s.catalogue or {}) do table.insert(rows,Name(bp)) end; Rows(S.catalogueList,rows)
+        rows={}; if Plan() then for _,item in ipairs(Plan().items) do table.insert(rows,Name(item.blueprint) .. ' x' .. item.count) end end
+        Rows(S.compositionList,rows)
+        S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
+        S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))
+        if S.selectedBlueprint then S.icon:SetTexture(S.UI.UIFile('/icons/units/' .. S.selectedBlueprint .. '_icon.dds',true)); S.icon:Show() else S.icon:Hide() end
+        local route=S.routeOwn and Plan() and Plan().route or s.sharedRoute or s.route or {}
+        S.routeTitle:SetText((S.routeOwn and '#' .. S.planIndex .. ' ' or '') .. T(S.routeOwn and 'route_own' or 'route_shared'))
+        rows={}; for i,step in ipairs(route) do table.insert(rows,T('waypoint',{i,T(step.action),step.position[1],step.position[3]})) end
+        Rows(S.pointList,rows)
+    end
+    ShowTab('overview'); S.notice:SetText(T('step_configure'))
+    -- Follow explicitly selected registered factories, without enrolling others,
+    -- changing selection, scanning the world, or appropriating control groups.
+    local elapsed=0; local lastSelection=false
+    S.panel:SetNeedsFrameUpdate(true)
+    S.panel.OnFrame=function(self,delta)
+        elapsed=elapsed+(delta or 0); if elapsed<.3 then return end; elapsed=0
+        local units=GetSelectedUnits() or {}
+        local id=table.getn(units)==1 and units[1]:GetEntityId() or false
+        if id~=lastSelection then lastSelection=id; if id then Send('focus') end end
+    end
     for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do
         if view._cameraName~='MiniMap' then
             local previous=view.HandleEvent
             view.HandleEvent=function(self,event)
-                if swallowed and event.Type=='ButtonRelease' then
-                    swallowed=false; return true
-                end
-                if armed and event.Type=='ButtonPress' then
-                    if event.Modifiers and event.Modifiers.Right then
-                        armed=false; swallowed=true; notice:SetText(T('cancel')); return true
-                    elseif event.Modifiers and event.Modifiers.Left then
-                        swallowed=true
-                        local p=GetMouseWorldPos()
-                        if p then Send(armed,{p[1],p[2],p[3]}) end
+                if S.swallowed and event.Type=='ButtonRelease' then S.swallowed=false; return true end
+                if S.armed and event.Type=='ButtonPress' then
+                    if event.Modifiers and event.Modifiers.Right then S.armed=false; S.swallowed=true; S.notice:SetText(T('cancel')); return true end
+                    if event.Modifiers and event.Modifiers.Left then
+                        S.swallowed=true; local p=GetMouseWorldPos()
+                        if p then
+                            local action=S.armed; S.armed=false
+                            if S.routeOwn and Plan() and (action=='move' or action=='patrol') then
+                                table.insert(Plan().route,{action=action,position={p[1],p[2],p[3]}}); Changed()
+                            else Send(action,{p[1],p[2],p[3]}) end
+                        end
                         return true
                     end
                 end
@@ -179,6 +270,6 @@ function Create(metadata)
             end
         end
     end
-    panel.OnDestroy=function() markerLayer:Clear(); panel=false; status=false; armed=false end
-    LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version or 'unknown') .. ' side=right')
+    S.panel.OnDestroy=function() S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
+    LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version))
 end

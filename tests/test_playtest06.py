@@ -31,9 +31,9 @@ class NativeRallyTests(unittest.TestCase):
         self.assertEqual(self.ev('a.q[1].commandType'),10)
         self.assertEqual(self.ev('table.getn(cleared)'),0)
 
-    def test_changed_native_rally_stops_without_restoring_player_orders(self):
+    def test_changed_native_rally_is_adopted_without_restoring_player_orders(self):
         self.runlua('setup(); root.rally={100,0,100}; rt:Tick()')
-        self.assertEqual(self.ev('g.fault'),'factory_rally_changed')
+        self.assertEqual(self.ev('g.fault'),None)
         self.assertEqual(self.ev('root.rally[1]'),100)
         self.assertEqual(self.ev('table.getn(factoryCalls)'),2)
 

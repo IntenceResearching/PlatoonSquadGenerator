@@ -20,6 +20,7 @@ function make(id,isfactory,army)
   local u={id=id,army=army or 1,factory=isfactory or false,mobile=not isfactory,
     pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
     q={},fraction=1}
+  function u:CanBuild(bp) return bp=='tank' or bp=='scout' end
   function u:GetArmy() return self.army end
   function u:GetEntityId() return self.id end
   function u:GetBlueprint() return {BlueprintId=self.bp} end
@@ -58,7 +59,7 @@ assert(rt:Configure(1,root)); g=rt.current[1]
 function action(name,units,p) return rt:Action(1,name,units or {},p) end
 function setup()
   action('rally',{}, {50,0,50}); action('move',{}, {100,0,100})
-  action('patrol',{}, {120,0,120}); action('toggle')
+  action('patrol',{}, {120,0,120})
 end
 function build(f,id,bp)
   local u=make(id,false); u.bp=bp or 'tank'; u.pos={30,0,20}
@@ -74,8 +75,17 @@ assert(table.getn(calls)==2 and calls[1][1]=='move' and calls[2][1]=='patrol')
 c=build(root,103); d=build(root,104)
 now=60; rt:Tick(); arrive(c); arrive(d); rt:Tick()
 assert(g.sent==2 and table.getn(calls)==4)
+assert(rt:Action(1,'plans_save',{},nil,{plans={
+    {items={{blueprint='scout',count=1}},repeats=1},
+    {items={{blueprint='tank',count=2}},repeats=1},
+}}).key=='plans_saved')
+e=build(root,105,'scout'); arrive(e); now=90; rt:Tick()
+assert(g.sent==3 and g.planIndex==2)
+f=build(root,106); h=build(root,107); arrive(f); arrive(h); now=120; rt:Tick()
+assert(g.sent==4 and g.planIndex==1)
+assert(rt:Snapshot(1).arrived==0)
 for _,path in ipairs({
-    'lua/service.lua', 'lua/ui.lua', 'lua/localization.lua', 'lua/map_markers.lua', 'mod_info.lua',
+    'lua/service.lua', 'lua/ui.lua', 'lua/localization.lua', 'lua/map_markers.lua', 'lua/factory_counters.lua', 'mod_info.lua',
     'hook/lua/SimCallbacks.lua', 'hook/lua/UserSync.lua',
     'hook/lua/ui/game/gamemain.lua',
 }) do assert(loadfile('PlatoonSquadGenerator/' .. path)) end

@@ -10,7 +10,7 @@ do
         Callbacks.SquadAssemblyPlaytest=function(data,units)
             local ok,err=pcall(function()
                 if type(data)~='table' or type(data.action)~='string' then return end
-                service.Request(Runtime,simUtils.GetCurrentCommandSourceArmy(),data.action,SecureUnits(units) or {},data.point)
+                service.Request(Runtime,simUtils.GetCurrentCommandSourceArmy(),data.action,SecureUnits(units) or {},data.point,data)
             end)
             if not ok then WARN('[PSG_PLAYTEST] request_failed: ' .. tostring(err)) end
         end
