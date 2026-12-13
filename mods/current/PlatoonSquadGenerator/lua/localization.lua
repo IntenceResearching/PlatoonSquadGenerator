@@ -541,6 +541,18 @@ local fabric={
         tip_saved_squads='Accepted compositions, including pending changes. Select to open in the editor; save or discard dirty edits first.',
         tip_factories_previous='Previous page of connected factories.',tip_factories_next='Next page of connected factories.'}}
 for language,values in pairs(fabric) do for key,value in pairs(values) do L[language][key]=value end end
+local nativeRouteText={
+    ru={back_to_route='Назад к маршруту',tip_back_to_route='Вернуться к временным ручным настройкам маршрута мода.',native_route_preview='Штатный маршрут',native_route_readonly='Только просмотр; безопасное удержание ещё не готово.',
+        tip_native_route_preview='Автоматический снимок штатной очереди основной фабрики. Не активирует маршрут мода и не удаляет/блокирует команды.',native_route_status='Штатный маршрут (просмотр): %s',native_route_waiting='ожидается снимок',
+        native_route_ok='прочитан; удержание Patrol не готово',native_route_empty='нет команд',
+        native_route_unavailable='чтение недоступно',native_route_overflow='более 32 команд',
+        native_route_unsupported='неподдерживаемая команда',native_route_invalid='неверный снимок',native_route_stale='снимок устарел'},
+    en={back_to_route='Back to route',tip_back_to_route='Return to the interim manual mod route settings.',native_route_preview='Native route',native_route_readonly='Read only; safe interception is not available yet.',
+        tip_native_route_preview='Automatic observation of the main factory rally queue. Does not activate a mod route or delete/block commands.',native_route_status='Native route (preview): %s',native_route_waiting='waiting for sample',
+        native_route_ok='read; safe Patrol hold unavailable',native_route_empty='no commands',
+        native_route_unavailable='read unavailable',native_route_overflow='over 32 commands',
+        native_route_unsupported='unsupported command',native_route_invalid='invalid sample',native_route_stale='sample expired'}}
+for language,values in pairs(nativeRouteText) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en

@@ -4,7 +4,7 @@
 
 Мод для Forged Alliance Forever, который собирает выпускаемых фабриками юнитов в отряды заданного состава и последовательно отправляет готовые комплекты по маршруту игрока.
 
-**[Скачать PlatoonSquadGenerator-17.zip](releases/PlatoonSquadGenerator-17.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
+**[Скачать PlatoonSquadGenerator-18.zip](releases/PlatoonSquadGenerator-18.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
 ## Навигация по репозиторию
 
@@ -36,6 +36,10 @@
 Постоянная папка устанавливаемого мода — **`PlatoonSquadGenerator`**. Номер версии в неё не добавляется; данные релиза задаются в `mods/current/PlatoonSquadGenerator/mod_info.lua`. Архив содержит одну такую папку и её собственную MIT-лицензию с игровым именем автора и ссылкой на профиль GitHub.
 
 **[FAF-MOD-PACKAGING.md](docs/development/FAF-MOD-PACKAGING.md)** — правила структуры, метаданных, лицензирования, упаковки и подготовки к публикации в хранилище FAF.
+
+## Этап реализации 18
+
+Добавлено автоматическое read-only чтение штатного маршрута текущей основной фабрики: ограниченный UI→sim снимок, проверка army/group/revision/entity/возраста и отдельный просмотр принятых точек с command ID. Истёкший снимок не выдаётся за актуальный. Наблюдение не заменяет исполняемый маршрут и не меняет команды юнитов. [Проверки](docs/evidence/version-18.md) · [Точный оставшийся барьер Patrol](docs/research/NATIVE-ROUTE-CONTRACT.md).
 
 ## Этап реализации 17
 

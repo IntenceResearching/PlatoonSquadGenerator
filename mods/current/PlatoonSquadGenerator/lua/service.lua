@@ -26,7 +26,7 @@ function Request(Runtime, source, action, units, point, data)
         WARN('[PSG_PLAYTEST] request_rejected unauthorized_source')
         return
     end
-    LOG('[PSG_PLAYTEST] request action=' .. tostring(action))
+    if action~='native_route_observe' then LOG('[PSG_PLAYTEST] request action=' .. tostring(action)) end
     if not runtime then
         runtime=Runtime.New(); army=source
         ForkThread(function()
@@ -47,9 +47,10 @@ function Request(Runtime, source, action, units, point, data)
     local ok, message=pcall(function() return runtime:Action(source,action,units,point,data) end)
     if not ok then
         local g=runtime.current[source]
-        if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
+        if g and action~='native_route_observe' then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
         message={key='action_failed',args={}}
     end
+    if action=='native_route_observe' then message=nil end
     local requestId=type(data)=='table' and data.requestId or nil
     Publish(message,requestId,requestId and data.groupId or nil)
 end

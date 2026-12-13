@@ -448,6 +448,12 @@ function Create(metadata)
         elseif S.selectedRoute then Send('route_delete',nil,{index=S.selectedRoute}) end
     end)
     Button(page,'save_plans',176,278,164,function() if S.dirty then Send('plans_save',nil,{plans=Copy(S.draft)}) end end)
+    Button(page,'native_route_preview',4,316,332,function() ShowTab('native_route') end)
+    S.pages.native_route=S.Group(S.panel); Size(S.pages.native_route,344,350); Place(S.pages.native_route,S.panel,8,104)
+    S.pages.native_route.Depth:Set(depth+2); S.pages.native_route:DisableHitTest()
+    S.nativePreviewStatus=Text(S.pages.native_route,'',4,4,11); S.Layout.SetWidth(S.nativePreviewStatus,332); S.nativePreviewStatus:SetNewClipToWidth(true)
+    Text(S.pages.native_route,T('native_route_readonly'),4,30,10)
+    Button(S.pages.native_route,'back_to_route',4,282,332,function() ShowTab('route_tab') end)
     page=S.pages.advanced
     Text(page,T('withdraw_hint'),4,0,11)
     Button(page,'release',4,305,164,function() Send('release') end)
@@ -471,6 +477,7 @@ function Create(metadata)
         end
         Send(enabled and 'production_disable' or 'production_enable',nil,args)
     end)
+    S.nativeRouteStatus=Text(page,'',4,122,10); S.Layout.SetWidth(S.nativeRouteStatus,332); S.nativeRouteStatus:SetNewClipToWidth(true)
     S.productionStatus=Text(page,'',4,108,10); S.Layout.SetWidth(S.productionStatus,332); S.productionStatus:SetNewClipToWidth(true)
     Button(page,'release_move',4,144,332,function() Arm('release_move') end)
     Button(page,'disable',4,182,332,S.RemoveGroup)
@@ -488,6 +495,7 @@ function Create(metadata)
         if S.pendingSave or S.dirty then S.notice:SetText(T('dirty')); return end
         S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil; ShowTab('squads')
     end
+    S.nativePointList=List(S.pages.native_route,4,60,320,208,'native_route_preview')
     local feedback={}
     for i=1,3 do feedback[i]=Text(S.panel,'',12,458+(i-1)*14,11); S.Layout.SetWidth(feedback[i],334); feedback[i]:SetNewClipToWidth(true) end
     S.notice={SetText=function(self,text)
@@ -496,7 +504,7 @@ function Create(metadata)
     end}
     S.Render=function()
         local s=S.snapshot
-        S.title:SetText(S.tab=='overview' and 'Fabric Manager' or S.tab=='squads' and 'Squad Editor' or 'Squad Manager')
+        S.title:SetText(S.tab=='overview' and 'Fabric Manager' or S.tab=='squads' and 'Squad Editor' or S.tab=='native_route' and T('native_route_preview') or 'Squad Manager')
         S.panel.Width:Set(S.Layout.ScaleNumber(S.tab=='squads' and S.editorWidth or S.tab=='overview' and S.managerWidth or 360))
         local groupRows={}
         for _,g in ipairs(S.groups) do
@@ -526,6 +534,14 @@ function Create(metadata)
             table.insert(savedRows,T('saved_squad_row',{i,n,plan.repeats or 1}) .. ' | ' .. T(plan.formation or 'GrowthFormation') .. (i==s.planIndex and ' *' or ''))
         end
         Rows(S.savedList,savedRows)
+        local nativeStatus=T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))})
+        S.nativePreviewStatus:SetText(nativeStatus)
+        local nativeRows={}
+        for i,c in ipairs((s.nativeRoute or {}).route or {}) do
+            table.insert(nativeRows,T('waypoint',{i,T(c.action),c.position[1],c.position[3]}) .. ' [ID ' .. c.commandId .. ' ' .. c.nativeType .. ']')
+        end
+        Rows(S.nativePointList,nativeRows)
+        S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
         S.productionStatus:SetText(T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
         if productionButton.label then productionButton.label:SetText(T(s.production and s.production.enabled and 'production_on' or 'production_off')) end
         if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
@@ -567,6 +583,18 @@ function Create(metadata)
         if S.pendingSave then
             S.saveWait=(S.saveWait or 0)+(delta or 0)
             if S.saveWait>=5 then S.pendingSave=false; S.notice:SetText(T('save_timeout')) end
+        end
+        S.nativeReadElapsed=(S.nativeReadElapsed or 0)+(delta or 0)
+        if S.nativeReadElapsed>=1 then
+            S.nativeReadElapsed=0
+            local s=S.snapshot
+            if not S.panel:IsHidden() and not S.dirty and not S.pendingSave and not S.openingGroup and not S.armed
+                and s.id and s.tick and s.entityId and s.revision and s.state~='off' and s.state~='fault' and table.getn(s.plans or {})>0 then
+                local sample=S.routeDiagnostics.CaptureFactory(s,GetFocusArmy(),GetUnitById)
+                sample.action='native_route_observe'; sample.groupId=s.id; sample.expectedRevision=s.revision
+                local ok=pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=sample},true)
+                if not ok then S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_unavailable')})) end
+            end
         end
         S.diagCooldown=math.max(0,(S.diagCooldown or 0)-(delta or 0))
         if S.openingGroup then

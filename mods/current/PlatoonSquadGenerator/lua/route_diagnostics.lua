@@ -5,6 +5,41 @@ local function scalar(value)
     if type(value)=='string' then return string.sub(string.gsub(value,'[^%w_%-]','?'),1,40) end
     return '?'
 end
+-- Bounded UI-to-sim observation. This does NOT authorize deleting/blocking
+-- commands or activate a dispatch route. Never return engine command objects.
+function D.CaptureFactory(snapshot,army,resolve)
+    local out={entityId=snapshot.entityId,observedTick=snapshot.tick,status='unavailable',commands={}}
+    local ok=pcall(function()
+        local u=resolve(snapshot.entityId)
+        if not u or u:IsDead() or u:GetArmy()~=army then return end
+        local q=u:GetCommandQueue()
+        if type(q)~='table' then return end
+        local n=table.getn(q)
+        if n>32 then out.status='overflow'; return end
+        local entries=0
+        for k in pairs(q) do
+            entries=entries+1
+            if entries>32 or type(k)~='number' or k<1 or k>n or k~=math.floor(k) then out.status='invalid'; return end
+        end
+        if entries~=n then out.status='invalid'; return end
+        for i=1,n do
+            local c=q[i]
+            if type(c)~='table' or (c.type~='Move' and c.type~='FormMove' and c.type~='Patrol' and c.type~='FormPatrol') then out.status='unsupported'; out.commands={}; return end
+            if c.target or c.Target or c.entityId or type(c.position)~='table' then out.status='unsupported'; out.commands={}; return end
+            local p=c.position
+            if type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID)
+                or type(p[1])~='number' or p[1]~=p[1] or math.abs(p[1])>8192
+                or type(p[3])~='number' or p[3]~=p[3] or math.abs(p[3])>8192 then
+                out.status='invalid'; out.commands={}; return
+            end
+            table.insert(out.commands,{type=c.type,ID=c.ID,position={p[1],0,p[3]}})
+        end
+        out.status=n==0 and 'empty' or 'ok'
+    end)
+    if not ok then out.status='unavailable'; out.commands={} end
+    if out.status~='ok' then out.commands={} end
+    return out
+end
 function D.Emit(snapshot,army,resolve,write)
     local rows=0
     local function inspect(id,role,limit)

@@ -580,12 +580,51 @@ end
 function Methods:ClearSquads(g)
     if g.production then g.production.enabled=false; g.production.status='off'; g.production.retired=true end
     g.plans={}; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
+    g.nativeObservation=nil
     g.route={}; g.completed=false
     g.released=g.released+size(g.units); g.units={}
     for _,rec in ipairs(g.factories) do rec.collectPending=false end
     g.revision=(g.revision or 0)+1; self:Activate(g)
     -- No Issue*, pause, repeat or Guard calls: factory state belongs to player.
     return Msg('squads_cleared')
+end
+-- A validated observation is still not proof of inheritance/ownership of a
+-- candidate's commands. Keep it separate from g.route and all Issue* paths.
+function Methods:ObserveNativeRoute(g,data)
+    if g.fault or size(g.plans)==0 then return nil end
+    local tick=GetGameTick()
+    if self.lastNativeObservation and tick-self.lastNativeObservation<10 then return nil end
+    self.lastNativeObservation=tick
+    if data.entityId~=g.root:GetEntityId() or type(data.observedTick)~='number'
+        or data.observedTick~=data.observedTick or data.observedTick~=math.floor(data.observedTick)
+        or data.observedTick<0 or data.observedTick<tick-30 or data.observedTick>tick then return nil end
+    if g.nativeObservation and data.observedTick<=g.nativeObservation.observedTick then return nil end
+    local status=data.status
+    if status~='ok' and status~='empty' and status~='unavailable' and status~='overflow' and status~='unsupported' and status~='invalid' then return nil end
+    local commands=data.commands
+    if type(commands)~='table' then return nil end
+    local n=size(commands)
+    if n>32 or (status~='ok' and n~=0) or (status=='ok' and n==0) then return nil end
+    local entries=0
+    for k in pairs(commands) do
+        entries=entries+1
+        if entries>32 or type(k)~='number' or k<1 or k>n or k~=math.floor(k) then return nil end
+    end
+    if entries~=n then return nil end
+    local route={}; local ids={}
+    for _,c in ipairs(commands) do
+        if type(c)~='table' or (c.type~='Move' and c.type~='FormMove' and c.type~='Patrol' and c.type~='FormPatrol')
+            or type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID) or ids[c.ID]
+            or c.target or c.Target or c.entityId then return nil end
+        local point=checkedPoint(c.position)
+        if not point then return nil end
+        ids[c.ID]=true
+        table.insert(route,{action=(c.type=='Patrol' or c.type=='FormPatrol') and 'patrol' or 'move',position=point,commandId=c.ID,nativeType=c.type})
+    end
+    g.nativeObservation={status=status,entityId=data.entityId,sourceRevision=g.revision,observedTick=data.observedTick,receivedTick=tick,route=route}
+    -- No configuration revision bump: passive observations cannot conflict with
+    -- an independent composition draft or restart production.
+    return nil
 end
 function Methods:Action(army, action, units, point, data)
     data=data or {}
@@ -596,6 +635,10 @@ function Methods:Action(army, action, units, point, data)
         addressed=self:FindGroup(army,data.groupId)
         if not addressed then return Msg('group_unavailable') end
         if data.expectedRevision~=nil and data.expectedRevision~=addressed.revision then return Msg('revision_conflict') end
+    end
+    if action=='native_route_observe' then
+        if not addressed or data.expectedRevision~=addressed.revision then return nil end
+        return self:ObserveNativeRoute(addressed,data)
     end
     if action=='group_open' then
         if not addressed then return Msg('group_unavailable') end
@@ -650,7 +693,7 @@ function Methods:Action(army, action, units, point, data)
     if not g or not g.enabled then return Msg('m08') end
     if action == 'disable' then
         if g.production then g.production.enabled=false; g.production.status='off' end
-        g.enabled=false; g.units={}
+        g.enabled=false; g.units={}; g.nativeObservation=nil
         for _, rec in ipairs(g.factories) do rec.pending=nil end
         return Msg('m09')
     end
@@ -814,12 +857,18 @@ function Methods:Snapshot(army,groupId)
     elseif size(g.template)==0 then step='step_template'
     elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
-    local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
+    local out={id=g.id,tick=GetGameTick(),state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
         discoveryStatus=g.discoveryStatus or 'waiting',
         production=g.production and {enabled=g.production.enabled,status=g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
         revision=g.revision,cycleList=g.cycleList~=false,completed=g.completed==true,
         step=step, fault=g.fault, faultFactory=g.faultFactory, faultRoot=g.faultRoot, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}
+    out.nativeRoute={status='waiting',route={},canIntercept=false}
+    if g.nativeObservation then
+        out.nativeRoute=self:Copy(g.nativeObservation)
+        out.nativeRoute.canIntercept=false
+        if GetGameTick()-g.nativeObservation.observedTick>30 then out.nativeRoute.status='stale'; out.nativeRoute.route={} end
+    end
     out.diagnosticUnits={}
     for _,e in ipairs(g.units) do
         if own(e.object,g.army) then
