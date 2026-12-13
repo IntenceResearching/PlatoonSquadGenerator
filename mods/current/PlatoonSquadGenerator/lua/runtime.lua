@@ -256,6 +256,11 @@ function Methods:Configure(army, f)
 end
 -- A rally move is the only command this layer owns before dispatch. A different
 -- observed queue releases the candidate instead of clearing player orders.
+-- rallyQueue is a READ filter for phase tracking only: it never justifies
+-- clearing or replacing a queue. Dispatch requires an EMPTY queue (see
+-- queueEmpty below): a single Move to the rally point cannot be proven to be
+-- the inherited approach rather than a manual order to the same point, so it
+-- is awaited until consumed instead of cleared.
 local function rallyQueue(u, p)
     local q = queue(u)
     if size(q) == 0 then return true end
@@ -264,6 +269,27 @@ local function rallyQueue(u, p)
     return type(c.x) == 'number' and type(c.z) == 'number'
         and math.abs(c.x-p[1]) < 0.5 and math.abs(c.z-p[3]) < 0.5
         and (c.commandType == 2 or c.commandType == 4)
+end
+-- No-preemption dispatch gate: only an empty queue is dispatchable without
+-- touching player orders. Any non-empty queue (inherited approach, inherited
+-- Patrol tail, or manual order) blocks formation dispatch for that unit.
+local function queueEmpty(u)
+    return size(queue(u)) == 0
+end
+-- Read-only queue signature for diagnostics (types + coordinates, bounded).
+-- Never used for control decisions; enables in-game probes D1-D6/P1-P9.
+local function queueSignature(u)
+    local q = queue(u)
+    local parts = {}
+    for i = 1, math.min(4, size(q)) do
+        local c = q[i]
+        if type(c) == 'table' then
+            table.insert(parts, tostring(c.commandType) .. ':' .. tostring(c.x) .. ',' .. tostring(c.z))
+        else
+            table.insert(parts, 'malformed')
+        end
+    end
+    return size(q) .. '[' .. table.concat(parts, '|') .. ']'
 end
 function Methods:Radius(g)
     local n=0
@@ -311,6 +337,16 @@ function Methods:TickGroup(g)
                 keep=false; g.released=g.released+1
                 self:Trace(g,'native_rally_timeout',u)
             end
+            -- Read-only baseline diagnostics: log queue transitions (bounded by
+            -- Trace budget). No Issue* calls; never used for control.
+            if keep then
+                local sig = queueSignature(u)
+                if e.lastQueueSig ~= sig then
+                    e.lastQueueSig = sig
+                    self:Trace(g,'queue_observed',u)
+                    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=queue_observed unit=' .. tostring(u:GetEntityId()) .. ' phase=' .. tostring(e.phase) .. ' queue=' .. sig)
+                end
+            end
         end
         if keep then table.insert(kept,e) end
     end
@@ -318,28 +354,46 @@ function Methods:TickGroup(g)
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
+    local blockedNonEmpty = 0
     for _, e in ipairs(g.units) do
         if e.phase == 'rally' and distance(position(e.object),g.rally) <= radius^2
-            and rallyQueue(e.object,g.rally) and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
-            if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
-            counts[e.blueprint] = (counts[e.blueprint] or 0)+1
-            table.insert(chosen,e.object); selected[e.object]=true
+            and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
+            if queueEmpty(e.object) then
+                if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
+                counts[e.blueprint] = (counts[e.blueprint] or 0)+1
+                table.insert(chosen,e.object); selected[e.object]=true
+            elseif rallyQueue(e.object,g.rally) then
+                -- Approach still in progress (single rally Move). Wait for the
+                -- engine to consume it; do not clear or append formation orders
+                -- behind an unproven queue.
+                blockedNonEmpty = blockedNonEmpty + 1
+            end
         end
     end
     if not g.lastReadiness or GetGameTick()-g.lastReadiness>=100 then
         g.lastReadiness=GetGameTick()
         local parts={}
         for _,t in ipairs(g.template) do table.insert(parts,t.blueprint .. ':' .. tostring(counts[t.blueprint] or 0) .. '/' .. tostring(t.count)) end
-        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)))
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)) .. ' blocked_nonempty=' .. tostring(blockedNonEmpty))
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
+    -- Race guard: re-verify emptiness immediately before issuing. If any
+    -- chosen unit gained a queue entry since selection (manual order, Stop,
+    -- or late inheritance), abort the whole batch without touching queues.
+    for _, u in ipairs(chosen) do
+        if not queueEmpty(u) then
+            self:Trace(g,'dispatch_aborted_queue_changed',u)
+            return
+        end
+    end
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     g.units=kept
-    -- Only verified empty/native-rally queues were admitted. Retired before
-    -- clearing the remaining approach so congestion cannot block departure.
-    IssueClearCommands(chosen)
+    -- No-preemption: chosen queues are verified EMPTY. Issue formation orders
+    -- directly without IssueClearCommands, which would erase any manual order
+    -- (including Stop type 1) that arrived after selection. Explicit
+    -- release_move remains the only path that clears, by user request.
     for _, step in ipairs(route) do
         if step.action == 'patrol' then IssueFormPatrol(chosen,step.position,g.formation,0)
         else IssueFormMove(chosen,step.position,g.formation,0) end
@@ -524,7 +578,7 @@ function Methods:Metrics(g)
         metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
         local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
         metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=metrics.radius^2 and rallyQueue(e.object,g.rally) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
+        if e.phase=='rally' and g.rally and distance(position(e.object),g.rally)<=metrics.radius^2 and queueEmpty(e.object) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
     end
     metrics.missing={}; metrics.items={}
     for _,t in ipairs(g.template) do

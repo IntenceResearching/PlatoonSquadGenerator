@@ -16,11 +16,18 @@ class NativeRallyTests(unittest.TestCase):
         self.assertTrue(self.ev('assistant.guard==root'))
         self.assertEqual(self.ev('table.getn(calls)'),0)
 
-    def test_moving_congested_units_depart_without_exact_arrival_or_idle(self):
+    def test_moving_congested_units_wait_for_empty_queue_without_clear(self):
+        # No-preemption (PR20 §7): a non-empty approach queue cannot be proven
+        # inherited vs manual, so dispatch waits for the engine to consume it
+        # instead of clearing. Congested units depart only after empty.
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
           a.pos={34,0,50}; b.pos={50,0,68}; now=30; rt:Tick(); rt:Tick()''')
+        self.assertEqual(self.ev('g.sent'),0)
+        self.assertEqual(self.ev('table.getn(cleared)'),0)
+        self.assertEqual(self.ev('table.getn(calls)'),0)
+        self.runlua('a.q={}; b.q={}; rt:Tick()')
         self.assertEqual(self.ev('g.sent'),1)
-        self.assertEqual(self.ev('table.getn(cleared)'),2)
+        self.assertEqual(self.ev('table.getn(cleared)'),0)
         self.assertEqual(self.ev('calls[1][1]'),'move')
         self.assertEqual(self.ev('table.getn(calls)'),2)
 
