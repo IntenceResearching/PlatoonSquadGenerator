@@ -10,9 +10,9 @@ end
 local lastStatusWarning=false
 local function Publish(message)
     if not runtime or not army then return end
-    local ok,snapshot,counters=pcall(function() return runtime:Snapshot(army),runtime:Counters(army) end)
+    local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army),runtime:Counters(army),runtime:Groups(army) end)
     if ok then
-        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,message=message}
+        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message}
         lastStatusWarning=false
     else
         if not lastStatusWarning or GetGameTick()-lastStatusWarning>=100 then

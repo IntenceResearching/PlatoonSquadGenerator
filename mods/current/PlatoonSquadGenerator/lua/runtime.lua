@@ -121,6 +121,7 @@ function Methods:Copy(value)
     local out={}; for k,v in pairs(value) do out[k]=self:Copy(v) end; return out
 end
 function Methods:Wanted(g,bp)
+    if g.completed then return false end
     for _,plans in ipairs({g.plans,g.pendingPlans or {}}) do
         for _,plan in ipairs(plans) do for _,item in ipairs(plan.items) do
             if item.blueprint==bp then return true end
@@ -144,7 +145,12 @@ function Methods:Advance(g)
     else
         g.planRepeat=g.planRepeat+1
         if g.planRepeat>(g.plans[g.planIndex].repeats or 1) then
-            g.planRepeat=1; g.planIndex=math.mod(g.planIndex,size(g.plans))+1
+            g.planRepeat=1
+            if g.planIndex<size(g.plans) then g.planIndex=g.planIndex+1
+            elseif g.cycleList==false then
+                g.completed=true; g.paused=true
+                g.released=g.released+size(g.units); g.units={}
+            else g.planIndex=1 end
         end
     end
     self:Activate(g)
@@ -200,8 +206,10 @@ function Methods:SavePlans(g,plans,immediate)
     for _,item in ipairs(first.items) do if g.required[item.blueprint]~=item.count then same=false end end
     if same and size(self:Route(g))==0 then immediate=true end
     -- Keep an in-progress composition stable; new sequence starts after dispatch.
-    if not immediate and size(g.units)>0 and size(g.template)>0 then g.pendingPlans=clean; return Msg('plans_pending') end
-    g.plans=clean; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1; self:Activate(g)
+    if not immediate and not g.completed and size(g.units)>0 and size(g.template)>0 then g.pendingPlans=clean; g.revision=(g.revision or 0)+1; return Msg('plans_pending') end
+    g.plans=clean; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
+    if g.completed then g.paused=false end
+    g.completed=false; g.revision=(g.revision or 0)+1; self:Activate(g)
     local kept={}
     for _,e in ipairs(g.units) do if self:Wanted(g,e.blueprint) then table.insert(kept,e) else g.released=g.released+1 end end
     g.units=kept
@@ -241,7 +249,8 @@ function Methods:Configure(army, f)
     self.nextId = self.nextId + 1
     local g = {id=self.nextId, army=army, root=f, enabled=true, paused=false,
         required={}, template=template, units={}, factories={}, route={},
-        sent=0, released=0, skipped=0, formation='GrowthFormation'}
+        sent=0, released=0, skipped=0, formation='GrowthFormation',
+        cycleList=true, completed=false, revision=1}
     g.plans={}
     if size(template)>0 then g.plans={{items=template,repeats=1,formation=g.formation}} end
     g.planIndex=1; g.planRepeat=1
@@ -355,9 +364,49 @@ function Methods:Tick()
         if not ok then self:Fail(g, tostring(err)) end
     end
 end
+-- Explicit group addressing prevents delayed UI operations hitting current[army].
+function Methods:FindGroup(army,id)
+    if type(id)~='number' or id~=math.floor(id) then return nil end
+    for _,g in ipairs(self.groups) do
+        if g.id==id and g.army==army and g.enabled and own(g.root,army) then return g end
+    end
+end
+function Methods:ClearSquads(g)
+    g.plans={}; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
+    g.route={}; g.completed=false
+    g.released=g.released+size(g.units); g.units={}
+    for _,rec in ipairs(g.factories) do rec.pending=nil end
+    g.revision=(g.revision or 0)+1; self:Activate(g)
+    -- No Issue*, pause, repeat or Guard calls: factory state belongs to player.
+    return Msg('squads_cleared')
+end
 function Methods:Action(army, action, units, point, data)
     data=data or {}
     if type(units) ~= 'table' then return Msg('m06') end
+    if type(data)~='table' then return Msg('invalid_plan') end
+    local addressed=nil
+    if data.groupId~=nil then
+        addressed=self:FindGroup(army,data.groupId)
+        if not addressed then return Msg('group_unavailable') end
+        if data.expectedRevision~=nil and data.expectedRevision~=addressed.revision then return Msg('revision_conflict') end
+    end
+    if action=='group_open' then
+        if not addressed then return Msg('group_unavailable') end
+        self.current[army]=addressed; return Msg('opened',{addressed.id})
+    end
+    if action=='cycle_list' or action=='squads_clear' or action=='sequence_restart' then
+        if not addressed or data.expectedRevision==nil then return Msg('revision_conflict') end
+        if action=='squads_clear' then return self:ClearSquads(addressed) end
+        if action=='cycle_list' then
+            if type(data.value)~='boolean' then return Msg('invalid_plan') end
+            addressed.cycleList=data.value; addressed.revision=addressed.revision+1
+            return Msg(data.value and 'cycle_enabled' or 'cycle_disabled')
+        end
+        if not addressed.completed or addressed.fault or size(addressed.plans)==0 then return Msg('restart_unavailable') end
+        addressed.completed=false; addressed.paused=false; addressed.planIndex=1; addressed.planRepeat=1
+        addressed.revision=addressed.revision+1; self:Activate(addressed)
+        return Msg('started')
+    end
     if action=='power' then
         if size(units)==1 and own(units[1],army) and factory(units[1]) then
             local rec=self.bindings[units[1]]
@@ -367,6 +416,7 @@ function Methods:Action(army, action, units, point, data)
         local current=self.current[army]
         if not current or not current.enabled then return Msg('m07') end
         if current.fault then return Msg('fault',{current.fault}) end
+        if current.completed then return Msg('restart_unavailable') end
         current.paused=not current.paused
         return Msg(current.paused and 'paused' or 'started')
     end
@@ -381,7 +431,7 @@ function Methods:Action(army, action, units, point, data)
         if size(units) ~= 1 then return Msg('m07') end
         return self:Configure(army,units[1])
     end
-    local g = self.current[army]
+    local g = addressed or self.current[army]
     if not g or not g.enabled then return Msg('m08') end
     if action == 'disable' then
         g.enabled=false; g.units={}
@@ -418,6 +468,7 @@ function Methods:Action(army, action, units, point, data)
         if type(data.index)=='number' and data.index>=1 and data.index<=size(route) and data.index==math.floor(data.index) then table.remove(route,data.index) end
         return Msg('m24')
     elseif action == 'toggle' then
+        if g.completed then return Msg('restart_unavailable') end
         g.paused=not g.paused
         return Msg(g.paused and 'paused' or 'started')
     elseif action == 'bind' then
@@ -533,7 +584,7 @@ function Methods:Metrics(g)
         if pool.arrived<t.count then table.insert(metrics.missing,{blueprint=t.blueprint,count=t.count-pool.arrived}) end
         table.insert(metrics.items,{blueprint=t.blueprint,count=pool.tracked,required=t.count,ready=pool.arrived})
     end
-    metrics.reason=g.fault and 'fault' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or 'dispatch_ready'
+    metrics.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or 'dispatch_ready'
     return metrics
 end
 function Methods:Snapshot(army)
@@ -546,7 +597,8 @@ function Methods:Snapshot(army)
     elseif size(g.template)==0 then step='step_template'
     elseif size(self:Route(g))==0 then step='step_route'
     elseif g.paused then step='step_start' end
-    local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.paused and 'paused' or 'running',
+    local out={id=g.id,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
+        revision=g.revision,cycleList=g.cycleList~=false,completed=g.completed==true,
         step=step, fault=g.fault, faultFactory=g.faultFactory, faultRoot=g.faultRoot, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}
     out.sharedRoute=self:Copy(g.route)
@@ -568,7 +620,33 @@ function Methods:Snapshot(army)
             for _,item in ipairs(live) do if g.required[item.blueprint]~=item.count then out.queueDiff=true end end
         end
     end
-    out.reason=g.fault and 'fault' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or out.ready<out.total and 'waiting_units' or 'dispatch_ready'
+    out.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or out.ready<out.total and 'waiting_units' or 'dispatch_ready'
+    return out
+end
+function Methods:Groups(army)
+    local out={}
+    for _,g in ipairs(self.groups) do
+        if g.army==army and g.enabled and own(g.root,army) then
+            local factories={}
+            for _,rec in ipairs(g.factories) do
+                if own(rec.object,army) then
+                    local bp=rec.object:GetBlueprint(); local hash=bp.CategoriesHash or {}
+                    table.insert(factories,{entityId=rec.object:GetEntityId(),blueprintId=bp.BlueprintId,
+                        role=rawequal(rec.object,g.root) and 'root' or 'assistant',
+                        connected=self:GuardValid(rec),
+                        tier=hash.EXPERIMENTAL and 'EXP' or hash.TECH3 and 'T3' or hash.TECH2 and 'T2' or 'T1',
+                        kind=hash.AIR and 'air' or hash.NAVAL and 'naval' or 'land'})
+                end
+            end
+            table.sort(factories,function(a,b) return a.entityId<b.entityId end)
+            table.insert(out,{id=g.id,revision=g.revision,rootEntityId=g.root:GetEntityId(),
+                rootBlueprintId=g.root:GetBlueprint().BlueprintId,factories=factories,
+                assistants=math.max(0,size(factories)-1),squads=size(g.pendingPlans or g.plans),
+                cycleList=g.cycleList~=false,completed=g.completed==true,
+                status=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
+                planIndex=g.planIndex,planRepeat=g.planRepeat,sent=g.sent})
+        end
+    end
     return out
 end
 function Methods:Counters(army)

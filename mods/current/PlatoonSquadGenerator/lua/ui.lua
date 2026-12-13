@@ -2,7 +2,7 @@
 local S={panel=false,armed=false,swallowed=false,
     snapshot={state='none',items={},route={},plans={},catalogue={}},
     draft={},dirty=false,draftGroup=false,planIndex=1,selectedBlueprint=false,
-    selectedRoute=false,routeOwn=false,tab='overview',Render=false,confirmImmediate=false}
+    groups={},selectedRoute=false,routeOwn=false,tab='groups',Render=false,confirmImmediate=false}
 local function T(key,args) return S.L.Text(key,args,S.language) end
 local function Copy(value)
     if type(value)~='table' then return value end
@@ -13,6 +13,9 @@ local function Send(action,point,extra)
         for _,plan in ipairs((extra or {}).plans or {}) do
             if table.getn(plan.items or {})==0 then S.notice:SetText(T('empty_plan')); return end
         end
+    end
+    if S.openingGroup and action~='focus' and action~='group_open' then
+        S.notice:SetText(T('group_loading')); return
     end
     local args=extra or {}; args.action=action; args.point=point
     if action~='focus' then S.armed=false end
@@ -79,9 +82,16 @@ end
 function Update(payload)
     if not S.panel or not payload or payload.army~=GetFocusArmy() then return end
     S.snapshot=payload.snapshot or S.snapshot
+    S.groups=payload.groups or S.groups
+    if S.openingGroup and S.snapshot.id==S.openingGroup then S.tab='overview'; S.openingGroup=false end
+    if S.openingGroup and payload.message then
+        if payload.message.key=='opened' and S.snapshot.id==S.openingGroup then S.tab='overview'; S.openingGroup=false
+        elseif payload.message.key=='group_unavailable' or payload.message.key=='revision_conflict' then S.openingGroup=false end
+    end
     if payload.message and payload.message.key=='m05' then S.tab=(S.snapshot.total or 0)==0 and 'squads' or 'route_tab' end
-    if payload.message and (payload.message.key=='plans_saved' or payload.message.key=='plans_pending' or payload.message.key=='plans_deleted') then S.dirty=false end
+    if payload.message and (payload.message.key=='plans_saved' or payload.message.key=='plans_pending' or payload.message.key=='plans_deleted' or payload.message.key=='squads_cleared') then S.dirty=false end
     if S.draftGroup~=S.snapshot.id then
+        S.confirmClearGroup=false; S.confirmRemoveGroup=false
         S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1; S.routeOwn=false
     end
     if not S.dirty then S.draft=Copy(S.snapshot.plans or {}); S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))) end
@@ -124,7 +134,7 @@ function Create(metadata)
         c:EnableHitTest(); c:UseAlphaHitTest(false)
         c.OnClick=function()
             local ok,err=pcall(fn)
-            if not ok then WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
+            if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
         end
         Help(c,key)
         return c
@@ -152,19 +162,39 @@ function Create(metadata)
     visibility.Top:Set(function() return S.panel.Top()-S.Layout.ScaleNumber(32) end)
     local powerButton=Button(S.panel,'power',8,34,344,function() if S.snapshot.state=='fault' then Send('repair') else Send('power') end end)
     S.pages={}
-    for i,name in ipairs({'overview','squads','route_tab','advanced'}) do
+    for i,name in ipairs({'groups','overview','squads','route_tab','advanced'}) do
         local key=name
-        Button(S.panel,key,8+(i-1)*87,67,84,function() ShowTab(key) end)
+        Button(S.panel,key,8+(i-1)*69,67,67,function() ShowTab(key) end)
         local page=S.Group(S.panel); Size(page,344,330); Place(page,S.panel,8,104); page.Depth:Set(depth+2); page:DisableHitTest(); S.pages[key]=page
     end
     local cardIcons={}
     local iconSignature=false
-    local page=S.pages.overview
+    local page=S.pages.groups
+    S.groupList=List(page,4,4,320,238,'groups')
+    S.groupList.OnClick=function(self,row)
+        if S.dirty then S.notice:SetText(T('dirty')); return end
+        local g=S.groups[row+1]; if not g then return end
+        local unit=GetUnitById(g.rootEntityId)
+        if not unit or unit:IsDead() or unit:GetArmy()~=GetFocusArmy() then S.notice:SetText(T('group_unavailable')); return end
+        S.confirmRemoveGroup=false; S.confirmClearGroup=false
+        SelectUnits({unit}); S.openingGroup=g.id; S.openWait=0; Send('group_open',nil,{groupId=g.id})
+    end
+    Button(page,'add_group',4,250,332,function()
+        if S.dirty then S.notice:SetText(T('dirty')); return end
+        Send('configure')
+    end)
+    Button(page,'remove_group',4,286,332,function()
+        if not S.snapshot.id or S.dirty then S.notice:SetText(T('dirty')); return end
+        if not S.confirmRemoveGroup then S.confirmRemoveGroup=true; S.notice:SetText(T('confirm_remove_group')); return end
+        S.confirmRemoveGroup=false; Send('disable',nil,{groupId=S.snapshot.id,expectedRevision=S.snapshot.revision})
+    end)
+    page=S.pages.overview
     S.summary={}
-    for i=1,8 do S.summary[i]=Text(page,'',4,8+(i-1)*25,i==1 and 17 or 12); S.Layout.SetWidth(S.summary[i],334); S.summary[i]:SetNewClipToWidth(true) end
+    for i=1,4 do S.summary[i]=Text(page,'',4,8+(i-1)*25,i==1 and 17 or 12); S.Layout.SetWidth(S.summary[i],334); S.summary[i]:SetNewClipToWidth(true) end
     local primary=Button(page,'next_step',4,278,336,function()
         local s=S.snapshot
-        if s.state=='fault' then Send('repair')
+        if s.completed then Send('sequence_restart',nil,{groupId=s.id,expectedRevision=s.revision})
+        elseif s.state=='fault' then Send('repair')
         elseif not s.id or s.state=='off' then Send('power')
         elseif (s.total or 0)==0 then ShowTab('squads')
         elseif not s.rally then Arm('rally')
@@ -252,14 +282,23 @@ function Create(metadata)
     Button(page,'release',4,305,332,function() Send('release') end)
     Button(page,'bind',4,30,332,function() Send('bind') end)
     Button(page,'rally',4,68,332,function() Arm('rally') end)
-    Button(page,'clear',4,106,332,function() Send('clear') end)
+    Button(page,'squads_clear',4,106,332,function()
+        if S.dirty then S.notice:SetText(T('dirty')); return end
+        if S.confirmClearGroup~=S.snapshot.id then S.confirmClearGroup=S.snapshot.id; S.notice:SetText(T('confirm_clear_squads')); return end
+        S.confirmClearGroup=false
+        Send('squads_clear',nil,{groupId=S.snapshot.id,expectedRevision=S.snapshot.revision})
+    end)
     Button(page,'release_move',4,144,332,function() Arm('release_move') end)
     Button(page,'disable',4,182,332,function() Send('disable') end)
-    Text(page,T('sequence_hint'),4,230,11)
+    local cycleButton=Button(page,'cycle_list',4,218,332,function()
+        local s=S.snapshot
+        Send('cycle_list',nil,{groupId=s.id,expectedRevision=s.revision,value=not s.cycleList})
+    end)
     Button(page,'apply_now',4,265,332,function()
         if not S.confirmImmediate then S.confirmImmediate=true; S.notice:SetText(T('apply_warning')); return end
         S.confirmImmediate=false; Send('plans_save',nil,{plans=Copy(S.draft),immediate=true})
     end)
+    S.factoryList=List(S.pages.overview,4,115,320,90,'factory_list')
     local feedback={}
     for i=1,3 do feedback[i]=Text(S.panel,'',12,458+(i-1)*14,11); S.Layout.SetWidth(feedback[i],334); feedback[i]:SetNewClipToWidth(true) end
     S.notice={SetText=function(self,text)
@@ -268,8 +307,23 @@ function Create(metadata)
     end}
     S.Render=function()
         local s=S.snapshot
+        local groupRows={}
+        for _,g in ipairs(S.groups) do
+            table.insert(groupRows,'#' .. g.id .. ' ' .. tostring(g.rootBlueprintId) .. ' | ' .. T('state_' .. g.status) .. ' | ' .. T('group_counts',{g.assistants,g.squads}))
+        end
+        Rows(S.groupList,groupRows)
+        local factoryRows={}
+        for _,g in ipairs(S.groups) do
+            if g.id==s.id then
+                for _,f in ipairs(g.factories or {}) do
+                    table.insert(factoryRows,'#' .. f.entityId .. ' ' .. tostring(f.blueprintId) .. ' ' .. tostring(f.tier) .. ' ' .. T('factory_' .. f.kind))
+                end
+            end
+        end
+        Rows(S.factoryList,factoryRows)
+        if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
         if powerButton.label then powerButton.label:SetText(T(s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
-        if primary.label then primary.label:SetText(T(s.state=='fault' and 'repair' or (not s.id or s.state=='off') and 'enable_label' or (s.total or 0)==0 and 'create_label' or not s.rally and 'rally' or table.getn(s.route or {})==0 and 'route_label' or s.state=='paused' and 'resume_label' or 'edit_label')) end
+        if primary.label then primary.label:SetText(T(s.completed and 'restart_list' or s.state=='fault' and 'repair' or (not s.id or s.state=='off') and 'enable_label' or (s.total or 0)==0 and 'create_label' or not s.rally and 'rally' or table.getn(s.route or {})==0 and 'route_label' or s.state=='paused' and 'resume_label' or 'edit_label')) end
         local lines={s.id and T('plan_progress',{s.planIndex or 1,s.arrived or 0,s.total or 0}) or T('step_configure')}
         if s.id then table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure')) end
         if s.state=='fault' then table.insert(lines,T(s.faultRoot and 'root_connection' or 'assistant_connection',{s.faultFactory or '?',s.entityId or '?'}))
@@ -319,12 +373,16 @@ function Create(metadata)
         PagesVisible()
         TreeVisible(settings,not S.panel:IsHidden() and S.tab=='squads' and S.editorDetails==true)
     end
-    ShowTab('overview'); S.notice:SetText(T('step_configure'))
+    ShowTab('groups'); S.notice:SetText(T('step_configure'))
     -- Follow explicitly selected registered factories, without enrolling others,
     -- changing selection, scanning the world, or appropriating control groups.
     local elapsed=0; local lastSelection=false
     S.panel:SetNeedsFrameUpdate(true)
     S.panel.OnFrame=function(self,delta)
+        if S.openingGroup then
+            S.openWait=(S.openWait or 0)+(delta or 0)
+            if S.openWait>=5 then S.openingGroup=false; S.notice:SetText(T('group_unavailable')) end
+        end
         elapsed=elapsed+(delta or 0); if elapsed<.3 then return end; elapsed=0
         local units=GetSelectedUnits() or {}
         local id=table.getn(units)==1 and units[1]:GetEntityId() or false
@@ -352,6 +410,6 @@ function Create(metadata)
             end
         end
     end
-    S.panel.OnDestroy=function() S.Tooltip.DestroyMouseoverDisplay(); S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
+    S.panel.OnDestroy=function() S.openingGroup=false; S.Tooltip.DestroyMouseoverDisplay(); S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
     LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version))
 end

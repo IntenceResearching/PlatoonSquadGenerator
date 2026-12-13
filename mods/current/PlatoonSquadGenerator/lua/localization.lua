@@ -400,6 +400,50 @@ L.ru.root_connection='Главная #%s: должна быть вашей, бе
 L.en.root_connection='Main #%s: must be yours, without Guard.'
 L.ru.assistant_connection='Помощник #%s: нужен прямой Guard на #%s.'
 L.en.assistant_connection='Assistant #%s: direct Guard on #%s required.'
+L.ru.auto_panel='Squad Manager'; L.en.auto_panel='Squad Manager'
+L.ru.group_loading='Ожидаем открытия группы.'; L.en.group_loading='Waiting for group to open.'
+L.ru.factory_list='Фабрики'; L.en.factory_list='Factories'
+L.ru.factory_air='Воздух'; L.en.factory_air='Air'
+L.ru.factory_land='Земля'; L.en.factory_land='Land'
+L.ru.factory_naval='Море'; L.en.factory_naval='Naval'
+L.ru.tip_factory_list='Основная и подключённые фабрики: ID, blueprint, тир и тип. Составы редактируются отдельно.'
+L.en.tip_factory_list='Main and connected factories: ID, blueprint, tier and type. Squad compositions are edited separately.'
+L.ru.groups='Группы'; L.en.groups='Groups'
+L.ru.add_group='Добавить выбранную фабрику'; L.en.add_group='Add selected factory'
+L.ru.remove_group='Удалить текущую группу'; L.en.remove_group='Remove current group'
+L.ru.confirm_remove_group='Удалить группу? Нажмите ещё раз. Игровые приказы не меняются.'
+L.en.confirm_remove_group='Remove group? Click again. Game orders stay unchanged.'
+L.ru.group_counts='Помощников: %s; сквадов: %s'; L.en.group_counts='Helpers: %s; squads: %s'
+L.ru.cycle_list='Повтор списка'; L.en.cycle_list='List cycle'
+L.ru.cycle_on='Повтор списка: ВКЛ'; L.en.cycle_on='List cycle: ON'
+L.ru.cycle_off='Повтор списка: ВЫКЛ'; L.en.cycle_off='List cycle: OFF'
+L.ru.squads_clear='Очистить все сквады'; L.en.squads_clear='Clear all squads'
+L.ru.confirm_clear_squads='Очистить все сквады? Нажмите ещё раз. Штатные приказы и очередь сохраняются.'
+L.en.confirm_clear_squads='Clear all squads? Click again. Native orders and build queue are preserved.'
+L.ru.restart_list='Запустить список заново'; L.en.restart_list='Restart list'
+L.ru.tip_groups='Все зарегистрированные группы. Выбор строки выделяет главную фабрику и открывает её состояние.'
+L.en.tip_groups='Registered groups. Select a row to select the main factory and open its status.'
+L.ru.tip_add_group='Выделите одну свою главную фабрику. Регистрация не меняет Guard и очередь.'
+L.en.tip_add_group='Select one owned main factory. Registration preserves Guard and queue.'
+L.ru.tip_remove_group='Удаляет текущую группу после подтверждения. Приказы юнитов и фабрик не меняются.'
+L.en.tip_remove_group='Remove current group after confirmation. Unit and factory orders stay unchanged.'
+L.ru.tip_cycle_list='Цикл всего списка, не штатный repeat фабрики. При выключении выполняется весь оставшийся проход.'
+L.en.tip_cycle_list='Whole-list cycle, not native factory repeat. Disabling finishes the entire current pass.'
+L.ru.tip_squads_clear='Удаляет составы и служебные маршруты, отпускает сборы без приказов. Штатные очередь, rally и Guard сохраняются.'
+L.en.tip_squads_clear='Delete squads and internal routes, release tracking without orders. Native queue, rally and Guard stay intact.'
+-- Manager execution states (same dictionaries as existing native tooltips).
+local manager={
+    ru={completed='Список выполнен',state_completed='Список выполнен',
+        group_unavailable='Группа недоступна. Обновите список.',revision_conflict='Данные группы изменились. Обновите редактор.',
+        squads_cleared='Сквады очищены. Приказы юнитов и фабрик не изменены.',
+        cycle_enabled='Цикл списка включён.',cycle_disabled='Цикл выключен: завершим весь текущий список.',
+        restart_unavailable='Для завершённого списка используйте явный повторный запуск.'},
+    en={completed='List completed',state_completed='List completed',
+        group_unavailable='Group unavailable. Refresh the list.',revision_conflict='Group changed. Refresh the editor.',
+        squads_cleared='Squads cleared. Unit and factory orders unchanged.',
+        cycle_enabled='List cycle enabled.',cycle_disabled='Cycle disabled: finish this entire list.',
+        restart_unavailable='Use explicit restart for a completed list.'}}
+for language,values in pairs(manager) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en
