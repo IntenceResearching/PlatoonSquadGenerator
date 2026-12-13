@@ -7,9 +7,19 @@ local function Authorized(source)
     for _, brain in pairs(ArmyBrains) do if brain.Human then n=n+1 end end
     return n==1
 end
+local lastStatusWarning=false
 local function Publish(message)
     if not runtime or not army then return end
-    Sync.SquadAssemblyPlaytest={army=army, snapshot=runtime:Snapshot(army), counters=runtime:Counters(army), message=message}
+    local ok,snapshot,counters=pcall(function() return runtime:Snapshot(army),runtime:Counters(army) end)
+    if ok then
+        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,message=message}
+        lastStatusWarning=false
+    else
+        if not lastStatusWarning or GetGameTick()-lastStatusWarning>=100 then
+            WARN('[PSG_PLAYTEST] status_failed: ' .. tostring(snapshot)); lastStatusWarning=GetGameTick()
+        end
+        Sync.SquadAssemblyPlaytest={army=army,message={key='status_unavailable',args={}}}
+    end
 end
 function Request(Runtime, source, action, units, point, data)
     if not Authorized(source) then

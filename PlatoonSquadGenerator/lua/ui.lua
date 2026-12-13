@@ -9,13 +9,27 @@ local function Copy(value)
     local out={}; for k,v in pairs(value) do out[k]=Copy(v) end; return out
 end
 local function Send(action,point,extra)
+    if action=='plans_save' then
+        for _,plan in ipairs((extra or {}).plans or {}) do
+            if table.getn(plan.items or {})==0 then S.notice:SetText(T('empty_plan')); return end
+        end
+    end
     local args=extra or {}; args.action=action; args.point=point
     if action~='focus' then S.armed=false end
     LOG('[PSG_PLAYTEST_UI] send action=' .. action)
     SimCallback({Func='SquadAssemblyPlaytest',Args=args},true)
 end
 local function Name(bp)
-    local definition=__blueprints and __blueprints[bp]
+    if not S.nameIndex then
+        S.nameIndex={}
+        for key,definition in pairs(__blueprints or {}) do
+            if type(definition)=='table' then
+                local id=type(definition.BlueprintId)=='string' and definition.BlueprintId or key
+                if type(id)=='string' then S.nameIndex[id]=definition end
+            end
+        end
+    end
+    local definition=S.nameIndex[bp]
     if definition then return LOC(definition.Description or (definition.General or {}).UnitName or bp) end
     return bp
 end
@@ -57,6 +71,11 @@ function Update(payload)
         S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1; S.routeOwn=false
     end
     if not S.dirty then S.draft=Copy(S.snapshot.plans or {}); S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))) end
+    if S.addAfterEnable and S.snapshot.id and S.snapshot.state~='off' then
+        S.addAfterEnable=false
+        if table.getn(S.draft)==0 then table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.dirty=true end
+        S.planIndex=1
+    elseif S.addAfterEnable and payload.message and not S.snapshot.id then S.addAfterEnable=false end
     S.markers:Update(S.snapshot,payload.army)
     S.counters:Update(payload.counters or {},payload.army)
     S.Render()
@@ -130,20 +149,24 @@ function Create(metadata)
     S.planList=List(page,4,20,320,54)
     S.planList.OnClick=function(self,row) S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil or false; S.Render() end
     Button(page,'add_plan',4,78,106,function()
+        if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
         if table.getn(S.draft)>=16 then return end
         table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.planIndex=table.getn(S.draft); Changed()
     end)
     Button(page,'up',118,78,102,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
     Button(page,'down',228,78,108,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
     S.catalogueList=List(page,4,112,174,94)
-    S.catalogueList.OnClick=function(self,row) S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]; S.Render() end
+    S.catalogueList.OnClick=function(self,row) S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]; S.Render()
+        if S.selectedBlueprint then S.notice:SetText(T('type_selected',{Name(S.selectedBlueprint)})) else S.notice:SetText(T('catalogue_empty')) end end
     S.icon=S.Bitmap(page); Size(S.icon,42,42); Place(S.icon,page,192,112); S.icon.Depth:Set(depth+3); S.icon:DisableHitTest()
     Button(page,'minus',240,114,42,function()
-        if not Plan() or not S.selectedBlueprint then return end
+        if not Plan() then S.notice:SetText(T('add_plan_first')); return end
+        if not S.selectedBlueprint then S.notice:SetText(T('select_type_first')); return end
         for i,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count-1; if item.count==0 then table.remove(Plan().items,i) end; Changed(); return end end
     end)
     Button(page,'plus',288,114,42,function()
-        if not Plan() or not S.selectedBlueprint then return end
+        if not Plan() then S.notice:SetText(T('add_plan_first')); return end
+        if not S.selectedBlueprint then S.notice:SetText(T('select_type_first')); return end
         for _,item in ipairs(Plan().items) do if item.blueprint==S.selectedBlueprint then item.count=item.count+1; Changed(); return end end
         table.insert(Plan().items,{blueprint=S.selectedBlueprint,count=1}); Changed()
     end)
@@ -235,10 +258,12 @@ function Create(metadata)
         for i,plan in ipairs(S.draft) do
             local parts={}
             for _,item in ipairs(plan.items) do table.insert(parts,Name(item.blueprint) .. ' x' .. item.count) end
-            table.insert(rows,tostring(i) .. '. ' .. table.concat(parts,' / ') .. '  [x' .. plan.repeats .. ']')
+            table.insert(rows,tostring(i) .. '. ' .. (table.getn(parts)>0 and table.concat(parts,' / ') or T('empty_plan')) .. '  [x' .. plan.repeats .. ']')
         end
         Rows(S.planList,rows)
-        rows={}; for _,bp in ipairs(s.catalogue or {}) do table.insert(rows,Name(bp)) end; Rows(S.catalogueList,rows)
+        rows={}; for _,bp in ipairs(s.catalogue or {}) do table.insert(rows,Name(bp)) end
+        if table.getn(rows)==0 then table.insert(rows,T('catalogue_empty')) end
+        Rows(S.catalogueList,rows)
         rows={}; if Plan() then for _,item in ipairs(Plan().items) do table.insert(rows,Name(item.blueprint) .. ' x' .. item.count) end end
         Rows(S.compositionList,rows)
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))

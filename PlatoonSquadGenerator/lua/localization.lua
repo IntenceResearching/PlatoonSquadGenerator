@@ -264,6 +264,16 @@ L.en={
     ["wide"]="Wide",
     ["withdraw_hint"]="Withdrawal removes selected gathering units",
 }
+L.ru.add_plan_first='Сначала добавьте или выберите состав.'
+L.en.add_plan_first='Add or select a composition first.'
+L.ru.select_type_first='Выберите тип в левом списке, затем нажмите +.'
+L.en.select_type_first='Select a type in the left list, then press +.'
+L.ru.catalogue_empty='Нет доступных типов. Включите группу; при ошибке пришлите game.log.'
+L.en.catalogue_empty='No available types. Enable a group; report game.log if this persists.'
+L.ru.type_selected='Выбрано: %s. Кнопка + добавляет в состав.'
+L.en.type_selected='Selected: %s. Press + to add to the composition.'
+L.ru.status_unavailable='Не удалось обновить каталог/статус. Это ошибка мода; подробности в game.log.'
+L.en.status_unavailable='Catalogue/status update failed. This is a mod error; see game.log.'
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en

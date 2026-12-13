@@ -384,3 +384,22 @@ class PlaytestUITests(unittest.TestCase):
           buttons['Ещё']:OnClick(); assert(selectedIcon.hidden)
           Update({army=1}); assert(selectedIcon.hidden)
         """)
+
+    def test_empty_catalogue_and_add_unit_explain_missing_input(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={}}})
+          buttons['+ Состав']:OnClick(); buttons['+']:OnClick()
+          assert(string.find(lists[1].rows[1],'Пустой состав',1,true))
+          assert(string.find(lists[2].rows[1],'Нет доступных типов',1,true))
+          found=false
+          for _,c in ipairs(labels) do if string.find(c.text or '', 'Выберите тип',1,true) then found=true end end
+          assert(found)
+          buttons['Применить']:OnClick(); assert(table.getn(sent)==0)
+        """)
+
+    def test_add_composition_on_unregistered_selected_factory_requests_enable(self):
+        self.runlua("""buttons['+ Состав']:OnClick(); assert(sent[1].Args.action=='power')
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
+          assert(table.getn(lists[1].rows)==1)
+          lists[2]:OnClick(0); buttons['+']:OnClick(); buttons['Применить']:OnClick()
+          assert(sent[2].Args.action=='plans_save' and sent[2].Args.plans[1].items[1].blueprint=='tank')
+        """)

@@ -155,7 +155,12 @@ function Methods:Advance(g)
     g.units=kept
 end
 function Methods:Buildable(g,bp)
-    for _,rec in ipairs(g.factories) do if rec.object:CanBuild(bp) then return true end end
+    if type(bp)~='string' or string.len(bp)==0 or string.len(bp)>64 then return false end
+    for _,rec in ipairs(g.factories) do
+        -- Invalid/mod-removed definitions must not abort the whole Sync.
+        local ok,result=pcall(function() return rec.object:CanBuild(bp) end)
+        if ok and result then return true end
+    end
     return false
 end
 function Methods:SavePlans(g,plans,immediate)
@@ -204,11 +209,22 @@ function Methods:SavePlans(g,plans,immediate)
 end
 function Methods:Catalogue(g)
     if g.catalogue then return self:Copy(g.catalogue) end
-    local list={}
-    for bp,definition in pairs(__blueprints or {}) do
-        if definition.CategoriesHash and definition.CategoriesHash.MOBILE and self:Buildable(g,bp) then table.insert(list,bp) end
+    local list,seen={},{}
+    -- FAF can index __blueprints numerically as well as by aliases. The key
+    -- is not a unit ID. Prefer the definition's canonical BlueprintId.
+    for key,definition in pairs(__blueprints or {}) do
+        if type(definition)=='table' and definition.CategoriesHash and definition.CategoriesHash.MOBILE then
+            local bp=definition.BlueprintId
+            if type(bp)~='string' and type(key)=='string' then bp=key end
+            if type(bp)=='string' and not seen[bp] then
+                seen[bp]=true
+                if self:Buildable(g,bp) then table.insert(list,bp) end
+            end
+        end
     end
-    table.sort(list); g.catalogue=list; return self:Copy(list)
+    table.sort(list); g.catalogue=list
+    LOG('[PSG_PLAYTEST] group=' .. g.id .. ' catalogue_units=' .. size(list))
+    return self:Copy(list)
 end
 function Methods:Configure(army, f)
     if not own(f, army) or not factory(f) or f:GetGuardedUnit() then

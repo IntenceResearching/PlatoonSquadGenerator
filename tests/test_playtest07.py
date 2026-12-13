@@ -128,3 +128,44 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         self.runlua("rt:Fail(g,'factory_or_guard_changed'); result=rt:Action(1,'power',{root})")
         self.assertEqual(self.ev('result.key'),'fault')
         self.assertTrue(self.ev('g.paused'))
+
+    def test_numeric_blueprint_registry_uses_canonical_ids_not_numeric_keys(self):
+        self.runlua("""__blueprints={
+            [3699]={BlueprintId='tank',CategoriesHash={MOBILE=true}},
+            [3700]={BlueprintId='scout',CategoriesHash={MOBILE=true}},
+            tank_alias={BlueprintId='tank',CategoriesHash={MOBILE=true}},
+            [3701]={BlueprintId='missing',CategoriesHash={MOBILE=true}},
+            [3702]={CategoriesHash={MOBILE=true}},
+            prop='not a unit',
+          }
+          function root:CanBuild(bp)
+            assert(type(bp)=='string','numeric key sent to engine')
+            if bp=='missing' then error('Unknown unit blueprint id') end
+            return bp=='tank' or bp=='scout'
+          end
+          list=rt:Catalogue(g)
+          assert(table.getn(list)==2 and list[1]=='scout' and list[2]=='tank')
+          result=rt:Action(1,'plans_save',{},nil,{plans={{items={{blueprint=list[2],count=3}},repeats=1}}})
+          assert(result.key=='plans_saved' and g.required.tank==3)
+        """)
+
+    def test_invalid_engine_blueprint_cannot_fault_group_during_validation(self):
+        self.runlua("""function root:CanBuild(bp) error('Unknown unit blueprint id') end
+          result=rt:Action(1,'plans_save',{},nil,{plans={{items={{blueprint='bogus',count=1}},repeats=1}}})
+          assert(result.key=='invalid_plan' and not g.fault)
+          assert(not rt:Buildable(g,3699))
+        """)
+
+    def test_service_numeric_registry_publishes_catalogue_and_visible_error_on_failure(self):
+        from test_playtest_runtime import MOD
+        self.lua.execute((MOD/'lua/service.lua').read_text())
+        self.runlua("""__blueprints={[3699]={BlueprintId='tank',CategoriesHash={MOBILE=true}}}
+          Request(Runtime,1,'power',{root})
+          assert(Sync.SquadAssemblyPlaytest.snapshot.catalogue[1]=='tank')
+          local original=Runtime.New
+          function Runtime.New() error('not used') end
+          -- A non-catalogue status failure must also surface to the player.
+          function root:GetBlueprint() error('status probe') end
+          Request(Runtime,1,'focus',{root})
+          assert(Sync.SquadAssemblyPlaytest.message.key=='status_unavailable')
+        """)
