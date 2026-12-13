@@ -12,13 +12,15 @@
 2. `UIRP_PostGlow = 8` — штатный render pass, а `SetRenderPass` находится на базовом `Control`, от которого наследуется `Text`. Следовательно, применение pass к `Text` допустимо по API. Это **не** доказывает, что конкретный текст v12 реально появляется в игре.
 3. `WorldView:Project(Vector)` возвращает `Vector2` в **control space**, не координаты мира и не гарантированно координаты корневого `GetFrame(0)`. Штатные метки прибавляют результат к началу `WorldView`; при корневом parent нужны перенос начала viewport, проверка его границ и правильное преобразование offsets для LayoutHelpers.
 4. Основной вид — `WorldCamera`; split-view добавляет `WorldCamera2`; Multihead может добавить `CameraHead2`; `MiniMap` тоже зарегистрирован, но штатные метки его исключают. Нельзя выбирать «первый» элемент `pairs(GetWorldViews())` и считать его главным.
-5. В FAF `layouthelpers.lua` версии `f643861f…` строки 318 и 371 действительно вызывают `parent.Right()` и `parent.Top()` внутри отложенных LazyVar-функций. Ошибка `Right/Top (a nil value)` означает, что в соответствующий вызов пришёл объект без этого поля **в момент вычисления**. Без стека это не устанавливает, какой модуль передал объект, и не доказывает tooltip, уничтоженный parent или ошибку closure.
+5. Переданный log подтверждает сессию PSG v11 и четыре предупреждения LazyVar (два `Top`, два `Right`). При игре на commit `f643861f…` строки FAF `layouthelpers.lua` 318/371 соответствуют вызовам `parent.Right()`/`parent.Top()` в отложенных closure. Ошибка означает, что соответствующее поле было nil в момент вызова. Stack в log заканчивается на `LayoutHelpers` → `Control` → `LazyVar`; definition-site помечен заглушкой. Он не называет модуль/контрол и не доказывает tooltip, уничтоженный parent или конкретную ошибку closure.
 
 ### Ограничение по целевым артефактам
 
-В проверенном checkout (`HEAD=fbf7335ba82e73a270acce46a358033d263bbfd3`) нет `map_markers.lua`, `factory_counters.lua`, сборки/архива версии 12 или `game_28264023.log`. Текущий [`PlatoonSquadGenerator/mod_info.lua`](../PlatoonSquadGenerator/mod_info.lua#L1-L3) указывает версию 5. Единственный отслеживаемый игровой лог здесь — `game_28263638.log`: он сообщает `PSG_PLAYTEST_UI ready version=9` и игру FAF 3841 на commit `f643861f1a37c4f7d72d66582d7cd495c442a515` ([лог, строки 1127 и 2080](../game_28263638.log#L1127)). В нём есть отдельные повторяющиеся ошибки `IsHidden` в старом коде v9 ([строки 2329–2348](../game_28263638.log#L2329)); это **не** приложенный лог v11 и не доказательство причины наблюдения v11.
+В проверенном checkout (`HEAD=fbf7335ba82e73a270acce46a358033d263bbfd3`) нет `map_markers.lua`, `factory_counters.lua` или сборки/архива версии 12. Текущий [`PlatoonSquadGenerator/mod_info.lua`](../PlatoonSquadGenerator/mod_info.lua#L1-L3) указывает версию 5. Единственный игровой лог, отслеживаемый Git, — `game_28263638.log`: он относится к версии 9 и сообщает FAF 3841 на commit `f643861f1a37c4f7d72d66582d7cd495c442a515` ([лог, строки 1127 и 2080](../game_28263638.log#L1127)); его повторяющиеся ошибки `IsHidden` не смешиваются с v11.
 
-Поэтому факты «в v11 видно три точки в панели, но нет подписей», два `LayoutHelpers`-сообщения и перечисленные изменения v12 принимаются здесь только как сведения из запроса. Я не приписываю им несуществующий стек и не делаю вывод, что v12 исправлена или сломана. Нужны точные два файла v12 (либо её zip) и, если доступен, сам `game_28264023.log`, чтобы закончить code-level часть.
+После подготовки первой версии отчёта пользователь приложил `/tmp/arena-coding-uploads/game_28264023.log`. Подтверждено: в нём указаны Client 2026.11.2 и Game 3841 (строки 1–2), FAF commit `f643861f1a37c4f7d72d66582d7cd495c442a515` (строка 1127) и `PSG_PLAYTEST_UI ready version=11` (строка 2079). SHA-256 входного файла: `931472e87536440a429447626ffe3d40644bec5fcbd2e83da10ea87eab09216f`. Raw log не копируется в PR: он содержит посторонние данные о клиенте/других модах; ниже зафиксированы только релевантные строки. Лог подтверждает runtime-ошибки v11, но не содержит изображения экрана и не сериализует полный список точек, поэтому само визуальное наблюдение остаётся сообщённым пользователем, а не доказанным этим текстовым логом.
+
+Исходники v12 по-прежнему отсутствуют. Изменения v12 (root `GetFrame(0)`, `PostGlow=8`, Group 1×1 и два обновления 30 Гц) здесь считаются заявленными изменениями из запроса, пока не появятся сами файлы. Следовательно, можно уточнить выводы по логу v11, но нельзя завершить code-level аудит реализации v12 или заявить, что её рендеринг исправлен.
 
 ## База исходников FAF
 
@@ -95,11 +97,28 @@ FAF ведёт реестр `MapControls`, индексированный по `
 
 ([`layouthelpers.lua`, строки 310–378](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/layouthelpers.lua#L310-L378)). `LazyVar:SetFunction` сохраняет функцию для вычисления значения; когда LazyVar dirty/не закэширован, она вызывается позже ([`lazyvar.lua`, строки 41–86 и 129–169](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/lazyvar.lua#L41-L86)). Поэтому ошибка может проявиться после создания связи, а не в строке первоначального вызова helper.
 
-**Вывод, который поддержан текстом ошибки:** если приложенный лог использует именно этот Lua-файл/тот же line mapping, соответствующее поле parent (`Right` или `Top`) было `nil` в момент исполнения closure. Helper не проверяет тип parent и рассчитывает на Maui `Control` с этими LazyVars. Это совместимо с неверным объектом, изменённой ссылкой/closure или lifetime-проблемой; само сообщение не выбирает причину.
+#### Что именно подтверждает приложенный log v11
+
+- `PSG_PLAYTEST_UI ready version=11` есть в строке 2079; запуск — FAF 3841 / commit `f643861f1a37c4f7d72d66582d7cd495c442a515`.
+- Перед первым `send action=patrol` (строка 2364) записаны четыре `Evaluating LazyVar failed`: `Top` на строках 2242 и 2284, `Right` на 2263 и 2294. Ключевые строки оригинала:
+
+```text
+2242 ... control.lua(39) ... layouthelpers.lua(371): attempt to call field `Top' (a nil value)
+2263 ... control.lua(38) ... layouthelpers.lua(318): attempt to call field `Right' (a nil value)
+2284 ... layouthelpers.lua(371): attempt to call field `Top' (a nil value)
+2294 ... layouthelpers.lua(318): attempt to call field `Right' (a nil value)
+```
+
+В первых двух сообщениях stack проходит через `control.lua(39)`/`control.lua(38)`, затем в указанную строку `layouthelpers.lua`.
+- Для данного SHA `control.lua` 39 вычисляет `Bottom` через `self.Top()`, а 38 — `Right` через `self.Left()` ([`control.lua`, строки 35–41](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/maui/control.lua#L35-L41)). Значит, это сбой в графе зависимостей LazyVar конкретного Maui layout-control, а не случайный текст без связи с Maui layout. Но эти строки не идентифицируют сам control или исходный вызов helper.
+- В stack напечатано `Stack trace from definition: [Set lazyvar.ExtendedErrorMessages for extra trace info]`: definition-site не сохранён. Поиск по полному приложенному файлу не находит ни `map_markers.lua`, ни `factory_counters.lua`. Поэтому log подтверждает runtime-ошибки, но не связывает их именно с этими двумя модулями и не даёт диагноз «destroyed parent»/tooltip/closure.
+- В текстовом журнале есть три `send action=patrol` (2364, 2368, 2372) и два `response=point_set` (2367, 2374), но нет сериализованного финального списка маршрута или факта видимости подписей. Это не подтверждает и не опровергает наблюдение игрока о трёх пунктах в панели.
+
+**Вывод, который поддержан самим логом и source:** в момент вызова closure поле `Top`/`Right` отсутствовало на объекте, который helper ожидал использовать как parent. Это может быть неподходящий объект либо closure/lifetime-ситуация; сам stack не выбирает между ними. Ошибки зафиксированы до действий добавления Patrol-точек, поэтому они не следуют за этими кликами; их связь с инициализацией UI/самими маркерами остаётся неизвестной.
 
 **Tooltips:** stock tooltip кода на этом SHA позиционирует окно относительно parent и читает `parent.Top()/Right()` ([`tooltip.lua`, строки 95–123](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/tooltip.lua#L95-L123)), но в этом пути вызывает `AtHorizontalCenterIn`/`AtLeftTopIn`, а не `AnchorToRight` или `AtVerticalCenterIn`. Если у штатного tooltip parent отсутствовал бы `Top/Right`, часть прямых чтений ошиблась бы в `tooltip.lua`, а не автоматически объяснила бы именно два callsite `layouthelpers.lua`. Третий-party tooltip/другая layout-ветка, которая вызывает эти helpers с неподходящим объектом, **может** дать такой симптом; доказательства, что именно она участвовала, нет.
 
-Без стека `game_28264023.log` нельзя приписать эти сообщения tooltip, `map_markers.lua`, `factory_counters.lua` или конкретному closure. Текущего кода v12 нет, поэтому проверить цикл захвата `view`, повторное переопределение `OnFrame`/`HandleEvent`, ссылки на destroyed parents и порядок teardown невозможно. Минимальная проверка в v12: на каждом layout binding фиксировать имя/type и parent на момент установки; отдельно логировать создание/уничтожение view; перед пересозданием уничтожать controls и bindings старого поколения. Не маскировать эти ошибки `pcall` без устранения неверного parent.
+В приложенном `game_28264023.log` есть общий stack через `LayoutHelpers`, `Control` и `LazyVar`, но нет definition-site (он явно заменён заглушкой) и нет путей `map_markers.lua`/`factory_counters.lua`. Поэтому нельзя приписать эти сообщения tooltip, конкретному модулю или конкретному closure. Текущего кода v12 нет, поэтому проверить цикл захвата `view`, повторное переопределение `OnFrame`/`HandleEvent`, ссылки на destroyed parents и порядок teardown невозможно. Минимальная проверка в v12: на каждом layout binding фиксировать имя/type и parent на момент установки; отдельно логировать создание/уничтожение view; перед пересозданием уничтожать controls и bindings старого поколения. Не маскировать эти ошибки `pcall` без устранения неверного parent.
 
 ## Нагрузка, события и Sync
 
@@ -136,7 +155,7 @@ FAF ведёт реестр `MapControls`, индексированный по `
 
 ## Минимальные предложения перед финальной проверкой
 
-1. **Источник/артефакт:** приложить два исходных файла v12 (и `mod_info.lua`/zip для идентификации версии); приложить `game_28264023.log`, если он должен быть частью аудита.
+1. **Источник/артефакт:** приложить два исходных файла v12 (и `mod_info.lua`/zip для идентификации версии). Лог v11 уже изучен как conversation attachment; SHA-256 приведён выше, но raw log намеренно не добавлен в Git.
 2. **Проекция:** на каждый вид, где нужна метка, вычислять `view:Project(worldPosition)`, переносить на `view.Left()/Top()`, затем в координаты его `GetRootFrame()`; учитывать размеры текста и clip по прямоугольнику именно view. Для layout-helper offsets делить пиксельный offset на `GetPixelScaleFactor()` один раз.
 3. **Pass/driver:** `Text:SetRenderPass(UIRP_PostGlow)` — допустимый API-кандидат; для Group-driver явно ставить `SetNeedsFrameUpdate(true)`. Не считать `1×1` доказательством scheduling/render.
 4. **Teardown:** делать idempotent cleanup: прекратить запрос frame updates, разрушить child markers/labels, удалить ссылки/handler wrappers, затем освободить owner/control; новый view должен получать только один набор handlers и объектов.
