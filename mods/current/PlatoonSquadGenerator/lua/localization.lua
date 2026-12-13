@@ -413,7 +413,7 @@ L.ru.add_group='Добавить выбранную фабрику'; L.en.add_gr
 L.ru.remove_group='Удалить текущую группу'; L.en.remove_group='Remove current group'
 L.ru.confirm_remove_group='Удалить группу? Нажмите ещё раз. Игровые приказы не меняются.'
 L.en.confirm_remove_group='Remove group? Click again. Game orders stay unchanged.'
-L.ru.group_counts='Помощников: %s; сквадов: %s'; L.en.group_counts='Helpers: %s; squads: %s'
+L.ru.group_counts='Фабрик-помощников: %s; сквадов: %s'; L.en.group_counts='Assistant factories: %s; squads: %s'
 L.ru.cycle_list='Повтор списка'; L.en.cycle_list='List cycle'
 L.ru.cycle_on='Повтор списка: ВКЛ'; L.en.cycle_on='List cycle: ON'
 L.ru.cycle_off='Повтор списка: ВЫКЛ'; L.en.cycle_off='List cycle: OFF'
@@ -529,6 +529,18 @@ local manager={
         cycle_enabled='List cycle enabled.',cycle_disabled='Cycle disabled: finish this entire list.',
         restart_unavailable='Use explicit restart for a completed list.'}}
 for language,values in pairs(manager) do for key,value in pairs(values) do L[language][key]=value end end
+local fabric={
+    ru={no_factories='Нет подключённых фабрик',saved_squads='Сохранённые сквады',saved_squad_row='#%s · юнитов: %s · повторов: %s',
+        open_editor='Редактор сквадов',factory_disconnected='связь нарушена',factories_previous='‹ Ф',factories_next='Ф ›',
+        tip_open_editor='Открывает черновик точных составов. Сам по себе не сохраняет и не заказывает юнитов.',
+        tip_saved_squads='Принятые составы (включая отложенные). Выбор открывает состав в редакторе; грязный черновик сначала сохраните или отмените.',
+        tip_factories_previous='Предыдущая страница подключённых фабрик.',tip_factories_next='Следующая страница подключённых фабрик.'},
+    en={no_factories='No connected factories',saved_squads='Saved squads',saved_squad_row='#%s · units: %s · repeats: %s',
+        open_editor='Squad editor',factory_disconnected='disconnected',factories_previous='‹ F',factories_next='F ›',
+        tip_open_editor='Open the exact-composition draft. Does not save or order units by itself.',
+        tip_saved_squads='Accepted compositions, including pending changes. Select to open in the editor; save or discard dirty edits first.',
+        tip_factories_previous='Previous page of connected factories.',tip_factories_next='Next page of connected factories.'}}
+for language,values in pairs(fabric) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en

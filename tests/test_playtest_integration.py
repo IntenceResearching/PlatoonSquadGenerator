@@ -196,7 +196,7 @@ class PlaytestUITests(unittest.TestCase):
             dispatch(x,y,{Type='ButtonRelease',Modifiers={Left=true}})
           end
           local layout={}
-          function layout.ScaleNumber(n) return math.floor(n*0.8) end
+          function layout.ScaleNumber(n) return math.floor(n*(__testScale or 0.8)) end
           function layout.SetWidth(c,w) c.Width:Set(layout.ScaleNumber(w)) end
           function layout.SetDimensions(c,w,h) c.Width:Set(layout.ScaleNumber(w)); c.Height:Set(layout.ScaleNumber(h)) end
           function layout.AtLeftTopIn(c,p,x,y)
@@ -261,6 +261,7 @@ class PlaytestUITests(unittest.TestCase):
           end
         ''')
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
+        self.lua.execute('frame.Width:Set(%s); __testScale=%s' % (getattr(self,'fixture_width',1568),getattr(self,'fixture_scale',0.8)))
         self.lua.execute("Create({name='Platoon Squad Generator',version=8,location='/mod'})")
 
     def ev(self, text): return self.lua.eval(text)

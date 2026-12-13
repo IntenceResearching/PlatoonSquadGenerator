@@ -8,9 +8,9 @@ local function Authorized(source)
     return n==1
 end
 local lastStatusWarning=false
-local function Publish(message,requestId)
+local function Publish(message,requestId,groupId)
     if not runtime or not army then return end
-    local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army),runtime:Counters(army),runtime:Groups(army) end)
+    local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army,groupId),runtime:Counters(army),runtime:Groups(army) end)
     if ok then
         Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId}
         lastStatusWarning=false
@@ -50,5 +50,6 @@ function Request(Runtime, source, action, units, point, data)
         if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
         message={key='action_failed',args={}}
     end
-    Publish(message,type(data)=='table' and data.requestId or nil)
+    local requestId=type(data)=='table' and data.requestId or nil
+    Publish(message,requestId,requestId and data.groupId or nil)
 end

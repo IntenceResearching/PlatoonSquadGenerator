@@ -803,8 +803,9 @@ function Methods:Metrics(g)
     metrics.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or 'dispatch_ready'
     return metrics
 end
-function Methods:Snapshot(army)
+function Methods:Snapshot(army,groupId)
     local g=self.current[army]
+    if groupId~=nil then g=self:FindGroup(army,groupId) end
     if not g then return {state='none',step='step_configure',route={},items={}} end
     local step='step_running'
     if not g.enabled then step='step_configure'
