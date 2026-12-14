@@ -340,26 +340,50 @@ end
 -- Native route recovery from an inherited queue. The engine copies the
 -- factory rally queue onto every built unit, so the patrol tail of any tracked
 -- unit is the authoritative native route. This needs no UI round-trip and no
--- editor route: the player sets rally/Patrol with stock commands only.
+-- editor route: the player sets rally/Patrol/Attack with stock commands only.
+--
+-- Supported command types (from FAF lua/sim/commands/shared.lua):
+--   Move(2) FormMove(4)  Attack(10) FormAttack(11)
+--   Patrol(16) FormPatrol(18)  AggressiveMove(35) FormAggressiveMove(36)
+--
+-- Entity-targeted commands (order.target is set) CANNOT be reproduced as group
+-- orders: the target entity may not exist for the squad, may be enemy/neutral,
+-- and re-issuing the stored position would silently convert an entity attack
+-- into a ground attack. They are skipped, and the caller logs the limitation.
 local function routeFromQueue(q, rally)
-    -- The inherited queue is [move-off, rally approach, patrol tail...]. Only
-    -- the patrol tail is the player's route; the approach is stock departure
+    -- The inherited queue is [move-off, rally approach, route tail...]. Only
+    -- the route tail is the player's route; the approach is stock departure
     -- and must never be re-issued as a dispatch route.
     local start=nil
     for i=1,size(q) do
         local c=q[i]
-        if type(c)=='table' and (c.commandType==16 or c.commandType==18) then start=i; break end
+        if type(c)=='table' then
+            local kind=c.commandType
+            if kind==16 or kind==18 or kind==10 or kind==11 or kind==35 or kind==36 then
+                start=i; break
+            end
+        end
     end
-    if not start then return {} end
+    if not start then return {}, 0 end
     local route={}
+    local skipped=0
     for i=start,size(q) do
         local c=q[i]
-        if type(c)=='table' and type(c.x)=='number' and type(c.z)=='number' then
+        if type(c)=='table' then
             local kind=c.commandType
-            if kind==16 or kind==18 then
-                table.insert(route,{action='patrol',position={c.x,0,c.z}})
-            elseif kind==2 or kind==4 then
-                table.insert(route,{action='move',position={c.x,0,c.z}})
+            -- Entity-targeted: skip (attack-entity, guard, repair, etc.)
+            if c.target then
+                skipped=skipped+1
+            elseif type(c.x)=='number' and type(c.z)=='number' then
+                if kind==16 or kind==18 then
+                    table.insert(route,{action='patrol',position={c.x,0,c.z}})
+                elseif kind==10 or kind==11 then
+                    table.insert(route,{action='attack',position={c.x,0,c.z}})
+                elseif kind==35 or kind==36 then
+                    table.insert(route,{action='aggressiveMove',position={c.x,0,c.z}})
+                elseif kind==2 or kind==4 then
+                    table.insert(route,{action='move',position={c.x,0,c.z}})
+                end
             end
         end
     end
@@ -369,19 +393,25 @@ local function routeFromQueue(q, rally)
     -- cycle (the squad would never return to the rally). The group FormMove to
     -- the rally handles assembly; the first patrol entry starts the loop, which
     -- correctly includes the rally as a waypoint.
-    return route
+    return route, skipped
 end
 -- Read the factory's own command queue directly in the sim. This is the
--- freshest possible source of the factory's current Patrol route: zero latency,
--- same tick. When the player adds, moves or removes patrol points, they appear
--- here immediately. Returns nil if the queue cannot be read (not a table or
--- error), an empty table if readable but no patrol commands, or a non-empty
--- route table if patrol/move commands are present.
+-- freshest possible source of the factory's current route: zero latency,
+-- same tick. When the player adds, moves or removes patrol/attack points, they
+-- appear here immediately. Returns nil if the queue cannot be read (not a table
+-- or error), an empty table if readable but no route commands, or a non-empty
+-- route table if route commands are present.
 function Methods:FactoryRoute(g)
     if not g.root or not own(g.root, g.army) then return nil end
     local ok, q = pcall(function() return g.root:GetCommandQueue() end)
     if not ok or type(q) ~= 'table' then return nil end
-    return routeFromQueue(q, g.rally)
+    local route, skipped = routeFromQueue(q, g.rally)
+    if skipped > 0 then
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id)
+            .. ' event=entity_target_skipped source=factory count=' .. tostring(skipped)
+            .. ' note=entity_targeted_commands_cannot_be_reproduced_as_group_orders')
+    end
+    return route
 end
 function Methods:Route(g)
     local plan=g.plans[g.planIndex]
@@ -391,16 +421,22 @@ function Methods:Route(g)
     -- to the native factory route.
     if route and size(route)>0 then return route end
     -- Factory's live command queue: zero latency, same tick. PRIMARY source
-    -- for the native route. If the factory has patrol commands, they reflect
-    -- the current Patrol -- even if it changed one tick ago.
+    -- for the native route. If the factory has route commands, they reflect
+    -- the current Patrol/Attack -- even if it changed one tick ago.
     local factory=self:FactoryRoute(g)
     if factory and size(factory)>0 then
         g.nativeRouteCache=self:Copy(factory)
         return factory
     end
-    -- UI observation: ~1s latency (frame polling + sync layer). Backup when
-    -- the factory queue has no patrol commands (e.g. the factory stores patrol
-    -- outside its command queue in some engine builds). Only accepted if fresh.
+    -- If the factory queue is READABLE but has no route commands (empty table,
+    -- not nil), the route was deleted. Do NOT fall back to stale sources
+    -- (baseline, old UI observation). The squad waits for a new route.
+    if factory ~= nil then
+        return route
+    end
+    -- Factory queue not readable (nil: factory dead/captured/etc.). Fall back
+    -- to other sources with known staleness.
+    -- UI observation: ~1s latency (frame polling + sync layer). Only if fresh.
     local obs=g.nativeObservation
     if obs and obs.status=='ok' and size(obs.route)>0
         and GetGameTick()-obs.observedTick<=30 then
@@ -413,7 +449,11 @@ function Methods:Route(g)
     -- The limitation is accepted because no fresher source is available.
     for _,e in ipairs(g.units) do
         if self:OwnedQueue(e.baseline) then
-            local native=routeFromQueue(e.baseline, g.rally)
+            local native, skipped=routeFromQueue(e.baseline, g.rally)
+            if skipped > 0 then
+                LOG('[PSG_PLAYTEST] group=' .. tostring(g.id)
+                    .. ' event=entity_target_skipped source=baseline count=' .. tostring(skipped))
+            end
             if size(native)>0 then
                 g.nativeRouteCache=self:Copy(native)
                 return native
@@ -436,7 +476,8 @@ function Methods:OwnedQueue(baseline)
         local c=baseline[i]
         if type(c)~='table' then return false end
         local kind=c.commandType
-        if kind~=2 and kind~=4 and kind~=16 and kind~=18 then return false end
+        if kind~=2 and kind~=4 and kind~=10 and kind~=11
+           and kind~=16 and kind~=18 and kind~=35 and kind~=36 then return false end
     end
     return true
 end
@@ -734,8 +775,15 @@ function Methods:TickGroup(g)
     IssueClearCommands(chosen)
     IssueFormMove(chosen, g.rally, g.formation, 0)
     for _, step in ipairs(route) do
-        if step.action == 'patrol' then IssueFormPatrol(chosen,step.position,g.formation,0)
-        else IssueFormMove(chosen,step.position,g.formation,0) end
+        if step.action == 'patrol' then
+            IssueFormPatrol(chosen,step.position,g.formation,0)
+        elseif step.action == 'attack' then
+            IssueFormAttack(chosen,step.position,g.formation,0)
+        elseif step.action == 'aggressiveMove' then
+            IssueFormAggressiveMove(chosen,step.position,g.formation,0)
+        else
+            IssueFormMove(chosen,step.position,g.formation,0)
+        end
     end
     g.sent = g.sent+1
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' submitted_batch=' .. tostring(g.sent)
@@ -1176,15 +1224,37 @@ function Methods:ObserveNativeRoute(g,data)
     end
     if entries~=n then return nil end
     local route={}; local ids={}
+    local started=false
     for _,c in ipairs(commands) do
-        if type(c)~='table' or (c.type~='Move' and c.type~='FormMove' and c.type~='Patrol' and c.type~='FormPatrol')
-            or type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID) or ids[c.ID]
-            or c.target or c.Target or c.entityId then return nil end
-        local point=checkedPoint(c.position)
-        if not point then return nil end
-        ids[c.ID]=true
-        table.insert(route,{action=(c.type=='Patrol' or c.type=='FormPatrol') and 'patrol' or 'move',position=point,commandId=c.ID,nativeType=c.type})
+        if type(c)~='table' then return nil end
+        local ctype=c.type
+        local action
+        if ctype=='Patrol' or ctype=='FormPatrol' then action='patrol'
+        elseif ctype=='Attack' or ctype=='FormAttack' then action='attack'
+        elseif ctype=='AggressiveMove' or ctype=='FormAggressiveMove' then action='aggressiveMove'
+        elseif ctype=='Move' or ctype=='FormMove' then action='move'
+        end
+        if not action then
+            -- Unsupported type (Build, Stop, etc.): skip, do not reject
+        elseif c.target or c.Target or c.entityId then
+            -- Entity-targeted: skip (cannot reproduce as group order)
+        else
+            if not started and (action=='patrol' or action=='attack' or action=='aggressiveMove') then
+                started=true
+            end
+            if started then
+                if type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID) or ids[c.ID] then return nil end
+                local point=checkedPoint(c.position)
+                if not point then return nil end
+                ids[c.ID]=true
+                table.insert(route,{action=action,position=point,commandId=c.ID,nativeType=ctype})
+            end
+        end
     end
+    -- If no route commands were captured (all skipped as entity-targeted or
+    -- unsupported), do not store an empty observation. The previous 'ok'
+    -- observation (if any) is preserved by the "don't overwrite" logic below.
+    if size(route)==0 then return nil end
     -- Do not let an empty/unsupported observation overwrite a previous 'ok'
     -- observation that had a route. The UI sends native_route_observe every
     -- frame; after the factory's patrol is consumed the queue reads empty, but

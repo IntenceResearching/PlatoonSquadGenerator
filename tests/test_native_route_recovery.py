@@ -26,8 +26,17 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.runlua('setup(); g.route={}; for _,p in ipairs(g.plans) do p.route=nil end')
 
     def inherited(self, **kw):
-        # Observed shape: [move-off to rally, patrol rally, patrol A, patrol B]
-        self.runlua('''for _,u in ipairs({a,b}) do u.q={
+        # Observed shape: [build, build, move-off to rally, patrol rally, patrol A, patrol B]
+        # Set BOTH the factory queue and the unit queues: in the real game the
+        # factory's command queue contains the patrol commands, and built units
+        # inherit them. FactoryRoute(g) reads the factory queue directly.
+        self.runlua('''root.q={
+            {commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'},
+            {commandType=2,x=50,y=0,z=50},
+            {commandType=16,x=50,y=0,z=50},
+            {commandType=16,x=238,y=0,z=110},
+            {commandType=16,x=234,y=0,z=181}}
+          for _,u in ipairs({a,b}) do u.q={
             {commandType=2,x=50,y=0,z=50},
             {commandType=16,x=50,y=0,z=50},
             {commandType=16,x=238,y=0,z=110},

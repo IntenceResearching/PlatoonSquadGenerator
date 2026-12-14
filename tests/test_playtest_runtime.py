@@ -75,6 +75,14 @@ class PlaytestRuntimeTests(unittest.TestCase):
             end
           end
           function IssueFormPatrol(units,p,f,a) table.insert(calls,{'patrol',units,p,f,a}) end
+          function IssueFormAttack(units,p,f,a)
+            table.insert(calls,{'attack',units,p,f,a})
+            for _,u in ipairs(units) do u.q={{commandType=10,x=p[1],y=p[2] or 0,z=p[3]}} end
+          end
+          function IssueFormAggressiveMove(units,p,f,a)
+            table.insert(calls,{'aggressiveMove',units,p,f,a})
+            for _,u in ipairs(units) do u.q={{commandType=35,x=p[1],y=p[2] or 0,z=p[3]}} end
+          end
           function template(f)
             f.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
           end
@@ -98,6 +106,27 @@ class PlaytestRuntimeTests(unittest.TestCase):
           -- Clear the factory's patrol route (simulate deletion).
           function factoryRouteClear()
             root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+          end
+          -- Set the factory queue with attack (ground) commands.
+          function factoryAttack(pts)
+            root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+            for _,p in ipairs(pts) do
+              table.insert(root.q,{commandType=10,x=p[1],y=p[2] or 0,z=p[3]})
+            end
+          end
+          -- Set the factory queue with aggressiveMove commands.
+          function factoryAggro(pts)
+            root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+            for _,p in ipairs(pts) do
+              table.insert(root.q,{commandType=35,x=p[1],y=p[2] or 0,z=p[3]})
+            end
+          end
+          -- Set the factory queue with an entity-targeted attack (has .target).
+          function factoryAttackEntity(pts)
+            root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+            for _,p in ipairs(pts) do
+              table.insert(root.q,{commandType=10,x=p[1],y=p[2] or 0,z=p[3],target={id=999}})
+            end
           end
           function build(f,id,bp)
             local u=make(id,false); u.bp=bp or 'tank'; u.pos={30,0,20}
@@ -136,7 +165,8 @@ class PlaytestRuntimeTests(unittest.TestCase):
           function dispatchCalls()
             local out={}
             for _,c in ipairs(calls) do
-              if c[1]=='patrol' or (c[1]=='move' and table.getn(c[2])>1) then table.insert(out,c) end
+              if c[1]=='patrol' or c[1]=='attack' or c[1]=='aggressiveMove'
+                 or (c[1]=='move' and table.getn(c[2])>1) then table.insert(out,c) end
             end
             return out
           end

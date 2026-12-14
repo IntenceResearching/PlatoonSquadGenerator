@@ -24,17 +24,33 @@ function D.CaptureFactory(snapshot,army,resolve)
         if entries~=n then out.status='invalid'; return end
         for i=1,n do
             local c=q[i]
-            if type(c)~='table' or (c.type~='Move' and c.type~='FormMove' and c.type~='Patrol' and c.type~='FormPatrol') then out.status='unsupported'; out.commands={}; return end
-            if c.target or c.Target or c.entityId or type(c.position)~='table' then out.status='unsupported'; out.commands={}; return end
-            local p=c.position
-            if type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID)
-                or type(p[1])~='number' or p[1]~=p[1] or math.abs(p[1])>8192
-                or type(p[3])~='number' or p[3]~=p[3] or math.abs(p[3])>8192 then
-                out.status='invalid'; out.commands={}; return
+            if type(c)~='table' then out.status='invalid'; out.commands={}; return end
+            local ctype=c.type
+            -- Capture only route-type commands (Move/FormMove/Patrol/FormPatrol/
+            -- Attack/FormAttack/AggressiveMove/FormAggressiveMove) with no entity
+            -- target. Entity-targeted commands (attack-entity, guard, repair) and
+            -- non-route commands (Build, Stop) are SKIPPED individually, not
+            -- rejected: one unsupported entry must not invalidate the rest.
+            local isRoute=false
+            if type(ctype)=='string' and not (c.target or c.Target or c.entityId) then
+                if ctype=='Move' or ctype=='FormMove' or ctype=='Patrol' or ctype=='FormPatrol'
+                   or ctype=='Attack' or ctype=='FormAttack'
+                   or ctype=='AggressiveMove' or ctype=='FormAggressiveMove' then
+                    isRoute=true
+                end
             end
-            table.insert(out.commands,{type=c.type,ID=c.ID,position={p[1],0,p[3]}})
+            if isRoute then
+                if type(c.position)~='table' then out.status='invalid'; out.commands={}; return end
+                local p=c.position
+                if type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID)
+                    or type(p[1])~='number' or p[1]~=p[1] or math.abs(p[1])>8192
+                    or type(p[3])~='number' or p[3]~=p[3] or math.abs(p[3])>8192 then
+                    out.status='invalid'; out.commands={}; return
+                end
+                table.insert(out.commands,{type=ctype,ID=c.ID,position={p[1],0,p[3]}})
+            end
         end
-        out.status=n==0 and 'empty' or 'ok'
+        out.status=table.getn(out.commands)==0 and 'empty' or 'ok'
     end)
     if not ok then out.status='unavailable'; out.commands={} end
     if out.status~='ok' then out.commands={} end

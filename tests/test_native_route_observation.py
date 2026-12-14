@@ -40,14 +40,27 @@ class NativeCaptureTests(unittest.TestCase):
           source={}; assert(capture().status=='empty')
           for i=1,33 do source[i]={type='Patrol',ID=i,position={10,0,20}} end
           out=capture(); assert(out.status=='overflow' and table.getn(out.commands)==0)
-          source={{type='Move',ID=1,position={10,0,20}},{type='Attack',ID=2,position={10,0,20}}}
-          out=capture(); assert(out.status=='unsupported' and table.getn(out.commands)==0)
+          -- Unsupported types (Build, Stop) are skipped, not rejected. When ALL
+          -- commands are unsupported, the captured route is empty.
+          source={{type='Build',ID=1,position={10,0,20}},{type='Stop',ID=2}}
+          out=capture(); assert(out.status=='empty' and table.getn(out.commands)==0)
         ''')
 
     def test_malformed_ids_coordinates_targets_and_sparse_tables(self):
-        for change in ("source[1].ID=0/0", "source[1].ID=1.5", "source[1].position[1]=math.huge", "source[1].position[3]=0/0", "source[1].target=20", "source[1].position=nil", "source.extra=true", "source={[2]=source[1]}"):
+        for change in ("source[1].ID=0/0", "source[1].ID=1.5", "source[1].position[1]=math.huge", "source[1].position[3]=0/0", "source[1].position=nil", "source.extra=true", "source={[2]=source[1]}"):
             with self.subTest(change=change):
                 self.setUp(); self.lua.execute(change+"; out=capture(); assert(out.status~='ok' and table.getn(out.commands)==0)")
+
+    def test_entity_targeted_commands_are_skipped_not_rejected(self):
+        # Entity-targeted commands (attack-entity, guard) are SKIPPED individually.
+        # They do not cause the whole observation to be rejected, and they do not
+        # appear in the captured commands.
+        self.lua.execute('''
+          source={{type='Patrol',ID=1,target=99,position={10,0,20}},
+                  {type='Patrol',ID=2,position={30,0,40}}}
+          out=capture(); assert(out.status=='ok' and table.getn(out.commands)==1)
+          assert(out.commands[1].ID==2)
+        ''')
 
     def test_getter_errors_are_bounded_unavailable_results(self):
         self.lua.execute("unit.GetCommandQueue=function() error('native error') end; assert(capture().status=='unavailable')")
@@ -62,7 +75,7 @@ class NativeObservationTests(unittest.TestCase):
           now=50
           function sample(extra)
             local data={groupId=g.id,expectedRevision=g.revision,entityId=root.id,observedTick=now,status='ok',
-              commands={{type='Move',ID=11,position={50,999,50}},{type='Patrol',ID=12,position={100,999,100}}}}
+              commands={{type='Patrol',ID=11,position={50,999,50}},{type='Patrol',ID=12,position={100,999,100}}}}
             for k,v in pairs(extra or {}) do data[k]=v end
             return data
           end
@@ -104,7 +117,7 @@ class NativeObservationTests(unittest.TestCase):
         self.runlua('''
           local cases={
             {status='guess'}, {commands='bad'}, {commands={}},
-            {commands={{type='Attack',ID=1,position={10,0,10}}}},
+            {commands={{type='Build',ID=1,position={10,0,10}}}},
             {commands={{type='Patrol',ID=1,target=99,position={10,0,10}}}},
             {commands={{type='Patrol',ID=0/0,position={10,0,10}}}},
             {commands={{type='Patrol',ID=1.5,position={10,0,10}}}},

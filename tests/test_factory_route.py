@@ -214,19 +214,20 @@ class FactoryRouteTests(unittest.TestCase):
 
     # --- Source unavailability: factory queue empty, baseline used ---
 
-    def test_factory_queue_empty_falls_through_to_baseline(self):
-        """When the factory's command queue has no patrol commands (but is
-        readable), the mod falls through to the inherited unit baseline.
-        This handles engine builds where the factory stores patrol outside
-        its command queue."""
+    def test_factory_queue_unreadable_falls_through_to_baseline(self):
+        """When the factory queue cannot be read (nil: factory dead/captured
+        or GetCommandQueue returns non-table), the mod falls back to the
+        inherited unit baseline. This is the only time the baseline is used:
+        a readable but empty factory queue means 'route deleted' (see
+        test_full_route_deletion_no_dispatch_on_old_route)."""
         self.no_editor_route()
         self.runlua('''
-          factoryRouteClear()
           a=build(root,101); b=build(root,102)
           a.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=50,y=0,z=50},
                {commandType=16,x=238,y=0,z=110},{commandType=16,x=234,y=0,z=181}}
           b.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=50,y=0,z=50},
                {commandType=16,x=238,y=0,z=110},{commandType=16,x=234,y=0,z=181}}
+          root.GetCommandQueue=function() return nil end
           now=30; rt:Tick()
         ''')
         # Route from baseline (3 points: rally, 238, 234).
@@ -316,6 +317,197 @@ class FactoryRouteTests(unittest.TestCase):
         # Route still reported via cache.
         self.assertEqual(self.ev('table.getn(rt:Route(g))'), 2)
         self.assertNotEqual(self.ev('rt:Snapshot(1).reason'), 'no_route')
+
+    # --- Attack ground command ---
+
+    def test_attack_ground_command_dispatched_as_formattack(self):
+        """Attack (ground) commands in the factory route are dispatched as
+        IssueFormAttack, preserving the position."""
+        self.no_editor_route()
+        self.runlua('''
+          factoryAttack({{100,0,100},{200,0,200}})
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        # FormMove to rally + 2 attack steps.
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 3)
+        self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'attack')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 100)
+        self.assertEqual(self.ev('%s[3][1]' % dc), 'attack')
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 200)
+
+    # --- AggressiveMove command ---
+
+    def test_aggressive_move_dispatched_as_formaggressivemove(self):
+        """AggressiveMove commands are dispatched as IssueFormAggressiveMove."""
+        self.no_editor_route()
+        self.runlua('''
+          factoryAggro({{100,0,100}})
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 2)
+        self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'aggressiveMove')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 100)
+
+    # --- Entity-targeted attack skipped ---
+
+    def test_entity_targeted_attack_skipped_not_converted(self):
+        """Entity-targeted attack commands (order.target set) are SKIPPED, not
+        silently converted to ground attack. Other route commands are preserved.
+        The entity attack cannot be reproduced as a group order: the target
+        entity may not exist for the squad."""
+        self.no_editor_route()
+        self.runlua('''
+          root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'},
+            {commandType=16,x=100,y=0,z=100},
+            {commandType=10,x=200,y=0,z=200,target={id=999}},
+            {commandType=16,x=300,y=0,z=300}}
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        # FormMove + 2 patrol (100, 300). The entity attack at 200 is SKIPPED.
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 3)
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 100)
+        self.assertEqual(self.ev('%s[3][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 300)
+
+    def test_only_entity_targeted_commands_produce_empty_route(self):
+        """If ALL route commands are entity-targeted, the route is empty and
+        the squad waits (no dispatch on a route that cannot be reproduced)."""
+        self.no_editor_route()
+        self.runlua('''
+          factoryAttackEntity({{100,0,100},{200,0,200}})
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 0)
+        self.assertEqual(self.ev('rt:Snapshot(1).reason'), 'no_route')
+
+    # --- Mixed route: Move, Patrol, Attack ---
+
+    def test_mixed_route_preserves_order_and_types(self):
+        """A route with mixed command types (Patrol, Attack, AggressiveMove)
+        preserves order, coordinates and types."""
+        self.no_editor_route()
+        self.runlua('''
+          root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'},
+            {commandType=16,x=100,y=0,z=100},
+            {commandType=10,x=200,y=0,z=200},
+            {commandType=35,x=300,y=0,z=300}}
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        # FormMove + patrol(100) + attack(200) + aggressiveMove(300)
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 4)
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 100)
+        self.assertEqual(self.ev('%s[3][1]' % dc), 'attack')
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 200)
+        self.assertEqual(self.ev('%s[4][1]' % dc), 'aggressiveMove')
+        self.assertEqual(self.ev('%s[4][3][1]' % dc), 300)
+
+    # --- Full deletion with old baseline AND old UI observation ---
+
+    def test_full_deletion_with_old_baseline_and_ui_observation(self):
+        """When the factory route is fully deleted, old baseline AND old UI
+        observation are NOT used. The squad waits for a new route.
+
+        This is the critical ТЗ requirement: stale sources must not keep an
+        old route alive after deletion. The factory queue being readable but
+        empty is the definitive 'route deleted' signal."""
+        self.no_editor_route()
+        # First batch: factory has route, dispatched normally.
+        self.runlua('''
+          factoryRoute({{100,0,100},{200,0,200}})
+          a=build(root,101); b=build(root,102)
+          a.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
+               {commandType=16,x=200,y=0,z=200}}
+          b.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
+               {commandType=16,x=200,y=0,z=200}}
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 1)
+        # Set up stale UI observation (old tick).
+        self.runlua('''
+          g.nativeObservation={status='ok',observedTick=0,receivedTick=0,
+            route={{action='patrol',position={100,0,100}}}}
+        ''')
+        # Delete factory route and build next batch with baselines.
+        self.runlua('''
+          factoryRouteClear()
+          c=build(root,103); d=build(root,104)
+          c.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
+               {commandType=16,x=200,y=0,z=200}}
+          d.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
+               {commandType=16,x=200,y=0,z=200}}
+          now=100; rt:Tick()
+        ''')
+        # No new dispatch: factory queue empty (readable), baseline NOT used,
+        # UI observation stale. Squad waits.
+        self.assertEqual(self.ev('g.sent'), 1)
+        self.assertEqual(self.ev('rt:Snapshot(1).reason'), 'no_route')
+
+    # --- Unsupported command type skipped, not converted ---
+
+    def test_unsupported_command_type_skipped_not_converted(self):
+        """A command type not in the supported set (Move/Patrol/Attack/
+        AggressiveMove) is SKIPPED, not silently converted to Move or Patrol.
+        Build and Stop commands in the factory queue are ignored."""
+        self.no_editor_route()
+        self.runlua('''
+          root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'},
+            {commandType=1},
+            {commandType=16,x=100,y=0,z=100},
+            {commandType=15,target={id=888}},
+            {commandType=16,x=200,y=0,z=200}}
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        # FormMove + patrol(100) + patrol(200). Stop(1) and Guard(15) skipped.
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 3)
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 100)
+        self.assertEqual(self.ev('%s[3][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 200)
+
+    # --- UI observation staleness ---
+
+    def test_stale_ui_observation_not_used_when_factory_unreadable(self):
+        """When the factory queue is not readable (nil) and the UI observation
+        is stale (>30 ticks), it is NOT used. The mod falls through to the
+        baseline."""
+        self.no_editor_route()
+        self.runlua('''
+          a=build(root,101); b=build(root,102)
+          a.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=50,y=0,z=50},
+               {commandType=16,x=238,y=0,z=110}}
+          b.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=50,y=0,z=50},
+               {commandType=16,x=238,y=0,z=110}}
+          g.nativeObservation={status='ok',observedTick=0,receivedTick=0,
+            route={{action='patrol',position={999,0,999}}}}
+          root.GetCommandQueue=function() return nil end
+          now=100; rt:Tick()
+        ''')
+        # UI obs stale (tick 0 vs now 100 = 100 > 30). Falls through to baseline.
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        # Route from baseline (patrol at 50, 238), NOT from stale UI obs (999).
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 50)
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 238)
 
 
 if __name__ == '__main__':
