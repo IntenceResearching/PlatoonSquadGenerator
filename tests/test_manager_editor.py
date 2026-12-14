@@ -110,7 +110,7 @@ class IconEditorTests(unittest.TestCase):
         self.runlua('''
           buttons['unit_slot_1']:OnClick(); buttons['Отменить правки']:OnClick()
           assert(table.getn(lists[1].rows)==1)
-          buttons['Отменить правки']:OnClick(); assert(table.getn(lists[1].rows)==0)
+          overlay:OnFrame(0.5); buttons['Отменить правки']:OnClick(); assert(table.getn(lists[1].rows)==0)
           assert(table.getn(sent)==0)
         ''')
 
@@ -144,7 +144,7 @@ class IconEditorTests(unittest.TestCase):
         self.runlua('''
           buttons['unit_slot_1']:OnClick(); buttons['Сохранить сквады']:OnClick(); old=sent[1].Args.requestId
           overlay:OnFrame(5.1)
-          buttons['Отменить правки']:OnClick(); buttons['Отменить правки']:OnClick()
+          buttons['Отменить правки']:OnClick(); overlay:OnFrame(0.5); buttons['Отменить правки']:OnClick()
           Update({army=1,snapshot={id=2,revision=9,state='running',plans={},items={},catalogue={'bomber'},route={}}})
           buttons['+ Сквад']:OnClick(); buttons['unit_slot_1']:OnClick()
           Update({army=1,requestId=old,message={key='plans_saved'},snapshot={id=1,revision=5,state='running',plans={},items={},catalogue={'tank'},route={}}})
@@ -161,11 +161,57 @@ class IconEditorTests(unittest.TestCase):
           assert(table.getn(sent)==0)
         ''')
 
-    def test_revision_conflict_keeps_draft_without_rebasing_it(self):
+    def test_revision_conflict_rebases_only_unchanged_plans(self):
         self.prepare()
         self.runlua('''
           buttons['unit_slot_1']:OnClick(); buttons['Сохранить сквады']:OnClick(); request=sent[1].Args.requestId
           Update({army=1,requestId=request,message={key='revision_conflict'},snapshot={id=1,revision=8,state='running',plans={},items={},catalogue={'tank'},route={}}})
           buttons['Сохранить сквады']:OnClick()
-          assert(sent[2].Args.expectedRevision==4 and sent[2].Args.plans[1].items[1].count==1)
+          assert(sent[2].Args.expectedRevision==8 and sent[2].Args.plans[1].items[1].count==1)
         ''')
+
+    def test_revision_conflict_does_not_rebase_changed_plans(self):
+        self.prepare()
+        self.runlua("""
+          buttons['unit_slot_1']:OnClick(); buttons['Сохранить сквады']:OnClick(); request=sent[1].Args.requestId
+          Update({army=1,requestId=request,message={key='revision_conflict'},snapshot={id=1,revision=8,state='running',plans={{items={{blueprint='other',count=2}},repeats=1}},items={},catalogue={'tank'},route={}}})
+          buttons['Сохранить сквады']:OnClick()
+          assert(sent[2].Args.expectedRevision==4 and sent[2].Args.plans[1].items[1].count==1)
+        """)
+
+    def test_plan_cards_show_each_composition_and_badges(self):
+        self.runlua("""
+          Update({army=1,snapshot={id=1,revision=1,state='running',catalogue={'tank','scout'},route={},items={},plans={
+            {items={{blueprint='tank',count=12}},repeats=1,formation='GrowthFormation'},
+            {items={{blueprint='scout',count=3}},repeats=2,formation='GrowthFormation'}}}})
+          buttons['Составы']:OnClick()
+          local a,b=row('plan_card_1'),row('plan_card_2')
+          assert(a and b and not a.hidden and not b.hidden)
+          local foundTank,foundScout,found12,found3=false,false,false,false
+          for _,c in ipairs(controls) do
+            if c.texture=='/icons/units/tank_icon.dds' then foundTank=true end
+            if c.texture=='/icons/units/scout_icon.dds' then foundScout=true end
+            if c.text=='12' then found12=true end
+            if c.text=='3' then found3=true end
+          end
+          assert(foundTank and foundScout and found12 and found3)
+          click(b); buttons['Повтор +']:OnClick(); buttons['Сохранить сквады']:OnClick()
+          assert(sent[1].Args.plans[2].repeats==3)
+        """)
+
+    def test_repeated_production_click_sends_only_one_request_until_reply(self):
+        self.runlua("""
+          Update({army=1,snapshot={id=1,entityId=10,revision=1,state='running',plans={},items={},catalogue={},route={},production={enabled=true}}})
+          buttons['Автопроизводство']:OnClick(); buttons['Автопроизводство']:OnClick()
+          assert(table.getn(sent)==1 and sent[1].Args.action=='production_disable')
+        """)
+
+    def test_double_click_does_not_confirm_squad_deletion(self):
+        self.prepare()
+        self.runlua("""
+          buttons['unit_slot_1']:OnClick()
+          buttons['Удалить сквад']:OnClick(); buttons['Удалить сквад']:OnClick()
+          assert(table.getn(sent)==0 and table.getn(lists[1].rows)==1)
+          overlay:OnFrame(0.5); buttons['Удалить сквад']:OnClick()
+          assert(table.getn(sent)==1 and sent[1].Args.action=='plans_delete')
+        """)

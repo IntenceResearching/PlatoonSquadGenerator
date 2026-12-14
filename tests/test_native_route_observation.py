@@ -221,7 +221,7 @@ class RoutePanelUITests(unittest.TestCase):
         self.runlua("""
           Update({army=1,groups={},snapshot={id=1,state='on',revision=1,items={},plans={},catalogue={},
             sharedRoute={}, route={{action='Patrol',position={100,0,100}}}}})
-          click(buttons['Маршрут'])
+          assert(buttons['Маршрут']==nil) -- route tab intentionally removed
         """)
         # The waypoint row must actually be rendered, not just the list created.
         signature = self.ev('S_pointSignature()') if False else self.ev(

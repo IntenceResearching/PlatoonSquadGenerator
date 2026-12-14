@@ -31,6 +31,8 @@ FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'README.md',
     'textures/save-disk.dds',
     'textures/delete-skull.dds',
+    'textures/repeat-minus.dds',
+    'textures/repeat-plus.dds',
     'lua/runtime.lua',
     'lua/service.lua',
     'lua/ui.lua',

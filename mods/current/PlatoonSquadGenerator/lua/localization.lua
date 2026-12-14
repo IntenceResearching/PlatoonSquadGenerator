@@ -655,4 +655,12 @@ function L.Points(s,language)
     return lines
 end
 function GetLocalization() return L end
+L.ru.retry_safe_save='Группа обновилась, состав не изменился. Нажмите «Сохранить» ещё раз.'
+L.en.retry_safe_save='Group updated; the saved composition is unchanged. Press Save again.'
+
+L.ru.plan_card='Состав сквада'
+L.en.plan_card='Squad composition'
+L.ru.tip_plan_card='Колесо: список сквадов. Shift и колесо: остальные типы юнитов в карточке.'
+L.en.tip_plan_card='Wheel: scroll squads. Shift and wheel: more unit types in each card.'
+
 return L

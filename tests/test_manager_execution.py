@@ -168,7 +168,7 @@ class ManagerUITests(unittest.TestCase):
         self.runlua('''
           Update({army=1,snapshot={id=3,revision=7,state='running',plans={},items={},route={},catalogue={}}})
           buttons['Очистить все сквады']:OnClick(); assert(table.getn(sent)==0)
-          buttons['Очистить все сквады']:OnClick()
+          overlay:OnFrame(0.5); buttons['Очистить все сквады']:OnClick()
           assert(sent[1].Args.action=='squads_clear' and sent[1].Args.groupId==3 and sent[1].Args.expectedRevision==7)
         ''')
 

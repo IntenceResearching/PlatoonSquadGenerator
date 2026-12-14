@@ -9,6 +9,13 @@ local function Copy(value)
     if type(value)~='table' then return value end
     local out={}; for k,v in pairs(value) do out[k]=Copy(v) end; return out
 end
+local function Equal(a,b)
+    if type(a)~=type(b) then return false end
+    if type(a)~='table' then return a==b end
+    for k,v in pairs(a) do if not Equal(v,b[k]) then return false end end
+    for k in pairs(b) do if a[k]==nil then return false end end
+    return true
+end
 local function Send(action,point,extra)
     if action=='plans_save' then
         for _,plan in ipairs((extra or {}).plans or {}) do
@@ -20,6 +27,13 @@ local function Send(action,point,extra)
     end
     if S.dirty and (action=='power' or action=='configure' or action=='group_open' or action=='disable') then
         S.notice:SetText(T('dirty')); return
+    end
+    if action=='production_enable' or action=='production_disable' or action=='power' or action=='repair' or action=='configure' or action=='group_open' then
+        local now=S.uiClock or 0
+        if S.togglePending or (S.lastToggleTime and now-S.lastToggleTime<0.35) then
+            S.notice:SetText(T('group_loading')); return
+        end
+        S.lastToggleTime=now
     end
     local args=extra or {}; args.action=action; args.point=point
     if action=='plans_save' or action=='plans_delete' then
@@ -47,10 +61,11 @@ local function Send(action,point,extra)
         S.requestId=(S.requestId or 0)+1; args.requestId=S.requestId
         S.pendingSave={id=S.requestId,version=S.editVersion or 0,group=S.draftGroup}; S.saveWait=0
     end
+    if action=='production_enable' or action=='production_disable' or action=='power' then S.togglePending=action; S.toggleWait=0 end
     if action~='focus' then S.armed=false end
     LOG('[PSG_PLAYTEST_UI] send action=' .. action .. ' group=' .. tostring(args.groupId) .. ' draft=' .. tostring(S.draftGroup) .. ' selected=' .. tostring(args.editorEntityId) .. ' request=' .. tostring(args.requestId))
     local ok,err=pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=args},true)
-    if not ok then S.pendingSave=false; error(err) end
+    if not ok then S.pendingSave=false; S.togglePending=false; error(err) end
 end
 local function Name(bp)
     if not S.nameIndex then
@@ -142,7 +157,12 @@ local function ApplyData(data, army)
         if data.message.key=='opened' and S.snapshot.id==S.openingGroup then S.tab='overview'; S.openingGroup=false
         elseif data.message.key=='group_unavailable' or data.message.key=='revision_conflict' then S.openingGroup=false end
     end
-    if data.message and data.message.key=='m05' then S.tab=(S.snapshot.total or 0)==0 and 'squads' or 'route_tab' end
+    if data.message and data.message.key=='m05' then S.tab=(S.snapshot.total or 0)==0 and 'squads' or 'overview' end
+    if S.togglePending and data.message then
+        local key=data.message.key or ''
+        if string.find(key,'production_',1,true)==1 or key=='started' or key=='paused'
+            or key=='revision_conflict' or key=='group_unavailable' or key=='m05' then S.togglePending=false end
+    end
     if S.pendingSave and data.requestId==S.pendingSave.id then
         local key=data.message and data.message.key
         if key=='plans_saved' or key=='plans_pending' or key=='plans_deleted' then
@@ -151,17 +171,29 @@ local function ApplyData(data, army)
                 if S.pendingSave.version==(S.editVersion or 0) then S.dirty=false end
             end
         end
+        -- A guard discovery can increment the group revision while the user is
+        -- editing. Rebase only if the stored plans themselves are unchanged;
+        -- never silently overwrite another edit. The user explicitly retries.
+        if key=='revision_conflict' and S.pendingSave.group==S.snapshot.id
+            and data.snapshot and type(data.snapshot.plans)=='table' and type(S.basePlans)=='table'
+            and Equal(S.basePlans,S.snapshot.plans) then
+            S.draftRevision=S.snapshot.revision; S.rebasedConflict=true
+        end
         S.pendingSave=false
     elseif not S.pendingSave and data.message and data.message.key=='squads_cleared' then S.dirty=false end
     if S.draftGroup~=S.snapshot.id then
         S.confirmClearGroup=false; S.confirmRemoveGroup=false
         S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1
     end
-    if not S.dirty then S.draftRevision=S.snapshot.revision; S.draft=Copy(S.snapshot.plans or {}); S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))) end
+    if not S.dirty then S.draftRevision=S.snapshot.revision; S.basePlans=Copy(S.snapshot.plans or {}); S.draft=Copy(S.snapshot.plans or {}); S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))) end
     if S.addAfterEnable and S.snapshot.id and S.snapshot.state~='off' then
         S.addAfterEnable=false
-        if table.getn(S.draft)==0 then table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.dirty=true end
-        S.planIndex=1
+        if table.getn(S.draft)==0 then
+            local items={}
+            if type(S.firstUnitAfterEnable)=='string' then table.insert(items,{blueprint=S.firstUnitAfterEnable,count=S.firstUnitCount or 1}) end
+            table.insert(S.draft,{items=items,repeats=1,formation='GrowthFormation'}); S.dirty=true
+        end
+        S.firstUnitAfterEnable=false; S.firstUnitCount=nil; S.planIndex=1
     elseif S.addAfterEnable and data.message and not S.snapshot.id then S.addAfterEnable=false end
     S.Render()
     for _,item in ipairs({{name='markers',layer=S.markers,data=S.snapshot},{name='counters',layer=S.counters,data=data.counters or {}}}) do
@@ -171,7 +203,8 @@ local function ApplyData(data, army)
         end
     end
     if data.message then
-        S.notice:SetText(S.L.Message(data.message,S.language))
+        if S.rebasedConflict then S.notice:SetText(T('retry_safe_save')); S.rebasedConflict=false
+        else S.notice:SetText(S.L.Message(data.message,S.language)) end
         LOG('[PSG_PLAYTEST_UI] response=' .. tostring(data.message.key))
         if data.message.key=='production_unresolved' then S.refusedProduction=S.snapshot and S.snapshot.id
         elseif data.message.key=='production_started' or data.message.key=='production_stopped' then
@@ -215,6 +248,13 @@ function Create(metadata)
         Size(c,w or 160,28); Place(c,parent,x,y); c.Depth:Set(depth+4)
         c:EnableHitTest(); c:UseAlphaHitTest(false)
         c.OnClick=function(self,modifiers)
+            -- A double click must not simultaneously arm and confirm a
+            -- destructive action. Counting unit/repeat clicks remains immediate.
+            if key=='delete_squad_icon' or key=='squads_clear' or key=='remove_group' or key=='discard_editor' then
+                local now=S.uiClock or 0
+                if self.psgLastClick and now-self.psgLastClick<0.4 then return end
+                self.psgLastClick=now
+            end
             local ok,err=pcall(fn,modifiers)
             if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
         end
@@ -235,7 +275,7 @@ function Create(metadata)
             if event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then self.psgPressed=true; return true end
             if event.Type=='MouseExit' then self.psgPressed=false end
             if event.Type=='ButtonRelease' and self.psgPressed then self.psgPressed=false; self:OnClick(); return true end
-            if event.Type=='WheelRotation' and self.psgWheel then self.psgWheel(event.WheelRotation or 0); return true end
+            if event.Type=='WheelRotation' and self.psgWheel then self.psgWheel(event.WheelRotation or 0,event.Modifiers); return true end
             return false
         end
         return c
@@ -249,7 +289,7 @@ function Create(metadata)
         c:SetColors('ffd6e4ea','ff101b25','ffffffff','ff315666','ffffffff','ff243b4b'); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+3)
         c:EnableHitTest(); Help(c,key or 'list'); return c
     end
-    S.panel=S.Group(frame); Size(S.panel,360,510)
+    S.panel=S.Group(frame); Size(S.panel,360,500)
     if not S.buttonPos then
         local bw=S.Layout.ScaleNumber(120)
         S.buttonPos={x=frame.Width()-bw-S.Layout.ScaleNumber(16), y=frame.Top()+S.Layout.ScaleNumber(6)}
@@ -312,9 +352,12 @@ function Create(metadata)
         end
         return visPrev(self,event)
     end
-    local powerButton=Button(S.panel,'power',8,34,344,function() if S.snapshot.state=='fault' then Send('repair') else Send('power') end end)
+    local powerButton=Button(S.panel,'power',8,34,344,function()
+        if S.snapshot.completed then Send('sequence_restart',nil,{groupId=S.snapshot.id,expectedRevision=S.snapshot.revision})
+        elseif S.snapshot.state=='fault' then Send('repair') else Send('power') end
+    end)
     S.pages={}
-    for i,name in ipairs({'groups','overview','squads','route_tab','advanced'}) do
+    for i,name in ipairs({'groups','overview','squads','advanced'}) do
         local key=name
         Button(S.panel,key,8+(i-1)*69,67,67,function() ShowTab(key) end)
         local page=S.Group(S.panel); Size(page,344,330); Place(page,S.panel,8,104); page.Depth:Set(depth+2); page:DisableHitTest(); S.pages[key]=page
@@ -364,8 +407,8 @@ function Create(metadata)
     Button(page,'remove_group',4,286,332,S.RemoveGroup)
     page=S.pages.overview
     S.managerWide=frame.Width()>=S.Layout.ScaleNumber(700)
-    S.managerWidth=S.managerWide and 680 or 360
-    Size(page,S.managerWide and 664 or 344,350)
+    S.managerWidth=S.managerWide and 660 or 360
+    Size(page,S.managerWide and 652 or 344,350)
     Text(page,T('factory_list'),4,62,12)
     S.factoryCells={}; S.factoryOffset=0; S.factorySlots=S.managerWide and 7 or 3
     local function FactoryCell(index)
@@ -417,14 +460,15 @@ function Create(metadata)
         elseif not s.id or s.state=='off' then Send('power')
         elseif (s.total or 0)==0 then ShowTab('squads')
         elseif not s.rally then Arm('rally')
-        elseif table.getn(s.route or {})==0 then ShowTab('route_tab')
+        elseif table.getn(s.route or {})==0 then S.notice:SetText(T('no_route'))
         elseif s.state=='paused' then Send('power')
         else ShowTab('squads') end
     end)
+    primary:ApplyFunction(function(c) c.psgHidden=true; c:Hide() end); primary:DisableHitTest()
     page=S.pages.squads
     S.editorWide=frame.Width()>=S.Layout.ScaleNumber(700)
-    S.editorWidth=S.editorWide and 680 or 360
-    Size(page,S.editorWide and 664 or 344,350)
+    S.editorWidth=S.editorWide and 660 or 360
+    Size(page,S.editorWide and 652 or 344,350)
     Text(page,T('icon_editor_hint'),4,0,11)
     S.unitCells={}; S.tierButtons={}; S.catalogueTier='ALL'; S.gridOffset=0
     -- Narrow: 6 slots (one row) so the composition icon strip fits below.
@@ -439,10 +483,10 @@ function Create(metadata)
         -- a separate, explicit action.
         if not Plan() then
             if delta<=0 then S.notice:SetText(T('add_plan_first')); return end
-            if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
+            if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; S.firstUnitAfterEnable=bp; S.firstUnitCount=delta; Send('power'); return end
             if table.getn(S.draft)>=16 then S.notice:SetText(T('add_plan_first')); return end
             table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'})
-            S.planIndex=table.getn(S.draft)
+            S.planIndex=table.getn(S.draft); S.planOffset=math.max(0,S.planIndex-(S.planCardCount or 1))
             S.notice:SetText(T('draft_created'))
         end
         local total=0; local found=false
@@ -520,40 +564,50 @@ function Create(metadata)
         if not S.draft[row+1] then return end
         S.confirmDelete=false; S.planIndex=row+1; S.Render()
     end
-    -- Composition icon strip: shows the selected plan's units as icons with
-    -- count badges, wrapping to the next row based on the strip width. This
-    -- replaces the long text rows that drove off the side of the panel.
-    S.compLabel=Text(page,T('composition_strip_label'),listX,S.editorWide and 62 or 184,11)
-    local compStripY=S.editorWide and 80 or 200
-    local compStripW=S.editorWide and 284 or 320
-    local compStripH=S.editorWide and 168 or 88
-    local compCellW,compCellH=46,44
-    S.compCols=math.floor(compStripW/compCellW)
-    S.compRows=math.floor(compStripH/compCellH)
-    S.compSlots=S.compCols*S.compRows
-    S.compositionCells={}
-    local function CompCell(index)
-        local slot={}
-        local col=math.mod(index-1,S.compCols)
-        local row=math.floor((index-1)/S.compCols)
-        slot.button=S.Bitmap(page); Size(slot.button,44,40)
-        Place(slot.button,page,listX+col*compCellW,compStripY+row*compCellH)
-        slot.button.Depth:Set(depth+4); slot.button:DisableHitTest()
-        slot.border=S.Bitmap(slot.button); Size(slot.border,44,40); Place(slot.border,slot.button,0,0)
-        slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
-        slot.image=S.Bitmap(slot.button); Size(slot.image,40,36); Place(slot.image,slot.button,2,2)
-        slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.countBg=S.Bitmap(slot.button); Size(slot.countBg,16,14); Place(slot.countBg,slot.button,26,22)
-        slot.countBg.Depth:Set(depth+7); slot.countBg:DisableHitTest(); slot.countBg:SetSolidColor('cc0a0e14')
-        slot.count=Text(slot.button,'',27,23,14); slot.count.Depth:Set(depth+8); slot.count:DisableHitTest(); slot.count:SetColor('fff0f0f0')
-        S.compositionCells[index]=slot
+    -- Plan cards show each composition in its own row, rather than a detached
+    -- strip for the currently selected plan. Wheel over the cards to page plans.
+    S.planOffset=0; S.planIconOffset=0; S.planCards={}; S.planCardCount=S.editorWide and 4 or 2
+    local planY=S.editorWide and 22 or 138
+    local planW=S.editorWide and 284 or 320
+    local cardH=S.editorWide and 55 or 68
+    S.planList:ApplyFunction(function(c) c.psgHidden=true; c:Hide() end); S.planList:DisableHitTest()
+    for i=1,S.planCardCount do
+        local card={}
+        card.button=FlatRow(page,'plan_card_' .. i,listX,planY+(i-1)*cardH,planW,cardH-2,function()
+            if card.index and S.draft[card.index] then S.confirmDelete=false; S.planIndex=card.index; S.Render() end
+        end)
+        card.button.psgWheel=function(rotation,mods)
+            if mods and mods.Shift then
+                local plan=card.index and S.draft[card.index]
+                local count=plan and table.getn(plan.items or {}) or 0
+                if rotation<0 then S.planIconOffset=math.min(math.max(0,count-table.getn(card.icons)),S.planIconOffset+1)
+                elseif rotation>0 then S.planIconOffset=math.max(0,S.planIconOffset-1) end
+            else
+                if rotation<0 then S.planOffset=math.min(math.max(0,table.getn(S.draft)-S.planCardCount),S.planOffset+1)
+                elseif rotation>0 then S.planOffset=math.max(0,S.planOffset-1) end
+            end
+            S.Render()
+        end
+        Help(card.button,'plan_card')
+        card.title=RowText(card.button,'',3,2,planW-6,10)
+        card.icons={}
+        local n=math.floor((planW-4)/34)
+        for j=1,n do
+            local icon={}
+            icon.base=S.Bitmap(card.button); Size(icon.base,32,32); Place(icon.base,card.button,2+(j-1)*34,19)
+            icon.base.Depth:Set(depth+5); icon.base:DisableHitTest()
+            icon.image=S.Bitmap(icon.base); Size(icon.image,32,32); Place(icon.image,icon.base,0,0); icon.image.Depth:Set(depth+6); icon.image:DisableHitTest()
+            icon.bg=S.Bitmap(icon.base); Size(icon.bg,21,14); Place(icon.bg,icon.base,11,18); icon.bg:SetSolidColor('cc0a0e14'); icon.bg.Depth:Set(depth+7); icon.bg:DisableHitTest()
+            icon.count=Text(icon.base,'',12,18,11); icon.count.Depth:Set(depth+8); icon.count:DisableHitTest()
+            card.icons[j]=icon
+        end
+        S.planCards[i]=card
     end
-    for i=1,S.compSlots do CompCell(i) end
     local actionY=S.editorWide and 250 or 292
     Button(page,'add_plan',listX,actionY,S.editorWide and 106 or 80,function()
         if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
         if table.getn(S.draft)>=16 then return end
-        table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.planIndex=table.getn(S.draft); Changed()
+        table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.planIndex=table.getn(S.draft); S.planOffset=math.max(0,S.planIndex-(S.planCardCount or 1)); Changed()
     end)
     local function IconButton(key,x,y,texture,fn)
         local c=Button(page,key,x,y,48,fn)
@@ -585,8 +639,8 @@ function Create(metadata)
     end)
     S.repeatText=Text(page,'',4,S.editorWide and 258 or 324,11)
     local repeatY=S.editorWide and 250 or 322
-    Button(page,'repeat_less',S.editorWide and 116 or 72,repeatY,S.editorWide and 48 or 36,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
-    Button(page,'repeat_more',S.editorWide and 170 or 112,repeatY,S.editorWide and 48 or 36,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
+    IconButton('repeat_less',S.editorWide and 116 or 72,repeatY,'repeat-minus',function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
+    IconButton('repeat_more',S.editorWide and 170 or 112,repeatY,'repeat-plus',function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
     local formationY=S.editorWide and 289 or 322
     Button(page,'wide',S.editorWide and 4 or 160,formationY,S.editorWide and 156 or 84,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
     Button(page,'column',S.editorWide and 168 or 248,formationY,S.editorWide and 156 or 84,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
@@ -653,8 +707,7 @@ function Create(metadata)
     -- Patrol, so asking the player to hand-place a move target made no sense -
     -- and it competed with the automatic dispatch. "Route snapshot" was a
     -- diagnostics dump into game.log, not something a player should act on.
-    Button(page,'bind',4,30,164,function() Send('bind') end)
-    local productionButton=Button(page,'production_toggle',4,68,332,function()
+    local productionButton=Button(S.pages.groups,'production_toggle',4,325,332,function()
         local s=S.snapshot
         local enabled=s.production and s.production.enabled
         local args={groupId=s.id,expectedRevision=s.revision}
@@ -679,29 +732,9 @@ function Create(metadata)
     end)
     S.nativeRouteStatus=Text(page,'',4,122,10); S.Layout.SetWidth(S.nativeRouteStatus,332); S.nativeRouteStatus:SetNewClipToWidth(true)
     S.productionStatus=Text(page,'',4,108,10); S.Layout.SetWidth(S.productionStatus,332); S.productionStatus:SetNewClipToWidth(true)
-    -- Formation probe: one group IssueFormMove, watched for IsCommandDone.
-    -- Destination is auto-computed sim-side from the selected units' centre, so
-    -- the player only selects units and clicks a case. Results in [PSG_PROBE].
-    S.probeLabel=Text(page,T('probe_label'),4,138,10)
-    local probeCases={'flat','blocked','stop','kill','unreachable'}
-    local probeKeys={'probe_flat','probe_blocked','probe_stop','probe_kill','probe_unreachable'}
-    for pi,pkey in ipairs(probeKeys) do
-        local pcase=probeCases[pi]
-        Button(page,pkey,4+(pi-1)*66,152,64,function()
-            local sel=GetSelectedUnits() or {}
-            if table.getn(sel)<2 then S.notice:SetText(T('probe_no_units')); return end
-            Send('probe',nil,{case=pcase,ticks=900})
-            S.notice:SetText(T('probe_started',{pcase}))
-        end)
-    end
-    Button(page,'disable',4,182,332,S.RemoveGroup)
     local cycleButton=Button(page,'cycle_list',4,218,332,function()
         local s=S.snapshot
         Send('cycle_list',nil,{groupId=s.id,expectedRevision=s.revision,value=not s.cycleList})
-    end)
-    Button(page,'apply_now',4,265,332,function()
-        if not S.confirmImmediate then S.confirmImmediate=true; S.notice:SetText(T('apply_warning')); return end
-        S.confirmImmediate=false; Send('plans_save',nil,{plans=Copy(S.draft),immediate=true})
     end)
     S.savedList=List(S.pages.overview,S.managerWide and 348 or 4,S.managerWide and 82 or 222,S.managerWide and 302 or 320,S.managerWide and 188 or 48,'saved_squads')
     -- The summary used to be exactly THREE text lines, but the renderer builds
@@ -714,7 +747,7 @@ function Create(metadata)
     S.savedList.OnClick=function(self,row)
         if not (S.snapshot.plans or {})[row+1] then return end
         if S.pendingSave or S.dirty then S.notice:SetText(T('dirty')); return end
-        S.planIndex=row+1; ShowTab('squads')
+        S.planIndex=row+1; S.planOffset=math.max(0,S.planIndex-(S.planCardCount or 1)); ShowTab('squads')
     end
     local feedback={}
     for i=1,3 do feedback[i]=Text(S.panel,'',12,458+(i-1)*14,11); S.Layout.SetWidth(feedback[i],334); feedback[i]:SetNewClipToWidth(true) end
@@ -773,7 +806,7 @@ function Create(metadata)
         S.productionStatus:SetText(T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
         if productionButton.label then productionButton.label:SetText(T(s.production and s.production.enabled and 'production_on' or 'production_off')) end
         if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
-        if powerButton.label then powerButton.label:SetText(T(s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
+        if powerButton.label then powerButton.label:SetText(T(s.completed and 'restart_list' or s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
         if primary.label then primary.label:SetText(T(s.completed and 'restart_list' or s.state=='fault' and 'repair' or (not s.id or s.state=='off') and 'enable_label' or (s.total or 0)==0 and 'create_label' or not s.rally and 'rally' or table.getn(s.route or {})==0 and 'route_label' or s.state=='paused' and 'resume_label' or 'edit_label')) end
         local lines={s.id and T('plan_progress',{s.planIndex or 1,s.arrived or 0,s.total or 0}) or T('step_configure')}
         if s.id then table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure')) end
@@ -797,24 +830,28 @@ function Create(metadata)
         end
         Rows(S.planList,rows)
         S.RenderGrid()
-        -- Composition icon strip: populate from the selected plan's items,
-        -- wrapping across S.compCols columns. Cells beyond the item count
-        -- are hidden. If a plan has more types than S.compSlots, the excess
-        -- is clipped (max 32 types, strip holds 16 narrow / 28 wide).
-        local compItems=Plan() and Plan().items or {}
-        for i,slot in ipairs(S.compositionCells or {}) do
-            local item=compItems[i]
-            slot.button:ApplyFunction(function(c) c.psgHidden=not item end)
-            if item then
-                local path=S.IconPath(item.blueprint)
-                if path~=slot.path then slot.image:SetTexture(path); slot.path=path end
-                slot.count:SetText(tostring(item.count))
-                if slot.countBg then slot.countBg:SetHidden(false) end
-                slot.border:SetSolidColor('ff469eae')
-            else
-                slot.count:SetText('')
-                if slot.countBg then slot.countBg:SetHidden(true) end
-            end
+        S.planOffset=math.min(S.planOffset,math.max(0,table.getn(S.draft)-S.planCardCount))
+        for i,card in ipairs(S.planCards) do
+            card.index=S.planOffset+i
+            local plan=S.draft[card.index]
+            card.button:ApplyFunction(function(c) c.psgHidden=not plan end)
+            if plan then
+                card.button:EnableHitTest()
+                card.button:SetSolidColor(card.index==S.planIndex and 'ff234958' or 'ff182632')
+                local total=0; for _,item in ipairs(plan.items or {}) do total=total+item.count end
+                local start=math.min(S.planIconOffset,math.max(0,table.getn(plan.items or {})-table.getn(card.icons)))
+                local hidden=math.max(0,table.getn(plan.items or {})-start-table.getn(card.icons))
+                card.title:SetText('#' .. card.index .. '  x' .. tostring(plan.repeats or 1) .. '  ' .. total .. 'u' .. (hidden>0 and '  +' .. hidden .. ' types' or ''))
+                for j,icon in ipairs(card.icons) do
+                    local item=(plan.items or {})[start+j]
+                    icon.base:ApplyFunction(function(c) c.psgHidden=not item end)
+                    if item then
+                        local path=S.IconPath(item.blueprint)
+                        if path~=icon.path then icon.image:SetTexture(path); icon.path=path end
+                        icon.count:SetText(tostring(item.count))
+                    end
+                end
+            else card.button:DisableHitTest() end
         end
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
         S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))
@@ -836,6 +873,8 @@ function Create(metadata)
     local elapsed=0; local lastSelection=false
     S.panel:SetNeedsFrameUpdate(true)
     S.panel.OnFrame=function(self,delta)
+        S.uiClock=(S.uiClock or 0)+(delta or 0)
+        if S.togglePending then S.toggleWait=(S.toggleWait or 0)+(delta or 0); if S.toggleWait>=5 then S.togglePending=false end end
         if S.pendingSave then
             S.saveWait=(S.saveWait or 0)+(delta or 0)
             if S.saveWait>=5 then S.pendingSave=false; S.notice:SetText(T('save_timeout')) end

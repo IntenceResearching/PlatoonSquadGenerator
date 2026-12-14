@@ -372,7 +372,7 @@ class PlaytestUITests(unittest.TestCase):
         before = self.ev('table.getn(sent)')
         self.runlua("buttons['Удалить сквад']:OnClick()")
         self.assertEqual(self.ev('table.getn(sent)'), before, 'first press only arms')
-        self.runlua("buttons['Удалить сквад']:OnClick()")
+        self.runlua("overlay:OnFrame(0.5); buttons['Удалить сквад']:OnClick()")
         self.assertGreater(self.ev('table.getn(sent)'), before,
                            'second press on the same tab must act')
 
@@ -589,10 +589,10 @@ class PlaytestUITests(unittest.TestCase):
     def test_inactive_tabs_hide_every_descendant_including_labels_and_scrollbars(self):
         self.runlua("""assert(lists[1].hidden and lists[1].bar.hidden and lists[1].arrow.hidden)
           assert(buttons['+ Сквад'].hidden and buttons['+ Сквад'].label.hidden)
-          assert(buttons['Автопроизводство'].hidden and buttons['Автопроизводство'].label.hidden)
+          assert(not buttons['Автопроизводство'].hidden and not buttons['Автопроизводство'].label.hidden)
           -- The last 'Составы' button is the overview shortcut, not the visibility toggle.
           buttons['Составы']:OnClick()
-          assert(not lists[1].hidden and not lists[1].bar.hidden and not lists[1].arrow.hidden)
+          assert(lists[1].hidden and lists[1].bar.hidden and lists[1].arrow.hidden)
           assert(not buttons['+ Сквад'].hidden and not buttons['+ Сквад'].label.hidden)
           assert(buttons['Автопроизводство'].hidden and lists[2].hidden)
           Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank'},route={}}})
@@ -689,7 +689,7 @@ class PlaytestUITests(unittest.TestCase):
     def test_delete_has_confirmation_and_sends_explicit_empty_sequence(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={{items={{blueprint='tank',count=2}},repeats=1,formation='GrowthFormation'}},items={},catalogue={'tank'},route={}}})
           buttons['Удалить сквад']:OnClick(); assert(table.getn(sent)==0)
-          buttons['Удалить сквад']:OnClick()
+          overlay:OnFrame(0.5); buttons['Удалить сквад']:OnClick()
           assert(sent[1].Args.action=='plans_delete' and table.getn(sent[1].Args.plans)==0)
           Update({army=1,snapshot={id=1,state='running',total=0,plans={},items={},catalogue={'tank'},route={}},message={key='plans_deleted',args={}}})
           assert(table.getn(lists[1].rows)==0)
