@@ -261,8 +261,8 @@ class PlaytestUITests(unittest.TestCase):
               CreateButtonWithDropshadow=function(parent,texture,text)
                 local c=control(parent); buttons[text]=c; c.label=control(c); c.label:SetText(text); c.label:DisableHitTest()
                 c.HandleEvent=function(self,event)
-                  if event.Type=='ButtonPress' then self.pressed=true
-                  elseif event.Type=='ButtonRelease' and self.pressed then self.pressed=false; self:OnClick() end
+                  if event.Type=='ButtonPress' then self.pressed=true; self.psgMods=event.Modifiers
+                  elseif event.Type=='ButtonRelease' and self.pressed then self.pressed=false; self:OnClick(self.psgMods) end
                   return true
                 end
                 return c

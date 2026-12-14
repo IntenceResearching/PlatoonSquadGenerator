@@ -404,7 +404,7 @@ function Create(metadata)
     local function UnitCell(index)
         local slot={}
         local catStartY=S.editorWide and 64 or 50
-        slot.button=Button(page,'unit_slot_' .. index,4+math.mod(index-1,6)*54,catStartY+math.floor((index-1)/6)*50,48,function() ChangeUnit(slot.bp,1) end)
+        slot.button=Button(page,'unit_slot_' .. index,4+math.mod(index-1,6)*54,catStartY+math.floor((index-1)/6)*50,48,function(mods) ChangeUnit(slot.bp,(mods and mods.Shift) and 5 or 1) end)
         Size(slot.button,48,46)
         slot.button.label:SetText(''); slot.button.label.psgHidden=true
         slot.border=S.Bitmap(slot.button); Size(slot.border,48,46); Place(slot.border,slot.button,0,0); slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
@@ -419,40 +419,24 @@ function Create(metadata)
         local previous=slot.button.HandleEvent
         slot.button.HandleEvent=function(self,event)
             local mods=event.Modifiers
-            -- RMB: ALWAYS swallow. The FAF Button (lua/maui/button.lua) creates
-            -- a Dragger on ANY ButtonPress and fires OnClick on ANY release —
-            -- it does not check which button. If RMB reaches 'previous', the
-            -- Dragger fires OnClick(+1) on RMB release. That was the bug: RMB
-            -- sometimes ordered a unit instead of removing one (when slot.bp
-            -- was nil, when Modifiers.Right was not detected, or when a stale
-            -- LMB Dragger intercepted the RMB release).
+            -- RMB: ALWAYS swallow — never reach the FAF Button. The FAF Button
+            -- (lua/maui/button.lua) creates a Dragger on ANY ButtonPress and
+            -- fires OnClick on ANY release, without checking which button. If
+            -- RMB reaches 'previous', the Dragger fires OnClick(+1) on RMB
+            -- release. Swallowing RMB here prevents that, whether or not slot.bp
+            -- is set.
             if mods and mods.Right then
                 if event.Type=='ButtonPress' and slot.bp then
                     ChangeUnit(slot.bp, mods.Shift and -5 or -1)
                 end
                 return true
             end
-            -- LMB: handle press/release directly WITHOUT creating a Dragger.
-            -- This prevents a stale LMB Dragger from intercepting a subsequent
-            -- RMB release and firing OnClick(+1). The FAF button's texture
-            -- rollover (MouseEnter/MouseExit) still goes through 'previous'.
-            if mods and mods.Left then
-                if event.Type=='ButtonPress' or event.Type=='ButtonDClick' then
-                    self.psgLeftDown=true; return true
-                end
-                if event.Type=='MouseExit' then
-                    self.psgLeftDown=false; return previous(self,event)
-                end
-                if event.Type=='ButtonRelease' then
-                    local wasDown=self.psgLeftDown
-                    self.psgLeftDown=false
-                    if wasDown and slot.bp then
-                        ChangeUnit(slot.bp, mods.Shift and 5 or 1)
-                    end
-                    return true
-                end
-            end
-            -- MouseEnter/MouseExit (no button), WheelRotation, etc.: FAF button
+            -- LMB and all other events (MouseEnter/MouseExit/WheelRotation):
+            -- delegate to the FAF Button, which creates a Dragger on press and
+            -- fires OnClick on release. The Dragger is REQUIRED for the release
+            -- event to reach the control in the real FAF engine — bypassing it
+            -- (v51 attempt) caused ButtonRelease to never arrive, so clicks on
+            -- unit icons stopped working entirely (game_28270441).
             return previous(self,event)
         end
         S.unitCells[index]=slot
