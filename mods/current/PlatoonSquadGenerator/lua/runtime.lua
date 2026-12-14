@@ -253,6 +253,10 @@ function Methods:Install(g, f, automatic)
         -- it (clears the inherited queue) and waits for the rest of the template.
         -- No individual slot or position is assigned -- the engine's formation
         -- handles layout at dispatch time.
+        -- Clear the dispatched-route cache: a new batch must read the factory's
+        -- CURRENT route, not the one the previous batch used. The cache is only
+        -- for post-dispatch Snapshot reporting; it never overrides fresh data.
+        if size(g.units)==0 then g.nativeRouteCache=nil end
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
             phase='exit', tick=GetGameTick()})
         self:Trace(g,'collected_waiting_exit',u)
@@ -361,37 +365,67 @@ local function routeFromQueue(q, rally)
     end
     -- The engine seats the rally point itself as the first patrol entry
     -- (observed in game_28266174: [Move rally, Patrol rally, Patrol A, ...]).
-    -- Re-issuing it would only make the squad orbit the assembly point.
-    local first=route[1]
-    if first and rally and size(route)>1
-        and math.abs(first.position[1]-rally[1])<0.5
-        and math.abs(first.position[3]-rally[3])<0.5 then
-        table.remove(route,1)
-    end
+    -- We do NOT remove it: deleting the first patrol point changes the patrol
+    -- cycle (the squad would never return to the rally). The group FormMove to
+    -- the rally handles assembly; the first patrol entry starts the loop, which
+    -- correctly includes the rally as a waypoint.
     return route
+end
+-- Read the factory's own command queue directly in the sim. This is the
+-- freshest possible source of the factory's current Patrol route: zero latency,
+-- same tick. When the player adds, moves or removes patrol points, they appear
+-- here immediately. Returns nil if the queue cannot be read (not a table or
+-- error), an empty table if readable but no patrol commands, or a non-empty
+-- route table if patrol/move commands are present.
+function Methods:FactoryRoute(g)
+    if not g.root or not own(g.root, g.army) then return nil end
+    local ok, q = pcall(function() return g.root:GetCommandQueue() end)
+    if not ok or type(q) ~= 'table' then return nil end
+    return routeFromQueue(q, g.rally)
 end
 function Methods:Route(g)
     local plan=g.plans[g.planIndex]
     local route = plan and plan.route or g.route
+    -- Editor route (mod's own waypoints): always current. When the player
+    -- clears it via action('clear'), g.route becomes empty and we fall through
+    -- to the native factory route.
     if route and size(route)>0 then return route end
-    -- Cached native route recovered from an inherited queue. The cache
-    -- survives dispatch (which empties g.units), so a Snapshot or Route
-    -- call after dispatch still reports the route the squad used.
-    if g.nativeRouteCache and size(g.nativeRouteCache)>0 then return g.nativeRouteCache end
-    -- Fall back to the native factory route, read from an inherited queue of a
-    -- tracked unit (preferred: always fresh) or from the last UI observation.
+    -- Factory's live command queue: zero latency, same tick. PRIMARY source
+    -- for the native route. If the factory has patrol commands, they reflect
+    -- the current Patrol -- even if it changed one tick ago.
+    local factory=self:FactoryRoute(g)
+    if factory and size(factory)>0 then
+        g.nativeRouteCache=self:Copy(factory)
+        return factory
+    end
+    -- UI observation: ~1s latency (frame polling + sync layer). Backup when
+    -- the factory queue has no patrol commands (e.g. the factory stores patrol
+    -- outside its command queue in some engine builds). Only accepted if fresh.
+    local obs=g.nativeObservation
+    if obs and obs.status=='ok' and size(obs.route)>0
+        and GetGameTick()-obs.observedTick<=30 then
+        g.nativeRouteCache=self:Copy(obs.route)
+        return obs.route
+    end
+    -- Inherited unit queue (baseline): a snapshot captured at collection time.
+    -- Does NOT reflect factory route changes made after the unit rolled off
+    -- the pad. Last resort -- freshness cannot be guaranteed within one tick.
+    -- The limitation is accepted because no fresher source is available.
     for _,e in ipairs(g.units) do
         if self:OwnedQueue(e.baseline) then
             local native=routeFromQueue(e.baseline, g.rally)
             if size(native)>0 then
-                g.nativeRouteCache = native
+                g.nativeRouteCache=self:Copy(native)
                 return native
             end
         end
     end
-    local obs=g.nativeObservation
-    if obs and obs.status=='ok' and size(obs.route)>0 then
-        return obs.route
+    -- Post-dispatch reporting cache: only when the buffer is empty (all units
+    -- dispatched) and no fresh source has a route. Used by Snapshot/Route to
+    -- report what the dispatched squad was sent along. NEVER overrides fresh
+    -- data -- it is checked last, after every live source.
+    if size(g.units)==0 and g.nativeRouteCache and size(g.nativeRouteCache)>0 then
+        return g.nativeRouteCache
     end
     return route
 end

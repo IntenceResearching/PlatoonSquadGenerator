@@ -38,10 +38,14 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
         self.runlua('now=30; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(rt:Route(g))'), 2)
-        # The rally point doubles as the first patrol entry and is dropped.
-        self.assertEqual(self.ev('rt:Route(g)[1].position[1]'), 238)
+        self.assertEqual(self.ev('table.getn(rt:Route(g))'), 3)
+        # The first patrol entry is the rally point itself (the engine seats it
+        # as the first patrol entry). We do NOT remove it: deleting it would
+        # change the patrol cycle (the squad would never return to the rally).
+        self.assertEqual(self.ev('rt:Route(g)[1].position[1]'), 50)
         self.assertEqual(self.ev('rt:Route(g)[1].action'), 'patrol')
+        self.assertEqual(self.ev('rt:Route(g)[2].position[1]'), 238)
+        self.assertEqual(self.ev('rt:Route(g)[3].position[1]'), 234)
 
     def test_no_route_is_not_the_reported_reason_when_native_route_exists(self):
         self.no_editor_route()
@@ -57,12 +61,16 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.runlua('now=30; rt:Tick()')
         self.assertEqual(self.ev('g.sent'), 1)
         # Route comes from the inherited Patrol tail, not from a mod-drawn route.
-        # Dispatch: 1 group FormMove to rally + 2 patrol steps from inherited route.
+        # Dispatch: 1 group FormMove to rally + 3 patrol steps (rally, A, B).
+        # The first patrol entry is the rally point -- preserved, not removed,
+        # because removing it would change the patrol cycle.
         dc = 'dispatchCalls()'
-        self.assertEqual(self.ev('table.getn(%s)' % dc), 3)
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 4)
         self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
         self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')
-        self.assertEqual(self.ev('%s[2][3][1]' % dc), 238)
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 50)
+        self.assertEqual(self.ev('%s[3][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 238)
 
     def test_command_queue_is_never_blocked_during_assembly(self):
         # game_28266423: a block applied before the engine issues the move-off

@@ -85,6 +85,20 @@ class PlaytestRuntimeTests(unittest.TestCase):
             action('rally',{}, {50,0,50}); action('move',{}, {100,0,100})
             action('patrol',{}, {120,0,120})
           end
+          -- Set the factory's OWN command queue to contain patrol/move commands,
+          -- simulating the native Patrol the player sets on the factory. This is
+          -- what FactoryRoute(g) reads directly in the sim (zero latency). The
+          -- build commands are preserved so the factory still produces units.
+          function factoryRoute(pts)
+            root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+            for _,p in ipairs(pts) do
+              table.insert(root.q,{commandType=16,x=p[1],y=p[2] or 0,z=p[3]})
+            end
+          end
+          -- Clear the factory's patrol route (simulate deletion).
+          function factoryRouteClear()
+            root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+          end
           function build(f,id,bp)
             local u=make(id,false); u.bp=bp or 'tank'; u.pos={30,0,20}
             f:Event('start',u); f:Event('built',u)
