@@ -2,7 +2,7 @@
 local S={panel=false,armed=false,swallowed=false,
     snapshot={state='none',items={},route={},plans={},catalogue={}},
     draft={},dirty=false,draftGroup=false,planIndex=1,selectedBlueprint=false,
-    groups={},selectedRoute=false,routeOwn=false,tab='groups',Render=false,confirmImmediate=false}
+    groups={},selectedRoute=false,tab='groups',Render=false,confirmImmediate=false}
 local function T(key,args) return S.L.Text(key,args,S.language) end
 local function Copy(value)
     if type(value)~='table' then return value end
@@ -145,7 +145,7 @@ function Update(payload)
     elseif not S.pendingSave and payload.message and payload.message.key=='squads_cleared' then S.dirty=false end
     if S.draftGroup~=S.snapshot.id then
         S.confirmClearGroup=false; S.confirmRemoveGroup=false
-        S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1; S.routeOwn=false
+        S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1
     end
     if not S.dirty then S.draftRevision=S.snapshot.revision; S.draft=Copy(S.snapshot.plans or {}); S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))) end
     if S.addAfterEnable and S.snapshot.id and S.snapshot.state~='off' then
@@ -413,7 +413,7 @@ function Create(metadata)
     S.planList=List(page,listX,S.editorWide and 22 or 194,S.editorWide and 284 or 320,S.editorWide and 218 or 50,'plan_list')
     S.planList.OnClick=function(self,row)
         if not S.draft[row+1] then return end
-        S.confirmDelete=false; S.planIndex=row+1; S.routeOwn=Plan().route~=nil; S.Render()
+        S.confirmDelete=false; S.planIndex=row+1; S.Render()
     end
     local actionY=S.editorWide and 250 or 252
     Button(page,'add_plan',listX,actionY,106,function()
@@ -501,30 +501,16 @@ function Create(metadata)
         for tier,c in pairs(S.tierButtons) do c.label:SetColor(tier==S.catalogueTier and 'ff5de2ff' or 'ffcbd6dc') end
         S.catalogueStatus:SetText(table.getn(list)==0 and T('catalogue_empty') or T('catalogue_page',{math.floor(S.gridOffset/S.gridSlots)+1,math.max(1,math.ceil(table.getn(list)/S.gridSlots))}))
     end
-    page=S.pages.route_tab
-    S.routeTitle=Text(page,'',4,0,12); Help(S.routeTitle,'route_scope',T('route_scope'))
-    Button(page,'route_scope',4,25,332,function()
-        if not Plan() then S.notice:SetText(T('no_group')); return end
-        S.routeOwn=not S.routeOwn
-        if S.routeOwn then Plan().route=Copy(S.snapshot.route or {}) else Plan().route=nil end
-        Changed()
-    end)
-    S.pointList=List(page,4,62,320,152,'route_list')
-    S.pointList.OnClick=function(self,row) S.selectedRoute=row+1 end
-    Text(page,T('route_hint'),4,220,11)
-    Button(page,'move',4,244,164,function() Arm('move') end)
-    Button(page,'patrol',176,244,164,function() Arm('patrol') end)
-    Button(page,'route_delete',4,278,164,function()
-        if S.routeOwn and Plan() then if S.selectedRoute and Plan().route[S.selectedRoute] then table.remove(Plan().route,S.selectedRoute); Changed() end
-        elseif S.selectedRoute then Send('route_delete',nil,{index=S.selectedRoute}) end
-    end)
-    Button(page,'save_plans',176,278,164,function() if S.dirty then Send('plans_save',nil,{plans=Copy(S.draft)}) end end)
-    Button(page,'native_route_preview',4,316,332,function() ShowTab('native_route') end)
-    S.pages.native_route=S.Group(S.panel); Size(S.pages.native_route,344,350); Place(S.pages.native_route,S.panel,8,104)
-    S.pages.native_route.Depth:Set(depth+2); S.pages.native_route:DisableHitTest()
-    S.nativePreviewStatus=Text(S.pages.native_route,'',4,4,11); S.Layout.SetWidth(S.nativePreviewStatus,332); S.nativePreviewStatus:SetNewClipToWidth(true)
-    Text(S.pages.native_route,T('native_route_readonly'),4,30,10)
-    Button(S.pages.native_route,'back_to_route',4,282,332,function() ShowTab('route_tab') end)
+    -- The route editor is gone. The squad reads the factory's own Patrol as its
+    -- route, so drawing one in the mod was a second, conflicting source of
+    -- truth - and the buttons that edited it (move/patrol/delete/own-route) had
+    -- no effect on what the squad actually did.
+    S.pages.route_tab=S.Group(S.panel); Size(S.pages.route_tab,344,330)
+    Place(S.pages.route_tab,S.panel,8,104); S.pages.route_tab.Depth:Set(depth+2)
+    S.pages.route_tab:DisableHitTest()
+    S.routeTitle=Text(S.pages.route_tab,T('route_from_factory'),4,0,12)
+    S.pointList=List(S.pages.route_tab,4,40,320,200,'route_list')
+    Text(S.pages.route_tab,T('route_readonly_hint'),4,250,11)
     page=S.pages.advanced
     Text(page,T('withdraw_hint'),4,0,11)
     Button(page,'release',4,305,164,function() Send('release') end)
@@ -535,9 +521,6 @@ function Create(metadata)
         S.notice:SetText(T('route_diagnostics_done',{rows}))
     end)
     Button(page,'bind',4,30,164,function() Send('bind') end)
-    local autoScanButton=Button(page,'auto_scan',176,30,164,function()
-        Send('auto_scan',nil,{value=S.snapshot.autoScan=='off' or S.snapshot.autoScan=='limit'})
-    end)
     local productionButton=Button(page,'production_toggle',4,68,332,function()
         local s=S.snapshot
         local enabled=s.production and s.production.enabled
@@ -577,9 +560,8 @@ function Create(metadata)
     S.savedList.OnClick=function(self,row)
         if not (S.snapshot.plans or {})[row+1] then return end
         if S.pendingSave or S.dirty then S.notice:SetText(T('dirty')); return end
-        S.planIndex=row+1; S.routeOwn=Plan() and Plan().route~=nil; ShowTab('squads')
+        S.planIndex=row+1; ShowTab('squads')
     end
-    S.nativePointList=List(S.pages.native_route,4,60,320,208,'native_route_preview')
     local feedback={}
     for i=1,3 do feedback[i]=Text(S.panel,'',12,458+(i-1)*14,11); S.Layout.SetWidth(feedback[i],334); feedback[i]:SetNewClipToWidth(true) end
     S.notice={SetText=function(self,text)
@@ -631,16 +613,10 @@ function Create(metadata)
             table.insert(savedRows,T('saved_squad_row',{i,n,plan.repeats or 1}) .. ' | ' .. T('formation_short_' .. (plan.formation or 'GrowthFormation')) .. (i==s.planIndex and ' *' or ''))
         end
         Rows(S.savedList,savedRows)
-        local nativeStatus=T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))})
-        S.nativePreviewStatus:SetText(nativeStatus)
-        local nativeRows={}
-        for i,c in ipairs((s.nativeRoute or {}).route or {}) do
-            table.insert(nativeRows,T('waypoint',{i,T(c.action),c.position[1],c.position[3]}) .. ' [ID ' .. c.commandId .. ' ' .. c.nativeType .. ']')
+        if S.nativeRouteStatus then
+            S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
         end
-        Rows(S.nativePointList,nativeRows)
-        S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
         S.productionStatus:SetText(T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
-        autoScanButton.label:SetText(T('auto_scan_' .. (s.autoScan or 'on')))
         if productionButton.label then productionButton.label:SetText(T(s.production and s.production.enabled and 'production_on' or 'production_off')) end
         if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
         if powerButton.label then powerButton.label:SetText(T(s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
@@ -666,8 +642,8 @@ function Create(metadata)
         S.RenderGrid()
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
         S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))
-        local route=S.routeOwn and Plan() and Plan().route or s.sharedRoute or s.route or {}
-        S.routeTitle:SetText((S.routeOwn and '#' .. S.planIndex .. ' ' or '') .. T(S.routeOwn and 'route_own' or 'route_shared'))
+        -- Single source of truth: the route is whatever the factory Patrol says.
+        local route=s.sharedRoute or s.route or {}
         rows={}; for i,step in ipairs(route) do table.insert(rows,T('waypoint',{i,T(step.action),step.position[1],step.position[3]})) end
         Rows(S.pointList,rows)
         PagesVisible()
@@ -691,7 +667,7 @@ function Create(metadata)
                 local sample=S.routeDiagnostics.CaptureFactory(s,GetFocusArmy(),GetUnitById)
                 sample.action='native_route_observe'; sample.groupId=s.id; sample.expectedRevision=s.revision
                 local ok=pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=sample},true)
-                if not ok then S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_unavailable')})) end
+                if not ok and S.nativeRouteStatus then S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_unavailable')})) end
             end
         end
         S.diagCooldown=math.max(0,(S.diagCooldown or 0)-(delta or 0))
@@ -716,9 +692,9 @@ function Create(metadata)
                         S.swallowed=true; local p=GetMouseWorldPos()
                         if p then
                             local action=S.armed; S.armed=false
-                            if S.routeOwn and Plan() and (action=='move' or action=='patrol') then
-                                table.insert(Plan().route,{action=action,position={p[1],p[2],p[3]}}); Changed()
-                            else Send(action,{p[1],p[2],p[3]}) end
+                            -- Only the assembly rally is picked in the world now.
+                            -- The squad's route is the factory's own Patrol.
+                            Send(action,{p[1],p[2],p[3]})
                         end
                         return true
                     end

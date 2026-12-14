@@ -131,17 +131,3 @@ class AutoScanTests(unittest.TestCase):
           units[1].q={{commandType=1}}
           now=40; rt:Tick(); assert(reads[101]>old and table.getn(g.units)==0)
         ''')
-
-
-class AutoScanUITests(unittest.TestCase):
-    setUp=ui_fixture.PlaytestUITests.setUp
-    runlua=ui_fixture.PlaytestUITests.runlua
-
-    def test_global_toggle_does_not_address_stale_deleted_group(self):
-        self.runlua('''
-          Update({army=1,snapshot={id=3,state='off',autoScan='on',items={},plans={},catalogue={},route={}}})
-          buttons['Авто-скан']:OnClick()
-          assert(sent[1].Args.action=='auto_scan' and sent[1].Args.value==false and not sent[1].Args.groupId)
-          Update({army=1,snapshot={state='none',autoScan='limit',items={},plans={},catalogue={},route={}}})
-          buttons['Авто-скан']:OnClick(); assert(sent[2].Args.value==true)
-        ''')

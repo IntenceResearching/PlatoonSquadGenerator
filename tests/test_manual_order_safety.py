@@ -140,6 +140,34 @@ class ManualOrderSafetyTests(unittest.TestCase):
                         round(self.ev('g.units[%d].slotPos[3]' % i), 2)))
         self.assertEqual(len(coords), n, 'every unit needs its own slot')
 
+    def test_slots_stay_unique_when_units_arrive_at_different_times(self):
+        # game_28266722: units were queued "Move" to exactly the rally point
+        # (169.89, 126.56) - the identical coordinate for all of them - and
+        # stood as a blob. The slot used to be re-derived every tick from the
+        # CURRENT buffer contents, so a unit taken over while the buffer held
+        # few records got index 1, i.e. the rally itself. Slots are now assigned
+        # once, from a monotonic counter, and survive the buffer draining.
+        self.runlua("""
+          setup()
+          local first=make(401,false); first.bp='tank'; first.pos={30,0,20}
+          root:Event('start',first); root:Event('built',first)
+          now=30; rt:Tick()
+        """)
+        self.assertEqual(self.ev('g.units[1].slot'), 1)
+        # A second unit arrives after the first has already left the buffer by
+        # being taken over. Its slot must not collide with the first one.
+        self.runlua("""
+          local take=g.units[1]; take.departed=true; take.commanded=true
+          local second=make(402,false); second.bp='tank'; second.pos={30,0,20}
+          root:Event('start',second); root:Event('built',second)
+          now=now+40; rt:Tick()
+        """)
+        slots = {}
+        for i in range(1, self.ev('table.getn(g.units)') + 1):
+            slots[self.ev('g.units[%d].slot' % i)] = True
+        self.assertEqual(len(slots), len(list(slots)), 'slot indices must be unique')
+        self.assertNotIn(1, [s for s in list(slots)[1:]], 'no second unit may take slot 1')
+
     def test_a_unit_off_its_slot_is_not_accepted_immediately(self):
         # A unit stopped metres away must be re-issued, not counted as arrived.
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick()')

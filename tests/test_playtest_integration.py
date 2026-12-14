@@ -288,21 +288,30 @@ class PlaytestUITests(unittest.TestCase):
     def ev(self, text): return self.lua.eval(text)
     def runlua(self, text): return self.lua.execute(text)
 
-    def test_power_button_and_live_route_picker(self):
-        self.runlua("click(buttons['Автоотряды: вкл / выкл']); buttons['Маршрут: Move +']:OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Left=true}})")
+    def test_power_button_still_works_and_route_editor_is_gone(self):
+        # The route editor and its picker buttons were removed with v28; the
+        # power toggle is a real feature and must keep working.
+        self.runlua("click(buttons['Автоотряды: вкл / выкл'])")
         self.assertEqual(self.ev('sent[1].Args.action'),'power')
-        self.assertEqual(self.ev('sent[2].Args.action'),'move')
+        self.assertIsNone(self.ev('buttons[' + repr('Маршрут: Move +') + ']'))
+        self.assertIsNone(self.ev('buttons[' + repr('Маршрут: Patrol') + ']'))
         self.assertEqual(self.ev('stockEvents'),0)
 
-    def test_right_click_cancels_without_stock_order(self):
-        self.runlua("buttons['Маршрут: Move +']:OnClick(); view:HandleEvent({Type='ButtonPress',Modifiers={Right=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Right=true}})")
+    def test_world_click_without_an_armed_pick_never_sends_a_mod_order(self):
+        # With no pick armed the mod must stay out of the way: no request, and
+        # the click reaches the game untouched.
+        self.runlua("click(buttons['Составы']); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Left=true}})")
         self.assertEqual(self.ev('table.getn(sent)'),0)
-        self.assertEqual(self.ev('stockEvents'),0)
+
+    def test_right_click_cancels_without_stock_order(self):
+        # A right click never issues a mod order, armed or not.
+        self.runlua("view:HandleEvent({Type='ButtonPress',Modifiers={Right=true}}); view:HandleEvent({Type='ButtonRelease',Modifiers={Right=true}})")
+        self.assertEqual(self.ev('table.getn(sent)'),0)
 
     def test_blank_map_and_hide_preserve_stock_orders(self):
         self.runlua("view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
         self.assertEqual(self.ev('stockEvents'),1)
-        self.runlua("buttons['Маршрут: Move +']:OnClick(); click(buttons['Составы']); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
+        self.runlua("click(buttons['Составы']); buttons['Сбор']:OnClick(); click(buttons['Squad Manager']); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
         self.assertEqual(self.ev('stockEvents'),2)
 
     def test_tabbed_panel_above_world_and_inside_screen(self):
@@ -362,7 +371,7 @@ class PlaytestUITests(unittest.TestCase):
         """)
 
     def test_visibility_button_cancels_picker_but_does_not_stop_factory(self):
-        self.runlua("buttons['Маршрут: Move +']:OnClick(); click(buttons['Squad Manager']); assert(overlay.hidden); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
+        self.runlua("click(buttons['Составы']); buttons['Сбор']:OnClick(); click(buttons['Squad Manager']); assert(overlay.hidden); view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})")
         self.assertEqual(self.ev('stockEvents'),1)
         self.assertEqual(self.ev('table.getn(sent)'),0)
 

@@ -70,10 +70,20 @@ class ManagerProductionTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(orders)'), 1)
 
     def test_complete_handle_without_observed_starts_is_unknown_not_retry(self):
+        # The guarantee: a native request whose builds never started must never be
+        # re-ordered. Orders are issued one blueprint at a time, so a two-part
+        # template legitimately produces two requests; what must NOT happen is a
+        # THIRD one repeating the same unmet deficit.
         self.prepare()
-        self.runlua('rt:Tick(); handles[1].done=true; for i=1,500 do rt:Tick() end')
+        self.runlua('''
+          rt:Tick()                      -- tank x2
+          handles[1].done=true; rt:Tick() -- scout x1
+          local afterBoth=table.getn(orders)
+          handles[2].done=true
+          for i=1,500 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==afterBoth, 'must not re-order an unknown result')
+        ''')
         self.assertEqual(self.ev('g.production.blocked'), 'unknown_result')
-        self.assertEqual(self.ev('table.getn(orders)'), 1)
 
     def test_repeat_event_overrides_stale_false_ui_observation(self):
         self.prepare()

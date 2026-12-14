@@ -136,11 +136,14 @@ class FabricManagerTests(unittest.TestCase):
           assert(sent[1].Args.groupId==1 and sent[1].Args.expectedRevision==4 and sent[1].Args.plans[1].items[1].count==4)
         ''')
 
-    def test_route_tab_save_uses_draft_revision_too(self):
+    def test_editor_save_carries_draft_revision_and_request_id(self):
+        # The route tab's own save button is gone with the route editor, but the
+        # guarantee it protected still must hold: a plan saved from the editor
+        # carries the revision it was edited against plus a request id.
         self.prepare()
         self.runlua('''
           buttons['Редактор сквадов']:OnClick(); buttons['unit_slot_1']:OnClick()
-          buttons['Маршрут']:OnClick(); buttons['Сохранить']:OnClick()
+          buttons['Сохранить сквады']:OnClick()
           assert(sent[1].Args.groupId==1 and sent[1].Args.expectedRevision==4 and sent[1].Args.requestId)
         ''')
 

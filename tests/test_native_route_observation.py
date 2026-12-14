@@ -195,27 +195,8 @@ class NativeObservationUITests(unittest.TestCase):
           assert(reads==0 and table.getn(sent)==0)
           buttons['Отменить правки']:OnClick(); buttons['Отменить правки']:OnClick()
           click(buttons['Squad Manager']); overlay:OnFrame(2); assert(reads==0)
-          click(buttons['Squad Manager']); buttons['Маршрут: Move +']:OnClick(); overlay:OnFrame(2); assert(reads==0)
+          -- A world click with nothing armed must reach the game untouched.
           view:HandleEvent({Type='ButtonPress',Modifiers={Left=true}})
-          assert(sent[1].Args.action=='move')
+          assert(table.getn(sent)==0)
         ''')
 
-    def test_preview_displays_accepted_points_not_execution_route(self):
-        self.prepare()
-        self.runlua('''
-          snapshot.nativeRoute={status='ok',canIntercept=false,route={{action='patrol',commandId=22,nativeType='Patrol',position={100,0,120}}}}
-          Update({army=1,snapshot=snapshot}); buttons['Штатный маршрут']:OnClick()
-          assert(not lists[4].hidden and lists[2].hidden and table.getn(lists[4].rows)==1)
-          assert(string.find(lists[4].rows[1],'ID 22 Patrol',1,true))
-          assert(table.getn(sent)==0 and table.getn(snapshot.route)==0)
-        ''')
-
-    def test_hidden_preview_descendants_stay_hidden_after_sync(self):
-        self.prepare()
-        self.runlua('''
-          assert(lists[4].hidden and lists[4].bar.hidden)
-          buttons['Штатный маршрут']:OnClick(); assert(not lists[4].hidden)
-          buttons['Назад к маршруту']:OnClick()
-          Update({army=1,snapshot=snapshot})
-          assert(lists[4].hidden and lists[4].bar.hidden and lists[4].arrow.hidden)
-        ''')

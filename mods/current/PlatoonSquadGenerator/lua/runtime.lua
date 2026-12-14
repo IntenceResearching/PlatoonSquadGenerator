@@ -42,6 +42,9 @@ local SLOT_TOLERANCE = SLOT_TOLERANCE_M * SLOT_TOLERANCE_M
 -- accepted while still driving.
 local REISSUE_COOLDOWN_TICKS = 40
 local MAX_REISSUES = 6
+-- How long an unmatched build start may take to show up after its native
+-- handle completes before the result is treated as genuinely unknown.
+local UNMATCHED_GRACE_TICKS = 600
 -- Upper bound on waiting for IsCommandDone. Generous: a real batch of builds can
 -- take minutes, so this only catches a handle the engine never completes.
 local NATIVE_HANDLE_TIMEOUT_TICKS = 30000
@@ -257,8 +260,15 @@ function Methods:Install(g, f, automatic)
         local bp = u:GetBlueprint().BlueprintId
         if not self:Wanted(g,bp) then return end
         if size(g.units) >= 512 then error('buffer_budget_512') end
+        -- A slot is assigned ONCE, here, from a monotonic counter and kept for
+        -- the unit's whole stay in the buffer. Re-deriving it every tick from
+        -- the current buffer contents meant a unit taken over while the buffer
+        -- happened to hold few records got index 1 - the rally point itself -
+        -- and every such unit was queued 'Move' to the exact same coordinate.
+        -- That is the clump the player kept reporting.
+        g.slotSeq = (g.slotSeq or 0) + 1
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
-            phase='exit', tick=GetGameTick()})
+            phase='exit', tick=GetGameTick(), slot=g.slotSeq})
         self:Trace(g,'collected_waiting_exit',u)
     end), categories.ALLUNITS)
     local invalidate = safe(function(source)
@@ -636,14 +646,15 @@ function Methods:TickGroup(g)
     -- So each unit gets its own slot from RallySlot, and the slot is re-issued
     -- only when the unit has actually stopped and drifted away from it.
 
-    -- Assign a stable slot index to every candidate, ordered by entity id.
-    local order = {}
+    -- Slots come from the monotonic counter at collection time. Only records
+    -- that somehow lack one (older saves, or a slot read back before this ran)
+    -- get a fresh index here - and even then it is unique, never a shared 1.
     for _, e in ipairs(g.units) do
-        local ok, id = pcall(function() return e.object:GetEntityId() end)
-        if ok and type(id) == 'number' then table.insert(order, {e = e, id = id}) end
+        if type(e.slot) ~= 'number' then
+            g.slotSeq = (g.slotSeq or 0) + 1
+            e.slot = g.slotSeq
+        end
     end
-    table.sort(order, function(a, b) return a.id < b.id end)
-    for i, rec in ipairs(order) do rec.e.slot = i end
 
     local kept = {}
     for _, e in ipairs(g.units) do
@@ -698,6 +709,15 @@ function Methods:TickGroup(g)
                 -- only then be sent along the route as one formation.
                 if not e.commanded then
                     local slot = self:RallySlot(g, u, e.slot or 1)
+                    if not e.slot then
+                        -- Defensive: assignment above always sets a slot. If it
+                        -- somehow did not, spread by entity id instead of
+                        -- stacking every unit on the rally point.
+                        local ok, id = pcall(function() return u:GetEntityId() end)
+                        if ok and type(id) == 'number' and id == id then
+                            slot = self:RallySlot(g, u, 2 + math.floor(id) % 11)
+                        end
+                    end
                     e.slotPos = slot
                     IssueClearCommands({u})
                     IssueFormMove({u}, slot, g.formation, 0)
@@ -709,6 +729,7 @@ function Methods:TickGroup(g)
                     -- order on the very same tick.
                     q = queue(u)
                     self:Trace(g,'squad_taken_over',u)
+
                 else
                     -- Arrival is a POSITION test against this unit's own slot,
                     -- not a "did the engine happen to pass the rally" guess.
@@ -842,7 +863,11 @@ end
 --
 -- Causes that must stay latched are the ones where re-issuing could duplicate a
 -- native order of unknown fate: they need an explicit user decision.
-local STICKY = { unknown_result=true, unattributed_build=true, build_cancelled=true }
+-- Verdicts that must not clear themselves: re-ordering after these could
+-- duplicate a native request whose fate is genuinely unknown.
+-- 'unknown_result' is NOT here: it is re-evaluated every tick and clears as soon
+-- as the ledger drains (see ProductionTick).
+local STICKY = { unattributed_build=true, build_cancelled=true }
 function Methods:ClearProductionBlock(g, cause)
     local p = g.production
     if not p or not p.blocked then return false end
@@ -872,6 +897,23 @@ function Methods:ProductionTick(g)
     elseif p.blocked=='queue_conflict' or p.blocked=='queue_unknown' or p.blocked=='queue_budget' then
         -- The queue may simply have drained; the check below re-runs safely.
         p.blocked=nil; p.status='ready'
+    elseif p.blocked=='unknown_result' then
+        -- The latch stops RE-ORDERING an unknown native request. That protection
+        -- is only needed while the outcome is still ambiguous. Once every issued
+        -- unit is accounted for - matched to a build start, dispatched, or still
+        -- alive in the buffer - there is nothing unknown left, and holding the
+        -- latch merely freezes the group (game_28266722: 16/16 built, queue
+        -- drained to {}, production stuck at unknown_result for 617 snapshots).
+        --
+        -- If NOTHING was accounted for, the original guarantee still applies:
+        -- stay latched and never re-order blindly.
+        local pending, accounted = 0, 0
+        for _,n in pairs(p.issued) do pending = pending + (n > 0 and n or 0) end
+        for _ in pairs(p.active) do accounted = accounted + 1 end
+        accounted = accounted + size(g.units) + (g.sentCompleted or 0)
+        if pending == 0 and not p.waiting and accounted > 0 then
+            self:ClearProductionBlock(g,'unknown_result')
+        end
     end
     -- Deliberately NOT auto-cleared: 'rally_changed', 'plan_changed',
     -- 'guard_changed'. Those fire when a disruption released buffered units, and
@@ -892,6 +934,27 @@ function Methods:ProductionTick(g)
     if size(g.template)==0 then p.status='waiting_plan'; return end
     if g.root:IsPaused() then p.status='factory_paused'; return end
     if not IssueBuildFactory or not IsCommandDone then p.blocked='api_unavailable'; p.status=p.blocked; return end
+    -- A native request whose build starts never showed up is an AMBIGUOUS
+    -- result: stay latched (never re-order blindly) - but only while the window
+    -- is still open. Measured from the tick the handle completed.
+    if not p.blocked and p.unmatchedAt then
+        local expired, stillPending = true, false
+        for bp, n in pairs(p.issued) do
+            if n > 0 then
+                stillPending = true
+                local since = p.unmatchedAt[bp]
+                -- A blueprint with no recorded start time was never handed to
+                -- the factory, so it ages from the request itself.
+                if since == nil then since = p.issuedSince or GetGameTick(); p.unmatchedAt[bp] = since end
+                if GetGameTick() - since < UNMATCHED_GRACE_TICKS then expired = false end
+            end
+        end
+        if stillPending and expired then
+            p.blocked='unknown_result'; p.status=p.blocked
+        elseif not stillPending then
+            p.unmatchedAt = nil
+        end
+    end
     if p.waiting then
         if not IsCommandDone(p.waiting) then
             -- IsCommandDone is engine state we do not control. If it never flips,
@@ -906,8 +969,21 @@ function Methods:ProductionTick(g)
             p.waiting=nil
         else
             p.waiting=nil
-            -- A completed native handle does not prove all expected starts occurred.
-            for _,n in pairs(p.issued) do if n>0 then p.blocked='unknown_result'; p.status=p.blocked; return end end
+            -- A completed native handle does not prove all expected starts
+            -- occurred. But the ledger keeps draining 'issued' as build starts
+            -- arrive, so this must be judged against what is still unmatched -
+            -- NOT latched the moment a single unit is missing. game_28266722:
+            -- 16 ordered, all 16 built, 'issued' drained to {} and the group
+            -- still sat at blocked=unknown_result forever because the check ran
+            -- once, early, and its verdict was a one-way latch.
+            -- Remember the tick: the grace window is measured from here, not
+            -- per-pass (the handle is consumed on this pass, so a per-pass
+            -- counter would only ever reach 1).
+            for bp, n in pairs(p.issued) do
+                if n > 0 and (p.unmatchedAt == nil or p.unmatchedAt[bp] == nil) then
+                    p.unmatchedAt = p.unmatchedAt or {}; p.unmatchedAt[bp] = GetGameTick()
+                end
+            end
         end
     end
     local counts={}
@@ -960,6 +1036,7 @@ function Methods:ProductionTick(g)
             n=math.min(n,64) -- bounded native batch; no unbounded list prefetch
             p.issued[item.blueprint]=(p.issued[item.blueprint] or 0)+n
             p.issuedAt=p.issuedAt or {}; p.issuedAt[item.blueprint]=GetGameTick()
+            p.issuedSince=p.issuedSince or GetGameTick()
             p.issuedCalls=p.issuedCalls+1
             self.productionLocks[g.root]=p
             p.status='issuing'
