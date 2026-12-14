@@ -7,25 +7,48 @@ do
         local service=import(location .. '/lua/service.lua')
         local Runtime=import(location .. '/lua/runtime.lua').GetRuntime()
         local simUtils=import('/lua/simutils.lua')
-        -- Load probe.lua with diagnostics. FAF's import() can return nil when a
-        -- file fails to load, and the failure is silent: the callback then hits
-        -- 'access to nonexistent global variable Run'. We log what happened so
-        -- the game log shows the exact cause instead of a cryptic strict-mode
-        -- error.
-        local Probe=import(location .. '/lua/probe.lua')
+        -- Load probe.lua the same way runtime.lua is loaded: via its accessor.
+        -- FAF import() returns the module ENVIRONMENT, not the return value.
+        -- A 'local' table in the file is invisible to import, so probe.lua
+        -- exports GetProbe() as a global in its environment. We use rawget to
+        -- check for GetProbe WITHOUT triggering the __index=_G fallthrough:
+        -- on a module where GetProbe is absent (old version), a plain
+        -- module.GetProbe would fall through to _G.GetProbe and throw under
+        -- FAF strict globals.
+        local Probe=nil
+        local probeModule=import(location .. '/lua/probe.lua')
+        local getProbe=rawget(probeModule,'GetProbe')
+        if type(getProbe)=='function' then
+            local okGet, result=pcall(getProbe)
+            if okGet and type(result)=='table' then Probe=result end
+        end
         if type(Probe)~='table' or type(Probe.Run)~='function' then
-            WARN('[PSG_PLAYTEST] probe_import_failed type=' .. type(Probe) .. ' path=' .. tostring(location) .. '/lua/probe.lua')
-            -- Fallback: load the source directly. import() may have cached a
-            -- nil from a previous version; doscript bypasses that cache.
+            WARN('[PSG_PLAYTEST] probe_import_failed type=' .. type(Probe)
+                .. ' hasGetProbe=' .. tostring(getProbe~=nil)
+                .. ' path=' .. tostring(location) .. '/lua/probe.lua')
+            -- Fallback: bypass import's cache with loadfile + setfenv. This
+            -- creates a fresh environment; GetProbe (a global in the file) ends
+            -- up in env, so env.GetProbe() returns the Probe table. A 'local'
+            -- Probe would NOT be in env -- that was the v44 bug.
             local env=setmetatable({}, {__index=_G})
             local okLoad, errLoad=pcall(function()
                 local fn=assert(loadfile(location .. '/lua/probe.lua'))
                 setfenv(fn, env)
                 fn()
             end)
-            if okLoad and type(env.Probe)=='table' and type(env.Probe.Run)=='function' then
-                Probe=env.Probe
-                LOG('[PSG_PLAYTEST] probe_loaded_fallback OK')
+            if okLoad then
+                local fbGetProbe=rawget(env,'GetProbe')
+                if type(fbGetProbe)=='function' then
+                    local okFb, fbResult=pcall(fbGetProbe)
+                    if okFb and type(fbResult)=='table' and type(fbResult.Run)=='function' then
+                        Probe=fbResult
+                        LOG('[PSG_PLAYTEST] probe_loaded_fallback OK')
+                    else
+                        WARN('[PSG_PLAYTEST] probe_fallback_no_run type=' .. type(fbResult))
+                    end
+                else
+                    WARN('[PSG_PLAYTEST] probe_fallback_no_accessor')
+                end
             else
                 WARN('[PSG_PLAYTEST] probe_load_fallback_failed: ' .. tostring(errLoad))
             end
@@ -42,7 +65,7 @@ do
                         dest=nil
                     end
                     LOG('[PSG_PLAYTEST] request action=probe case=' .. tostring(data.case) .. ' units=' .. tostring(table.getn(sel)))
-                    if not Probe or not Probe.Run then
+                    if type(Probe)~='table' or type(Probe.Run)~='function' then
                         WARN('[PSG_PLAYTEST] probe_not_available')
                         return
                     end

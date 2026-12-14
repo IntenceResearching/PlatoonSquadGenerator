@@ -181,4 +181,11 @@ function Probe.isKnownCase(name)
     return false
 end
 
+-- FAF import() returns the module's ENVIRONMENT (the setfenv table), not the
+-- return value. A 'local' table is invisible to the importer, so every other
+-- module in this mod exposes a global accessor (GetRuntime, GetLocalization,
+-- etc). Probe follows the same pattern: GetProbe is a global in the module env,
+-- import(path).GetProbe() returns the table with Run/isKnownCase.
+function GetProbe() return Probe end
+
 return Probe

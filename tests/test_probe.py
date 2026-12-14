@@ -90,5 +90,96 @@ class ProbeTests(unittest.TestCase):
         self.assertIn('[PSG_PROBE]', self.logtext())
 
 
+class FafImportContractTests(unittest.TestCase):
+    """Reproduce FAF's import() contract: the module runs inside an isolated
+    environment (setfenv) and import() returns THAT ENVIRONMENT, not the return
+    value. FAF also enables strict globals: accessing a nil key on _G throws.
+
+    A 'local' table in the file is invisible to the importer. The module must
+    expose a global accessor (GetProbe) so import(path).GetProbe() works.
+    """
+
+    def setUp(self):
+        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        source = (MOD / 'lua/probe.lua').read_text()
+        self.lua.globals().probeSource = source
+        self.lua.execute('''
+          __strictG={__index=function(t,k)
+            error("access to nonexistent global variable " .. tostring(k), 2)
+          end}
+          function fafImport(source)
+            local env={import=function() return {} end}
+            setmetatable(env, {__index=_G})
+            local fn=assert(loadstring(source))
+            setfenv(fn, env)
+            fn()
+            return env
+          end
+          function fafImportStrict(source)
+            local prevMt=getmetatable(_G)
+            setmetatable(_G, __strictG)
+            local ok, result=pcall(fafImport, source)
+            if prevMt then setmetatable(_G, prevMt) else setmetatable(_G, nil) end
+            if not ok then error(result) end
+            return result
+          end
+        ''')
+
+    def test_getprobe_accessor_exists_in_module_environment(self):
+        self.lua.execute('testEnv=fafImport(probeSource)')
+        self.assertEqual(self.lua.eval('type(testEnv.GetProbe)'), 'function')
+
+    def test_import_returns_probe_table_with_run(self):
+        self.lua.execute('env=fafImport(probeSource)')
+        self.assertEqual(self.lua.eval('type(env.GetProbe().Run)'), 'function')
+        self.assertEqual(self.lua.eval('type(env.GetProbe().isKnownCase)'), 'function')
+
+    def test_strict_globals_do_not_throw_on_import(self):
+        self.lua.execute('testEnv=fafImportStrict(probeSource)')
+        self.assertEqual(self.lua.eval('type(testEnv.GetProbe)'), 'function')
+
+    def test_rawget_getprobe_avoids_strict_fallthrough(self):
+        self.lua.execute('''
+          env=fafImportStrict(probeSource)
+          local getProbe=rawget(env, 'GetProbe')
+          assert(type(getProbe)=='function', 'rawget must find GetProbe')
+          local Probe=getProbe()
+          assert(type(Probe)=='table' and type(Probe.Run)=='function')
+          local missing=rawget(env, 'NoSuchFunction')
+          assert(missing==nil)
+        ''')
+
+    def test_full_callback_path_issues_one_group_formmove(self):
+        self.lua.execute('''
+          now=100; formationCalls={}; threads={}
+          function GetGameTick() return now end
+          function LOG(s) end
+          function WARN(s) end
+          function ForkThread(fn) table.insert(threads, fn) end
+          function WaitTicks(n) end
+          function IssueFormMove(units, pos, formation, degrees)
+            table.insert(formationCalls, {n=table.getn(units), pos=pos, formation=formation})
+            return {tag='cmd'}
+          end
+          function IsCommandDone(cmd) return false end
+          function GetTerrainHeight(x,z) return 0 end
+          function GetSurfaceHeight(x,z) return 0 end
+          function makeUnit(id)
+            local u={id=id, Dead=false}
+            function u:GetPosition() return {id,0,0} end
+            function u:GetCommandQueue() return {} end
+            function u:IsMoving() return false end
+            return u
+          end
+          units={makeUnit(1), makeUnit(2), makeUnit(3)}
+          env=fafImportStrict(probeSource)
+          Probe=env.GetProbe()
+          Probe.Run('flat', units, nil, 10)
+        ''')
+        self.assertEqual(self.lua.eval('table.getn(formationCalls)'), 1)
+        self.assertEqual(self.lua.eval('formationCalls[1].n'), 3)
+        self.assertEqual(self.lua.eval('formationCalls[1].formation'), 'GrowthFormation')
+
+
 if __name__ == '__main__':
     unittest.main()
