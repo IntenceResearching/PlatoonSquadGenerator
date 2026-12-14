@@ -1303,9 +1303,35 @@ function Methods:AutoScanObject(g,object,phase,producer,role)
         local near=g.rally and distance(pos,g.rally)<=self:Radius(g)^2 or false
         local attached=object:IsUnitState('Attached')==true
         signature=phase .. ':' .. tostring(near) .. ':' .. tostring(attached) .. ':' .. size(q)
+        local rallyInfo = ''
+        if role == 'factory' then
+            -- A mobile factory (Fatboy) can drive away from its rally point.
+            -- GetRallyPoint returns a WORLD coordinate that does not follow the
+            -- factory, so g.rally -- cached at Configure time -- stays at the
+            -- first spawn while the factory moves. Logging the native rally
+            -- reading, the factory's own distance to g.rally, and whether the
+            -- factory is a STRUCTURE distinguishes "player re-set rally" from
+            -- "factory drove off" without guessing.
+            local okRP, rp = pcall(function() return object:GetRallyPoint() end)
+            if okRP and type(rp) == 'table' and type(rp[1]) == 'number' and type(rp[3]) == 'number' then
+                local drp = math.sqrt((rp[1]-pos[1])^2 + (rp[3]-pos[3])^2)
+                rallyInfo = ' rally_x=' .. scanScalar(rp[1]) .. ' rally_z=' .. scanScalar(rp[3])
+                    .. ' rally_to_factory=' .. scanScalar(drp)
+            else
+                rallyInfo = ' rally=none'
+            end
+            local okStr, isStr = pcall(function() return EntityCategoryContains(categories.STRUCTURE, object) end)
+            rallyInfo = rallyInfo .. ' structure=' .. tostring(okStr and isStr or 'err')
+            local dgr = g.rally and math.sqrt(distance(pos, g.rally)) or -1
+            rallyInfo = rallyInfo .. ' factory_to_rally=' .. scanScalar(dgr)
+        end
+        -- Include rally fields in the signature so a changed GetRallyPoint is
+        -- always logged even when near_rally stays true under a large radius.
+        signature = signature .. rallyInfo
         table.insert(lines,'phase=' .. scanScalar(phase) .. ' role=' .. role .. ' producer=' .. scanScalar(producer)
             .. ' x=' .. scanScalar(pos[1]) .. ' z=' .. scanScalar(pos[3]) .. ' near_rally=' .. tostring(near)
-            .. ' attached=' .. tostring(attached) .. ' count=' .. size(q) .. ' truncated=' .. tostring(size(q)>4))
+            .. ' attached=' .. tostring(attached) .. ' count=' .. size(q) .. ' truncated=' .. tostring(size(q)>4)
+            .. rallyInfo)
         for i=1,math.min(4,size(q)) do
             local c=q[i]
             local row='entry=' .. i .. ' malformed=true'
