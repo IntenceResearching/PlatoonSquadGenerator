@@ -34,7 +34,7 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         self.assertEqual(self.ev('g.sent'),2)
         self.assertEqual(self.ev('g.planIndex'),2)
         self.assertEqual(self.ev('g.planRepeat'),2)
-        self.assertEqual(self.ev('calls[3][4]'),'AttackFormation')
+        self.assertEqual(self.ev('dispatchCalls()[2][4]'),'AttackFormation')
         self.runlua("c=build(root,205); d=build(root,206); e=build(root,207,'engineer'); now=60; arrive(c); arrive(d); arrive(e); rt:Tick()")
         self.assertEqual(self.ev('g.sent'),3)
         self.assertEqual(self.ev('g.planIndex'),1)
@@ -76,10 +76,10 @@ class SimplifiedAssemblyTests(unittest.TestCase):
     def test_each_plan_can_use_own_route(self):
         self.runlua('setup()')
         self.save("{{items={{blueprint='tank',count=1}},repeats=1,route={{action='patrol',position={180,0,180}}}}}")
-        self.runlua('a=build(root,201); arrive(a); now=30; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'),1)
-        self.assertEqual(self.ev('calls[1][1]'),'patrol')
-        self.assertEqual(self.ev('calls[1][3][1]'),180)
+        self.runlua('a=build(root,201); now=30; rt:Tick(); arrive(a); rt:Tick()')
+        self.assertEqual(self.ev('table.getn(dispatchCalls())'),1)
+        self.assertEqual(self.ev('dispatchCalls()[1][1]'),'patrol')
+        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'),180)
 
     def test_validation_rejects_unbuildable_duplicates_fractions_and_empty(self):
         for plans in ["{}","{{items={}}}","{{items={{blueprint='enemy',count=1}}}}","{{items={{blueprint='tank',count=1.5}}}}","{{items={{blueprint='tank',count=1},{blueprint='tank',count=2}}}}","{{items={{blueprint='tank',count=513}}}}","{{items={{blueprint='tank',count=1}},repeats=0}}"]:

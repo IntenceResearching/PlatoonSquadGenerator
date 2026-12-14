@@ -2,6 +2,6 @@
 
 Здесь хранятся только последние **10** ZIP-версий Platoon Squad Generator. Текущая версия определяется `mods/current/PlatoonSquadGenerator/mod_info.lua`, а не датой файла.
 
-Сейчас: [версия 12](PlatoonSquadGenerator-12.zip); сохранены 03–12.
+Сейчас: [версия 30](PlatoonSquadGenerator-30.zip); сохранены 22–30.
 
 [Правило хранения и сборки](../docs/development/REPOSITORY.md). Внутри каждого архива постоянная папка `PlatoonSquadGenerator/`.

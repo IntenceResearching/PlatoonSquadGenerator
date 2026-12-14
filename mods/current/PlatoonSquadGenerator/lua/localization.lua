@@ -103,6 +103,8 @@ L.ru={
     ["route_clear_own"]="Очистить свой маршрут",
     ["route_delete"]="Удалить точку",
     ["route_hint"]="ЛКМ — точка · ПКМ — отмена",
+    ["route_from_factory"]="Маршрут фабрики (штатный Patrol)",
+    ["route_readonly_hint"]="Только просмотр. Мод ведёт отряд по этому маршруту сам; правьте Patrol на самой фабрике.",
     ["route_own"]="Маршрут этого состава",
     ["route_scope"]="Маршрут: общий / свой",
     ["route_shared"]="Общий маршрут",
@@ -235,6 +237,8 @@ L.en={
     ["route_clear_own"]="Clear own route",
     ["route_delete"]="Delete waypoint",
     ["route_hint"]="Left-click: place · right-click: cancel",
+    ["route_from_factory"]="Factory route (native Patrol)",
+    ["route_readonly_hint"]="Read-only. The mod follows this route itself; edit the Patrol on the factory.",
     ["route_own"]="This squad route",
     ["route_scope"]="Route: shared / own",
     ["route_shared"]="Shared route",
@@ -265,7 +269,9 @@ L.en={
     ["withdraw_hint"]="Withdrawal removes selected gathering units",
 }
 L.ru.add_plan_first='Сначала добавьте или выберите состав.'
+L.ru.draft_created='Создан черновик состава. Нажмите «Сохранить», когда закончите.'
 L.en.add_plan_first='Add or select a composition first.'
+L.en.draft_created='Draft composition created. Press Save when you are done.'
 L.ru.select_type_first='Выберите тип в левом списке, затем нажмите +.'
 L.en.select_type_first='Select a type in the left list, then press +.'
 L.ru.catalogue_empty='Нет доступных типов. Включите группу; при ошибке пришлите game.log.'
@@ -274,8 +280,6 @@ L.ru.type_selected='Выбрано: %s. Кнопка + добавляет в с�
 L.en.type_selected='Selected: %s. Press + to add to the composition.'
 L.ru.status_unavailable='Не удалось обновить каталог/статус. Это ошибка мода; подробности в game.log.'
 L.en.status_unavailable='Catalogue/status update failed. This is a mod error; see game.log.'
-L.ru["add_unit"]="Юнит +"
-L.en["add_unit"]="Unit +"
 L.ru["remove_unit"]="Юнит −"
 L.en["remove_unit"]="Unit −"
 L.ru["repeat_less"]="Повтор −"
@@ -304,8 +308,8 @@ L.ru["tip_route_tab"]="Добавляйте и удаляйте точки ма�
 L.en["tip_route_tab"]="Add/remove waypoints. Shared route is used by compositions without their own route."
 L.ru["tip_advanced"]="Ассистенты, перенос rally, явный вывод и немедленная замена состава. Эти действия не нужны для каждой отправки."
 L.en["tip_advanced"]="Assistants, rally relocation, withdrawal and immediate composition replacement. Not required for each dispatch."
-L.ru["tip_add_plan"]="Добавляет ещё одну карточку отряда, НЕ юнита. Для юнита выберите тип в списке и нажмите «Юнит +»."
-L.en["tip_add_plan"]="Add another squad composition, NOT a unit. Select a type and use Unit + to add units."
+L.ru["tip_add_plan"]="Добавляет ещё одну карточку отряда, НЕ юнита. Юниты добавляются кликом по иконке типа: ЛКМ — плюс один, ПКМ — минус один."
+L.en["tip_add_plan"]="Add another squad composition, NOT a unit. Add units by clicking a type icon: left-click adds one, right-click removes one."
 L.ru["tip_delete_plan"]="Удаляет выбранную карточку из редактируемой последовательности. Нажмите «Применить» для сохранения."
 L.en["tip_delete_plan"]="Remove selected composition from the draft sequence. Apply to save."
 L.ru["tip_up"]="Переместить выбранный состав раньше в последовательности."
@@ -352,10 +356,10 @@ L.ru["tip_apply_now"]="Два нажатия с предупреждением: 
 L.en["tip_apply_now"]="Confirm with a second click to replace the current composition now. Excluded types leave tracking without new orders."
 L.ru["tip_plan_list"]="Каждая строка — произвольный состав. Выберите карточку для редактирования. Порядок строк задаёт циклическую последовательность; [xN] — повторы."
 L.en["tip_plan_list"]="Each row is an arbitrary composition. Select one to edit. Row order defines a repeating sequence; [xN] is its repetition count."
-L.ru["tip_unit_list"]="Выберите доступный фабрикам тип; затем «Юнит +» добавляет его в состав. Иконка показывает выбранный тип."
-L.en["tip_unit_list"]="Select a type buildable by connected factories, then Unit + adds it to the composition. The icon shows the selected type."
-L.ru["tip_composition_list"]="Точные типы и количества выбранной карточки. Выбор строки позволяет менять её количество кнопками «Юнит + / −»."
-L.en["tip_composition_list"]="Exact types and counts in this composition. Select a row to adjust its type count with Unit + / −."
+L.ru["tip_unit_list"]="Клик по иконке типа: ЛКМ — плюс один юнит, ПКМ — минус один. Счётчик на иконке показывает, сколько уже в составе."
+L.en["tip_unit_list"]="Click a type icon: left-click adds one unit, right-click removes one. The counter shows how many are in the composition."
+L.ru["tip_composition_list"]="Точные типы и количества выбранной карточки. Количество меняется кликом по иконке типа."
+L.en["tip_composition_list"]="Exact types and counts in this composition. Click a type icon to change the count."
 L.ru["tip_route_list"]="Нумерованные точки: тип и координаты. Выберите строку для удаления. Общий маршрут принят sim; свой черновик требует «Применить»."
 L.en["tip_route_list"]="Numbered waypoint types and coordinates. Select a row to delete. Shared route is sim-accepted; private drafts require Apply."
 L.ru["tip_status"]="Слева в счётчике — прибывшие кандидаты, справа — размер текущего состава. Избыток не заменяет недостающий тип. Изменения состава могут ждать следующей отправки."
@@ -400,6 +404,216 @@ L.ru.root_connection='Главная #%s: должна быть вашей, бе
 L.en.root_connection='Main #%s: must be yours, without Guard.'
 L.ru.assistant_connection='Помощник #%s: нужен прямой Guard на #%s.'
 L.en.assistant_connection='Assistant #%s: direct Guard on #%s required.'
+L.ru.auto_panel='Squad Manager'; L.en.auto_panel='Squad Manager'
+L.ru.group_loading='Ожидаем открытия группы.'; L.en.group_loading='Waiting for group to open.'
+L.ru.factory_list='Фабрики'; L.en.factory_list='Factories'
+L.ru.factory_air='Воздух'; L.en.factory_air='Air'
+L.ru.factory_land='Земля'; L.en.factory_land='Land'
+L.ru.factory_naval='Море'; L.en.factory_naval='Naval'
+L.ru.tip_factory_list='Основная и подключённые фабрики: ID, blueprint, тир и тип. Составы редактируются отдельно.'
+L.en.tip_factory_list='Main and connected factories: ID, blueprint, tier and type. Squad compositions are edited separately.'
+L.ru.groups='Группы'; L.en.groups='Groups'
+L.ru.add_group='Добавить выбранную фабрику'; L.en.add_group='Add selected factory'
+L.ru.remove_group='Удалить текущую группу'; L.en.remove_group='Remove current group'
+L.ru.confirm_remove_group='Удалить группу? Нажмите ещё раз. Игровые приказы не меняются.'
+L.en.confirm_remove_group='Remove group? Click again. Game orders stay unchanged.'
+L.ru.group_counts='Фабрик-помощников: %s; сквадов: %s'; L.en.group_counts='Assistant factories: %s; squads: %s'
+L.ru.cycle_list='Повтор списка'; L.en.cycle_list='List cycle'
+L.ru.cycle_on='Повтор списка: ВКЛ'; L.en.cycle_on='List cycle: ON'
+L.ru.cycle_off='Повтор списка: ВЫКЛ'; L.en.cycle_off='List cycle: OFF'
+L.ru.probe_label='Тест формации (выделите юнитов)'
+L.en.probe_label='Formation probe (select units)'
+L.ru.composition_strip_label='Состав выбранного сквада'
+L.en.composition_strip_label='Selected squad composition'
+L.ru.probe_flat='Ровно'; L.en.probe_flat='Flat'
+L.ru.probe_blocked='Преграда'; L.en.probe_blocked='Block'
+L.ru.probe_stop='Стоп'; L.en.probe_stop='Stop'
+L.ru.probe_kill='Гибель'; L.en.probe_kill='Kill'
+L.ru.probe_unreachable='Вода'; L.en.probe_unreachable='Water'
+L.ru.probe_no_units='Выделите 2+ юнита для теста'
+L.en.probe_no_units='Select 2+ units to probe'
+L.ru.probe_started='Тест «%s» отправлен — подтверждение в [PSG_PROBE] в game.log'
+L.en.probe_started='Probe "%s" requested — confirm via [PSG_PROBE] in game.log'
+L.ru.tip_probe_flat='Одна групповая IssueFormMove на свободной местности. Цель авто-вычисляется от центра выделения. Лог: IsCommandDone, движение, очередь, расстояние до цели.'
+L.en.tip_probe_flat='One group IssueFormMove on open ground. Destination auto-computed from selection centre. Logs IsCommandDone, movement, queue, distance to target.'
+L.ru.tip_probe_blocked='Та же команда, но на пути — препятствие. Ставьте препятствие до нажатия.'
+L.en.tip_probe_blocked='Same order, but an obstacle is in the way. Place the obstacle before clicking.'
+L.ru.tip_probe_stop='Команда выдана, затем один юнит останавливается вручную. Проверяет, становится ли IsCommandDone true до прибытия.'
+L.en.tip_probe_stop='Order issued, then one unit is stopped manually. Tests whether IsCommandDone turns true before arrival.'
+L.ru.tip_probe_kill='Команда выдана, затем один юнит уничтожается. Проверяет, зависает ли IsCommandDone навсегда.'
+L.en.tip_probe_kill='Order issued, then one unit is destroyed. Tests whether IsCommandDone hangs forever.'
+L.ru.tip_probe_unreachable='Цель авто-вычисляется в воде (поиск GetSurfaceHeight > GetTerrainHeight). Наземные юниты не могут достичь — проверяет ложное true.'
+L.en.tip_probe_unreachable='Destination auto-computed in water (scans for GetSurfaceHeight > GetTerrainHeight). Land units cannot reach — tests for false true.'
+L.ru.squads_clear='Очистить все сквады'; L.en.squads_clear='Clear all squads'
+L.ru.confirm_clear_squads='Очистить все сквады? Нажмите ещё раз. Штатные приказы и очередь сохраняются.'
+L.en.confirm_clear_squads='Clear all squads? Click again. Native orders and build queue are preserved.'
+L.ru.restart_list='Запустить список заново'; L.en.restart_list='Restart list'
+L.ru.tip_groups='Все зарегистрированные группы. Выбор строки выделяет главную фабрику и открывает её состояние.'
+L.en.tip_groups='Registered groups. Select a row to select the main factory and open its status.'
+L.ru.tip_add_group='Выделите одну свою главную фабрику. Регистрация не меняет Guard и очередь.'
+L.en.tip_add_group='Select one owned main factory. Registration preserves Guard and queue.'
+L.ru.tip_remove_group='Удаляет текущую группу после подтверждения. Приказы юнитов и фабрик не меняются.'
+L.en.tip_remove_group='Remove current group after confirmation. Unit and factory orders stay unchanged.'
+L.ru.tip_cycle_list='Цикл всего списка, не штатный repeat фабрики. При выключении выполняется весь оставшийся проход.'
+L.en.tip_cycle_list='Whole-list cycle, not native factory repeat. Disabling finishes the entire current pass.'
+L.ru.tip_squads_clear='Удаляет составы и служебные маршруты, отпускает сборы без приказов. Штатные очередь, rally и Guard сохраняются.'
+L.en.tip_squads_clear='Delete squads and internal routes, release tracking without orders. Native queue, rally and Guard stay intact.'
+L.ru.guards_waiting='Guard: ожидание'; L.en.guards_waiting='Guard: waiting'
+L.ru.guards_ready='Guard: проверен'; L.en.guards_ready='Guard: checked'
+L.ru.guards_scanning='Guard: проверка'; L.en.guards_scanning='Guard: scanning'
+L.ru.guards_unavailable='Guard: нет данных'; L.en.guards_unavailable='Guard: unavailable'
+L.ru.guards_conflict='Guard: конфликт'; L.en.guards_conflict='Guard: conflict'
+L.ru.factory_role_root='[основная]'; L.en.factory_role_root='[main]'
+L.ru.factory_role_assistant='[помощник]'; L.en.factory_role_assistant='[helper]'
+L.ru.production_guard_waiting='Дождитесь проверки списка Guard-помощников. Заказ не выдан.'
+L.en.production_guard_waiting='Wait for Guard-helper discovery. No order issued.'
+L.ru.prod_guard_changed='связи Guard изменились; новые заказы остановлены'
+L.en.prod_guard_changed='Guard membership changed; new orders stopped'
+L.ru.prod_guard_unknown='не удалось проверить Guard; новые заказы остановлены'
+L.en.prod_guard_unknown='Guard membership unknown; new orders stopped'
+L.ru.prod_waiting_guards='ожидание проверки Guard'; L.en.prod_waiting_guards='waiting for Guard discovery'
+L.ru.route_diagnostics='Снимок маршрута'; L.en.route_diagnostics='Route snapshot'
+L.ru.route_diagnostics_done='В game.log записан снимок штатных очередей: %s строк. Приказы не менялись.'
+L.en.route_diagnostics_done='Native queue snapshot written to game.log: %s lines. No orders changed.'
+L.ru.tip_route_diagnostics='Только читает штатный маршрут фабрики (32 команды) и очереди до 8 кандидатов (по 4 команды). Пишет PSG_ROUTE_DIAG в game.log, не останавливает юнитов. Для сравнения снимите сразу после выпуска и на подходе к rally.'
+L.en.tip_route_diagnostics='Read native factory route (32 commands) and up to 8 candidate queues (4 commands each). Write PSG_ROUTE_DIAG to game.log without stopping units. Compare after production and near rally.'
+L.ru.icon_editor_hint='ЛКМ: +1  ·  ПКМ: −1  ·  составы справа'
+L.en.icon_editor_hint='Left: +1  ·  Right: −1  ·  squads on the right'
+L.ru.tier_ALL='Все'; L.en.tier_ALL='All'
+for _,tier in ipairs({'T1','T2','T3','EXP'}) do L.ru['tier_' .. tier]=tier; L.en['tier_' .. tier]=tier end
+L.ru.catalogue_previous='‹'; L.en.catalogue_previous='‹'
+L.ru.catalogue_next='›'; L.en.catalogue_next='›'
+L.ru.catalogue_page='%s / %s'; L.en.catalogue_page='%s / %s'
+L.ru.save_squad_icon='Сохранить сквады'; L.en.save_squad_icon='Save squads'
+L.ru.delete_squad_icon='Удалить сквад'; L.en.delete_squad_icon='Delete squad'
+L.ru.discard_editor='Отменить правки'; L.en.discard_editor='Discard edits'
+L.ru.discard_warning='Отбросить несохранённые правки? Нажмите ещё раз.'
+L.en.discard_warning='Discard unsaved edits? Click again.'
+L.ru.save_timeout='Ответ не получен. Черновик сохранён; перед повтором проверьте состояние или отмените правки.'
+L.en.save_timeout='No response. Draft retained; check state or discard edits before retrying.'
+L.ru.save_waiting='Ожидаем ответ сохранения; новый запрос пока не отправлен.'
+L.en.save_waiting='Waiting for save response; no duplicate request sent.'
+L.ru.tip_unit_slot='ЛКМ добавляет одного юнита в выбранный состав, ПКМ убирает одного. Shift+ЛКМ — 5 штук, Shift+ПКМ — убрать 5. Число поверх иконки — количество в черновике. Подсвечены включённые типы.'
+L.en.tip_unit_slot='Left-click adds one unit to this draft, right-click removes one. Shift+LMB adds 5, Shift+RMB removes 5. The icon count is the draft quantity. Included types are highlighted.'
+L.ru.tip_save_squad_icon='Синяя дискета: сохранить составы, порядок, формации и повторы. Дождитесь ответа симуляции. Более новые правки не стираются поздним ответом.'
+L.en.tip_save_squad_icon='Blue disk: save squads, order, formations and repeats. Wait for simulation acknowledgement. Later edits survive a delayed response.'
+L.ru.tip_delete_squad_icon='Красный череп: удалить выбранный сквад после второго нажатия. Не отдаёт приказов юнитам.'
+L.en.tip_delete_squad_icon='Red skull: delete the selected squad on the second click. No unit orders.'
+L.ru.tip_discard_editor='Вернуть редактор к последнему полученному состоянию без изменения sim. Несохранённые правки требуют подтверждения.'
+L.en.tip_discard_editor='Reload the latest received state without changing the sim. Confirm to discard unsaved edits.'
+L.ru.tip_catalogue_previous='Предыдущая страница иконок текущего тира.'
+L.en.tip_catalogue_previous='Previous icon page for the selected tier.'
+L.ru.tip_catalogue_next='Следующая страница иконок текущего тира.'
+L.en.tip_catalogue_next='Next icon page for the selected tier.'
+for _,tier in ipairs({'ALL','T1','T2','T3','EXP'}) do
+    L.ru['tip_tier_' .. tier]='Фильтр доступных юнитов по тиру. Все показывает также типы без известного тира.'
+    L.en['tip_tier_' .. tier]='Filter buildable units by tier. All also includes units with unknown tier.'
+end
+local productionText={
+    ru={production_toggle='Автопроизводство',production_on='Автопроизводство: ВКЛ',production_off='Автопроизводство: ВЫКЛ',
+        production_started='Автопроизводство включено. Проверяем недобор.',production_stopped='Новые заказы остановлены; очередь сохранена.',
+        production_busy='Автопроизводство уже включено.',production_unresolved='Есть неразрешённая заявка. Повтор заблокирован; очистка не отменяет заказ в движке.',
+        production_resolve_confirm='Заявка зависла после отмены. Нажмите ещё раз, чтобы начать заново без повторного заказа.',
+        production_repeat='Нужен известный выключенный штатный repeat фабрики. Мод не переключает его сам.',
+        production_not_ready='Сначала сохраните незавершённый список сквадов и восстановите связь фабрик.',
+        production_queue_busy='Очередь занята или стройка уже идёт. Существующие заказы не изменены.',
+        production_queue_unknown='Нельзя безопасно прочитать ограниченный снимок очереди. Заказ не выдан.',
+        production_state='Производство: %s',prod_off='выключено',prod_ready='готово',prod_waiting_setup='ожидание состава/rally/маршрута',
+        prod_factory_paused='фабрика на паузе',prod_waiting_native='заявка в движке',prod_waiting_squad='ожидание сборки',
+        prod_waiting_queue='ожидание пустой очереди',prod_issuing='постановка',prod_unknown_result='неизвестный результат; без повторов',
+        prod_native_repeat='остановлено: штатный repeat',prod_queue_conflict='остановлено: изменение очереди',
+        prod_build_cancelled='остановлено: отмена стройки',prod_unattributed_build='остановлено: постройка вне заявки',
+        prod_build_lost='остановлено: потеря стройки',prod_group_fault='ошибка группы',prod_plan_changed='состав изменён; заказы остановлены',
+        prod_api_unavailable='API недоступен',prod_queue_unknown='очередь неизвестна',prod_queue_budget='очередь превышает бюджет',
+        prod_blueprint_unavailable='тип юнита недоступен',
+        tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики. Не меняет repeat, паузу или Guard. Выключение не отменяет поставленные заказы. Неизвестный результат блокирует повтор даже после очистки.'},
+    en={production_toggle='Auto production',production_on='Auto production: ON',production_off='Auto production: OFF',
+        production_started='Auto production enabled. Reconciling demand.',production_stopped='New orders stopped; native queue preserved.',
+        production_busy='Auto production is already enabled.',production_unresolved='An unresolved request exists. Retry blocked; clearing does not cancel native orders.',
+        production_resolve_confirm='The request was left unresolved after a stop. Press again to restart without re-ordering.',
+        production_repeat='Native factory repeat must be known and off. The mod never switches it automatically.',
+        production_not_ready='Save an unfinished squad list and restore factory connections first.',
+        production_queue_busy='Queue busy or construction in progress. Existing orders unchanged.',
+        production_queue_unknown='Cannot safely read a bounded queue snapshot. No order issued.',
+        production_state='Production: %s',prod_off='off',prod_ready='ready',prod_waiting_setup='waiting for squad/rally/route',
+        prod_factory_paused='factory paused',prod_waiting_native='native request pending',prod_waiting_squad='waiting for squad',
+        prod_waiting_queue='waiting for empty queue',prod_issuing='issuing',prod_unknown_result='unknown result; no retries',
+        prod_native_repeat='stopped: native repeat',prod_queue_conflict='stopped: queue changed',
+        prod_build_cancelled='stopped: build cancelled',prod_unattributed_build='stopped: unattributed build',
+        prod_build_lost='stopped: active build lost',prod_group_fault='group fault',prod_plan_changed='plan changed; new orders stopped',
+        prod_api_unavailable='API unavailable',prod_queue_unknown='queue unknown',prod_queue_budget='queue budget exceeded',
+        prod_blueprint_unavailable='blueprint unavailable',
+        tip_production_toggle='Order current squad deficits in an empty main-factory queue. Preserve repeat, pause and Guard. Disabling keeps native orders. Unknown requests remain locked even after clearing.'}}
+for language,values in pairs(productionText) do for key,value in pairs(values) do L[language][key]=value end end
+-- Manager execution states (same dictionaries as existing native tooltips).
+local manager={
+    ru={completed='Список выполнен',state_completed='Список выполнен',
+        group_unavailable='Группа недоступна. Обновите список.',revision_conflict='Данные группы изменились. Обновите редактор.',
+        squads_cleared='Сквады очищены. Приказы юнитов и фабрик не изменены.',
+        cycle_enabled='Цикл списка включён.',cycle_disabled='Цикл выключен: завершим весь текущий список.',
+        restart_unavailable='Для завершённого списка используйте явный повторный запуск.'},
+    en={completed='List completed',state_completed='List completed',
+        group_unavailable='Group unavailable. Refresh the list.',revision_conflict='Group changed. Refresh the editor.',
+        squads_cleared='Squads cleared. Unit and factory orders unchanged.',
+        cycle_enabled='List cycle enabled.',cycle_disabled='Cycle disabled: finish this entire list.',
+        restart_unavailable='Use explicit restart for a completed list.'}}
+for language,values in pairs(manager) do for key,value in pairs(values) do L[language][key]=value end end
+local fabric={
+    ru={no_factories='Нет подключённых фабрик',saved_squads='Сохранённые сквады',saved_squad_row='#%s · юнитов: %s · повторов: %s',
+        open_editor='Редактор сквадов',factory_disconnected='связь нарушена',factories_previous='‹ Ф',factories_next='Ф ›',
+        tip_open_editor='Открывает черновик точных составов. Сам по себе не сохраняет и не заказывает юнитов.',
+        tip_saved_squads='Принятые составы (включая отложенные). Выбор открывает состав в редакторе; грязный черновик сначала сохраните или отмените.',
+        tip_factories_previous='Предыдущая страница подключённых фабрик.',tip_factories_next='Следующая страница подключённых фабрик.'},
+    en={no_factories='No connected factories',saved_squads='Saved squads',saved_squad_row='#%s · units: %s · repeats: %s',
+        open_editor='Squad editor',factory_disconnected='disconnected',factories_previous='‹ F',factories_next='F ›',
+        tip_open_editor='Open the exact-composition draft. Does not save or order units by itself.',
+        tip_saved_squads='Accepted compositions, including pending changes. Select to open in the editor; save or discard dirty edits first.',
+        tip_factories_previous='Previous page of connected factories.',tip_factories_next='Next page of connected factories.'}}
+for language,values in pairs(fabric) do for key,value in pairs(values) do L[language][key]=value end end
+local nativeRouteText={
+    ru={back_to_route='Назад к маршруту',tip_back_to_route='Вернуться к временным ручным настройкам маршрута мода.',native_route_preview='Штатный маршрут',native_route_readonly='Только просмотр; мод ведёт отряд по этому маршруту.',
+        tip_native_route_preview='Автоматический снимок штатной очереди основной фабрики. Не активирует маршрут мода и не удаляет/блокирует команды.',native_route_status='Штатный маршрут (просмотр): %s',native_route_waiting='ожидается снимок',
+        native_route_ok='прочитан; отряд идёт по нему',native_route_empty='нет команд',
+        native_route_unavailable='чтение недоступно',native_route_overflow='более 32 команд',
+        native_route_unsupported='неподдерживаемая команда',native_route_invalid='неверный снимок',native_route_stale='снимок устарел'},
+    en={back_to_route='Back to route',tip_back_to_route='Return to the interim manual mod route settings.',native_route_preview='Native route',native_route_readonly='Read only; the mod follows this route.',
+        tip_native_route_preview='Automatic observation of the main factory rally queue. Does not activate a mod route or delete/block commands.',native_route_status='Native route (preview): %s',native_route_waiting='waiting for sample',
+        native_route_ok='read; the squad follows it',native_route_empty='no commands',
+        native_route_unavailable='read unavailable',native_route_overflow='over 32 commands',
+        native_route_unsupported='unsupported command',native_route_invalid='invalid sample',native_route_stale='sample expired'}}
+for language,values in pairs(nativeRouteText) do for key,value in pairs(values) do L[language][key]=value end end
+local autoScanText={
+    ru={auto_scan='Авто-скан',auto_scan_on='Авто-скан: ВКЛ',auto_scan_off='Авто-скан: ВЫКЛ',auto_scan_limit='Авто-скан: лимит',
+        auto_scan_started='Авто-скан включён, бюджет записи обновлён.',auto_scan_stopped='Авто-скан выключен. Игровые приказы не изменены.',
+        tip_auto_scan='По кругу читает только зарегистрированные фабрики и текущих кандидатов сбора. Изменения очереди/фазы и редкие повторы пишет в game.log (PSG_AUTO_SCAN). Не ищет юнитов на карте и не меняет приказы. Лимит 1200 снимков; повторное включение обновляет бюджет.'},
+    en={auto_scan='Auto scan',auto_scan_on='Auto scan: ON',auto_scan_off='Auto scan: OFF',auto_scan_limit='Auto scan: limit',
+        auto_scan_started='Auto scan enabled; logging budget reset.',auto_scan_stopped='Auto scan disabled. Game orders unchanged.',
+        tip_auto_scan='Round-robin observations of registered factories and current collecting candidates only. Log queue/phase changes and infrequent heartbeats to game.log (PSG_AUTO_SCAN). No world search or orders. Limit 1200 samples; re-enable to reset the budget.'}}
+for language,values in pairs(autoScanText) do for key,value in pairs(values) do L[language][key]=value end end
+local compactRows={
+    ru={row_range='%s–%s / %s',group_row_counts='Ф-пом.: %s · Сквады: %s',groups_previous='‹ Г',groups_next='Г ›',no_groups='Нет зарегистрированных групп',
+        factory_role_short_root='осн.',factory_role_short_assistant='пом.',saved_squad_row='#%s · юн.: %s · ×%s',
+        formation_short_AttackFormation='широкий',formation_short_GrowthFormation='колонна',
+        tip_groups_previous='Предыдущие группы. Колесо над строкой прокручивает список.',tip_groups_next='Следующие группы. Колесо над строкой прокручивает список.'},
+    en={row_range='%s–%s / %s',group_row_counts='Factories: %s · Squads: %s',groups_previous='‹ G',groups_next='G ›',no_groups='No registered groups',
+        factory_role_short_root='main',factory_role_short_assistant='helper',saved_squad_row='#%s · units: %s · ×%s',
+        formation_short_AttackFormation='wide',formation_short_GrowthFormation='column',
+        tip_groups_previous='Previous groups. Mouse wheel over a row scrolls the list.',tip_groups_next='Next groups. Mouse wheel over a row scrolls the list.'}}
+for language,values in pairs(compactRows) do for key,value in pairs(values) do L[language][key]=value end end
+local productionReadiness={
+    ru={editor_selection_mismatch='Выделение не соответствует группе черновика. Выберите её основную фабрику или Guard-помощника; состав не записан.',production_starting='Запрошено включение. Актуальный статус — выше.',production_stopping='Запрошено выключение. Актуальный статус — выше.',prod_waiting_plan='ожидание сохранённого состава',prod_group_paused='сбор группы приостановлен',prod_list_completed='список выполнен',
+        prod_waiting_dispatch_route='состав заказан; нет маршрута отправки',prod_waiting_rally='юниты заказаны; сбор ждёт rally',
+        prod_candidate_released='стоп: очередь кандидата изменилась; без повторных заказов',
+        prod_candidate_timeout='стоп: кандидат не собрался; без повторных заказов',
+        prod_rally_changed='стоп: rally изменён, кандидаты отпущены',
+        tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики, независимо от готовности отправки. Не требует точек временного редактора мода. Не меняет repeat, паузу или Guard. Неизвестный результат и потеря кандидатов по очереди/таймауту останавливают новые заказы.'},
+    en={editor_selection_mismatch='Selection does not match the draft group. Select its primary factory or Guard assistant; composition was not written.',production_starting='Enable requested. See current status above.',production_stopping='Disable requested. See current status above.',prod_waiting_plan='waiting for a saved composition',prod_group_paused='group collection paused',prod_list_completed='list completed',
+        prod_waiting_dispatch_route='demand covered; dispatch awaits mod route',prod_waiting_rally='demand covered; assembly awaits rally',
+        prod_candidate_released='stopped: candidate queue changed; no blind replacement',
+        prod_candidate_timeout='stopped: candidate assembly timed out; no blind replacement',
+        prod_rally_changed='stopped: rally changed, candidates released',
+        tip_production_toggle='Order current-squad deficits in an empty main-factory queue independently of dispatch readiness. No temporary mod route points required. Preserve repeat, pause and Guard. Unknown results or candidates released by queue changes/timeouts stop new orders.'}}
+for language,values in pairs(productionReadiness) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
     local code=string.lower(tostring(language or 'us'))
     local dictionary=code=='ru' and L.ru or L.en

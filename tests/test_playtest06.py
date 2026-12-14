@@ -16,20 +16,34 @@ class NativeRallyTests(unittest.TestCase):
         self.assertTrue(self.ev('assistant.guard==root'))
         self.assertEqual(self.ev('table.getn(calls)'),0)
 
-    def test_moving_congested_units_depart_without_exact_arrival_or_idle(self):
+    def test_congested_units_are_held_not_individually_moved(self):
+        # Two units leaving a congested pad are HELD (cleared), not sent to
+        # individual slot positions. The engine handles formation at dispatch.
+        # Since holding is immediate and the squad is complete in one tick,
+        # dispatch fires in the same tick -- verify the dispatch is a single
+        # group IssueFormMove, not per-unit moves.
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
-          a.pos={34,0,50}; b.pos={50,0,68}; now=30; rt:Tick(); rt:Tick()''')
+          a.pos={50,0,50}; b.pos={60,0,60}; now=30; rt:Tick()''')
+        # Squad complete -> dispatched in this tick.
         self.assertEqual(self.ev('g.sent'),1)
-        self.assertEqual(self.ev('table.getn(cleared)'),2)
-        self.assertEqual(self.ev('calls[1][1]'),'move')
-        self.assertEqual(self.ev('table.getn(calls)'),2)
+        # Dispatch calls: one group move to rally + route steps.
+        # No per-unit assembly moves -- the first call is a GROUP move with
+        # both units, to the rally point.
+        self.assertEqual(self.ev('dispatchCalls()[1][1]'),'move')
+        self.assertEqual(self.ev('table.getn(dispatchCalls()[1][2])'),2)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'),50)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][3]'),50)
 
     def test_external_order_before_first_tick_never_overwritten(self):
+        # The player took 'a' before the first tick: it must be dropped from the
+        # squad with its order intact, while 'b' is still assembled normally.
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
           a.pos={50,0,50}; b.pos={50,0,50}; a.q={{commandType=10}}; now=30; rt:Tick()''')
         self.assertEqual(self.ev('g.sent'),0)
         self.assertEqual(self.ev('a.q[1].commandType'),10)
-        self.assertEqual(self.ev('table.getn(cleared)'),0)
+        self.assertEqual(self.ev('table.getn(g.units)'),1)
+        self.assertEqual(self.ev('cleared[1].id'),102)
+        self.assertEqual(self.ev('table.getn(cleared)'),1)
 
     def test_changed_native_rally_is_adopted_without_restoring_player_orders(self):
         self.runlua('setup(); root.rally={100,0,100}; rt:Tick()')

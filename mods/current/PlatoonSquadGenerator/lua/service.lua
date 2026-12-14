@@ -8,11 +8,23 @@ local function Authorized(source)
     return n==1
 end
 local lastStatusWarning=false
-local function Publish(message)
+-- Sync is an engine-owned per-tick envelope, not durable request storage.
+local saveReplies={}
+local function Publish(message,requestId,groupId)
     if not runtime or not army then return end
-    local ok,snapshot,counters=pcall(function() return runtime:Snapshot(army),runtime:Counters(army) end)
+    local ok,snapshot,counters,groups=pcall(function() return runtime:Snapshot(army,groupId),runtime:Counters(army),runtime:Groups(army) end)
     if ok then
-        Sync.SquadAssemblyPlaytest={army=army,snapshot=snapshot,counters=counters,message=message}
+        local tick=GetGameTick()
+        local replies={}
+        for _,reply in ipairs(saveReplies) do table.insert(replies,reply) end
+        local payload={army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId}
+        if requestId then
+            if table.getn(replies)>=8 then table.remove(replies,1) end
+            table.insert(replies,{army=army,snapshot=snapshot,counters=counters,groups=groups,message=message,requestId=requestId})
+        end
+        saveReplies=replies
+        payload.replies=replies; payload.replyTick=tick
+        Sync.SquadAssemblyPlaytest=payload
         lastStatusWarning=false
     else
         if not lastStatusWarning or GetGameTick()-lastStatusWarning>=100 then
@@ -26,7 +38,7 @@ function Request(Runtime, source, action, units, point, data)
         WARN('[PSG_PLAYTEST] request_rejected unauthorized_source')
         return
     end
-    LOG('[PSG_PLAYTEST] request action=' .. tostring(action))
+    if action~='native_route_observe' then LOG('[PSG_PLAYTEST] request action=' .. tostring(action)) end
     if not runtime then
         runtime=Runtime.New(); army=source
         ForkThread(function()
@@ -47,8 +59,10 @@ function Request(Runtime, source, action, units, point, data)
     local ok, message=pcall(function() return runtime:Action(source,action,units,point,data) end)
     if not ok then
         local g=runtime.current[source]
-        if g then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
+        if g and action~='native_route_observe' then runtime:Fail(g,'action_failed: ' .. tostring(message)) end
         message={key='action_failed',args={}}
     end
-    Publish(message)
+    if action=='native_route_observe' then message=nil end
+    local requestId=type(data)=='table' and data.requestId or nil
+    Publish(message,requestId,requestId and data.groupId or nil)
 end
