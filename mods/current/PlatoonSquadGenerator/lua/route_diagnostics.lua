@@ -8,14 +8,15 @@ end
 -- Bounded UI-to-sim observation. This does NOT authorize deleting/blocking
 -- commands or activate a dispatch route. Never return engine command objects.
 function D.CaptureFactory(snapshot,army,resolve)
-    -- Use GetGameTick() (available on the UI side) for the observed tick, NOT
-    -- snapshot.tick (the last sim→UI sync tick). The sync tick can be many
-    -- seconds old by the time the UI polls, causing bad_tick rejections
-    -- (game_28270268: repeated native_route_rejected reason=bad_tick even
-    -- though the factory queue had 13 commands). GetGameTick() returns the
-    -- current sim tick at UI frame time, which is within a few ticks of the
-    -- sim tick when the SimCallback is processed.
-    local observedTick=GetGameTick and GetGameTick() or snapshot.tick
+    -- The UI environment does NOT have GetGameTick (it is a sim-side C call).
+    -- Under FAF strict globals, accessing it throws 'access to nonexistent
+    -- global variable "GetGameTick"', which killed the OnFrame handler every
+    -- frame (game_28270502: route_diagnostics.lua(18) error repeated ~100x,
+    -- ui_observation=none in every no_route_source diagnostic).
+    -- Use snapshot.tick (the sim tick from the last sim→UI sync). It can be
+    -- stale by the sync delay, so ObserveNativeRoute accepts it within a wide
+    -- window (UI_ROUTE_STALE_TICKS = 120) instead of the old 30-tick window.
+    local observedTick=snapshot.tick or 0
     local out={entityId=snapshot.entityId,observedTick=observedTick,status='unavailable',commands={}}
     local ok=pcall(function()
         local u=resolve(snapshot.entityId)

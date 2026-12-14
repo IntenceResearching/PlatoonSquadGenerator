@@ -312,6 +312,15 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.runlua("a=build(root,101,'other')")
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
 
+    def test_power_on_non_factory_returns_helpful_message(self):
+        # v54 game_28270502: selecting an experimental factory from another mod
+        # that categories.FACTORY does not recognise caused the power button to
+        # fall through to the generic m07. Now a non-factory single selection
+        # returns m01 ("select a main factory") instead of silently doing m07.
+        self.runlua("tank=make(101,false)")
+        msg=self.ev("action('power',{tank})")
+        self.assertIn('главную фабрику', msg)  # m01 text, not generic m07
+
     def test_fault_in_one_group_does_not_stop_other(self):
         self.runlua('''
           setup(); other=make(20,true); template(other); rt:Configure(1,other); setup()

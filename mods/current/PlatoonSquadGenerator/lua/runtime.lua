@@ -40,11 +40,12 @@ local UNMATCHED_GRACE_TICKS = 600
 local NATIVE_HANDLE_TIMEOUT_TICKS = 30000
 -- Staleness window for UI-side route observations. The UI polls the factory
 -- queue every ~1 second of real time and sends it via SimCallback. The sync
--- layer adds further delay. The UI sends observedTick=GetGameTick() (the sim
--- tick at UI frame time), so by the time the sim processes the callback the
--- tick has advanced by a few ticks. 120 ticks (12 seconds at 10 ticks/s)
--- covers frame polling + sync + processing latency generously. Observations
--- older than this are considered stale and not used as a route source.
+-- layer adds further delay. The UI sends observedTick=snapshot.tick (the sim
+-- tick from the last sim→UI sync — GetGameTick is NOT available in the UI
+-- environment), so by the time the sim processes the callback the tick has
+-- advanced. 120 ticks (12 seconds at 10 ticks/s) covers frame polling + sync
+-- + processing latency generously. Observations older than this are rejected
+-- as bad_tick and not used as a route source.
 local UI_ROUTE_STALE_TICKS = 120
 -- How long an issued build request may hold a deficit closed without any
 -- observed build start. Generous: a queued build behind others can legitimately
@@ -742,6 +743,19 @@ function Methods:TickGroup(g)
                 keep = false; g.released = g.released + 1
                 if g.production and g.production.enabled then g.production.blocked = 'candidate_released' end
                 self:Trace(g,'external_queue_released',u)
+                -- Diagnostic: log what command triggered the release, so a
+                -- squad that loses all its units is traceable in the game log.
+                local qSize=size(q)
+                local cmdInfo='empty'
+                if qSize>0 and type(q[1])=='table' then
+                    cmdInfo='type=' .. tostring(q[1].commandType) .. ' count=' .. tostring(qSize)
+                    if q[1].x then cmdInfo=cmdInfo .. ' x=' .. tostring(q[1].x) .. ' z=' .. tostring(q[1].z) end
+                    if q[1].target then cmdInfo=cmdInfo .. ' target=true' end
+                end
+                LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=external_queue_released'
+                    .. ' unit=' .. tostring(u:GetEntityId())
+                    .. ' commanded=' .. tostring(e.commanded)
+                    .. ' queue=' .. cmdInfo)
             end
 
             if keep and e.departed then
@@ -1230,7 +1244,7 @@ function Methods:ObserveNativeRoute(g,data)
     if data.entityId~=g.root:GetEntityId() then reject='foreign_entity'
     elseif type(data.observedTick)~='number'
         or data.observedTick~=data.observedTick or data.observedTick~=math.floor(data.observedTick)
-        or data.observedTick<0 or data.observedTick<tick-30 or data.observedTick>tick then reject='bad_tick'
+        or data.observedTick<0 or data.observedTick<tick-UI_ROUTE_STALE_TICKS or data.observedTick>tick then reject='bad_tick'
     end
     if reject then self:ObserveLog(g,'rejected',reject); return nil end
     if g.nativeObservation and data.observedTick<=g.nativeObservation.observedTick then
@@ -1376,7 +1390,8 @@ function Methods:Action(army, action, units, point, data)
         return Msg('started')
     end
     if action=='power' then
-        if size(units)==1 and own(units[1],army) and factory(units[1]) then
+        if size(units)==1 and own(units[1],army) then
+            if not factory(units[1]) then return Msg('m01') end
             local rec=self.bindings[units[1]]
             if not rec or not rec.group.enabled then return self:Configure(army,units[1]) end
             self.current[army]=rec.group

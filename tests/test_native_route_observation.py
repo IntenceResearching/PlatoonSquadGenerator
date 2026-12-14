@@ -107,9 +107,25 @@ class NativeObservationTests(unittest.TestCase):
     def test_stale_future_nan_and_negative_timestamps_rejected(self):
         self.prepare()
         self.runlua('''
-          for _,tick in ipairs({0,51,0/0,-1,49.5,math.huge}) do
+          -- UI_ROUTE_STALE_TICKS=120: at now=150 a tick of 0 is stale (0<30),
+          -- 151 is future, NaN/-1/non-integer/infinity are always bad.
+          now=150
+          for _,tick in ipairs({0,151,0/0,-1,149.5,math.huge}) do
             rt.lastNativeObservation=nil; observe(sample({observedTick=tick})); assert(not g.nativeObservation)
           end
+        ''')
+
+    def test_observation_within_wide_sync_window_accepted(self):
+        # v54: UI_ROUTE_STALE_TICKS=120 (was 30). A UI observation whose
+        # observedTick lags the current sim tick by more than 30 but less than
+        # 120 ticks must still be accepted — the sim→UI sync delay can make
+        # snapshot.tick significantly behind GetGameTick(). This is the
+        # scenario that produced ui_observation=none in game_28270502.
+        self.prepare()
+        self.runlua('''
+          now=100
+          rt.lastNativeObservation=nil; observe(sample({observedTick=70}))
+          assert(g.nativeObservation and g.nativeObservation.status=='ok')
         ''')
 
     def test_malformed_payloads_rejected_without_partial_commit(self):
