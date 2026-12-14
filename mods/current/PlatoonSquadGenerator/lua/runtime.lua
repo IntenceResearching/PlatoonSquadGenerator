@@ -59,12 +59,17 @@ local SLOT_TOLERANCE = SLOT_TOLERANCE_M * SLOT_TOLERANCE_M
 local SLOT_SPACING_M = 8
 
 local SLOT_GRID_COLS = 5
+-- Width is fixed so that a slot's coordinate never depends on the squad size;
+-- that is what makes a placed unit stay where it was told to go. The cost is
+-- that a very large squad becomes a long column (80 units span 32 x 120 m)
+-- instead of a square. Five columns keeps the common 12-24 unit squads close to
+-- square and is the compromise chosen here.
 
--- Row offset from the centre row, in cells: 0,+1,-1,+2,-2,...
+-- Offset from the centre of a row/column block, in cells: 0,+1,-1,+2,-2,...
 -- Written without a lookup table so it stays Lua 5.0 friendly.
-local function rowOffset(row)
-    local k = math.floor((row + 1) / 2)
-    if math.mod(row, 2) == 1 then return k end
+local function centreOffset(index)
+    local k = math.floor((index + 1) / 2)
+    if math.mod(index, 2) == 1 then return k end
     return -k
 end
 
@@ -607,7 +612,11 @@ function Methods:Radius(g)
     -- the size-dependent spacing that RallySlot no longer uses: it promised up
     -- to 48 m while the formation was 16-32 m across.
     local n = self:GridCapacity(g)
-    if n <= 1 then return 0 end
+    -- No special case for n == 1: with the grid filling from the centre, slot 1
+    -- IS the rally, so the loop below correctly reports 0. Returning early used
+    -- to be needed when slot 1 sat at the edge of the row; now it would be the
+    -- bug, because it would hide a non-zero radius if the layout ever changed.
+    if n < 1 then return 0 end
     -- Furthest slot from the rally, taken from the slot geometry itself rather
     -- than from an assumed grid shape. A reviewed bug showed why: the reported
     -- extent used to be derived from a capacity-based shape that did not match
@@ -620,8 +629,8 @@ function Methods:Radius(g)
         local idx = i - 1
         local row = math.floor(idx / cols)
         local col = math.mod(idx, cols)
-        local x = (col - (cols - 1) / 2) * SLOT_SPACING_M
-        local z = rowOffset(row) * SLOT_SPACING_M
+        local x = centreOffset(col) * SLOT_SPACING_M
+        local z = centreOffset(row) * SLOT_SPACING_M
         local d = math.sqrt(x * x + z * z)
         if d > worst then worst = d end
     end
@@ -699,14 +708,25 @@ function Methods:GridCapacity(g)
     return n
 end
 function Methods:RallySlot(g, u, index)
+    -- Both axes grow OUTWARDS FROM THE CENTRE: 0, +1, -1, +2, -2, ...
+    --
+    -- Row-major left-to-right filling was tried first and a review caught the
+    -- consequence: slot 1 landed 16 m to the left of the rally (the left edge of
+    -- a five-wide row), so a one-unit squad, or the first units of any squad,
+    -- visibly stood off to one side of the point the player had placed. Growing
+    -- from the centre puts slot 1 exactly ON the rally, which also makes the
+    -- radius for a single unit 0 rather than a false 16 m.
+    --
+    -- The coordinate still depends on the index alone, so nothing moves when the
+    -- squad grows, and every neighbour stays exactly SLOT_SPACING_M away.
     local cols = SLOT_GRID_COLS
     local i = index - 1
     if i < 0 then i = 0 end
     local row = math.floor(i / cols)
-    local col = math.mod(i, cols)
+    local pos = math.mod(i, cols)
     local spacing = SLOT_SPACING_M
-    local x = (col - (cols - 1) / 2) * spacing
-    local z = rowOffset(row) * spacing
+    local x = centreOffset(pos) * spacing
+    local z = centreOffset(row) * spacing
     return {g.rally[1] + x, g.rally[2], g.rally[3] + z}
 end
 -- Report the formation as it actually is, not as a formula says it should be.
@@ -740,26 +760,58 @@ function Methods:LogGeometry(g)
         end
     end
     -- Closest gap between two issued slots: the number the tracking contract is
-    -- actually about. If it ever drops to 2 * SLOT_TOLERANCE_M or below, arrival
-    -- zones overlap and this line is the first place it shows up.
+    -- actually about. A review pointed out that the previous O(n^2) pairwise
+    -- scan costs 130 816 comparisons for a full 512-unit buffer, per sample, per
+    -- group. Slots are distinct grid cells at most SLOT_SPACING_M apart per
+    -- step, so only NEAR pairs can beat the current minimum: bucket by cell and
+    -- compare neighbours within a 2-cell radius, which is O(n).
+    --
+    -- The bucket key is the slot quantised to a cell, so two slots in the same
+    -- or adjacent cells are compared. Anything farther apart is, by
+    -- construction, at least SLOT_SPACING_M away and cannot lower the minimum.
+    local buckets = {}
     local gap = -1
-    for i = 1, size(g.units) do
-        local a = g.units[i].slotPos
-        if type(a) == 'table' and type(a[1]) == 'number' then
-            for j = i + 1, size(g.units) do
-                local b = g.units[j].slotPos
-                if type(b) == 'table' and type(b[1]) == 'number' then
-                    local dx, dz = a[1] - b[1], a[3] - b[3]
-                    local d = math.sqrt(dx * dx + dz * dz)
-                    if gap < 0 or d < gap then gap = d end
+    local cell = SLOT_SPACING_M
+    local function key(kx, kz) return tostring(kx) .. ':' .. tostring(kz) end
+    local slots = {}
+    for _, e in ipairs(g.units) do
+        local p = e.slotPos
+        if type(p) == 'table' and type(p[1]) == 'number' and type(p[3]) == 'number' and g.rally then
+            local kx = math.floor((p[1] - g.rally[1]) / cell + 0.5)
+            local kz = math.floor((p[3] - g.rally[3]) / cell + 0.5)
+            table.insert(slots, {kx = kx, kz = kz, x = p[1], z = p[3]})
+            local k = key(kx, kz)
+            if not buckets[k] then buckets[k] = {} end
+            table.insert(buckets[k], size(slots))
+        end
+    end
+    for i = 1, size(slots) do
+        local a = slots[i]
+        for dx = -1, 1 do
+            for dz = -1, 1 do
+                local list = buckets[key(a.kx + dx, a.kz + dz)]
+                if list then
+                    for _, j in ipairs(list) do
+                        if j > i then
+                            local b = slots[j]
+                            local ex, ez = a.x - b.x, a.z - b.z
+                            local d = math.sqrt(ex * ex + ez * ez)
+                            if gap < 0 or d < gap then gap = d end
+                        end
+                    end
                 end
             end
         end
     end
     local extentW, extentH = 0, 0
     if n > 1 then extentW = maxX - minX; extentH = maxZ - minZ end
+    -- "target=" is not decoration. Every number here describes the coordinates
+    -- units were SENT to, not where they physically stand: gap=8 proves the
+    -- intended places are one cell apart, it does not prove the squad is not
+    -- bunched up in game. Stating that in the line stops the next reader from
+    -- treating it as a measurement of the actual formation.
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id)
-        .. ' formation slots=' .. tostring(n)
+        .. ' formation target=slot slots=' .. tostring(n)
         .. ' layout=grid cols=' .. tostring(SLOT_GRID_COLS)
         .. ' extent=' .. tostring(extentW) .. 'x' .. tostring(extentH)
         .. ' radius=' .. tostring(worst)

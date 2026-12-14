@@ -519,3 +519,172 @@ class SequentialArrivalTests(unittest.TestCase):
         self.assertIn('cols=5', line)
         self.assertIn('gap=8', line)
         self.assertNotIn('CONTRACT_VIOLATION', line)
+
+
+class CentreOutGrowthTests(unittest.TestCase):
+    """A review of v34 found the grid grew left-to-right from the row edge.
+
+    Consequences reported and confirmed: slot 1 sat 16 m to the left of the
+    rally, so a one-unit squad stood off to the side, and Radius() reported 0 for
+    a single unit even though its slot was 16 m away. Both are fixed by growing
+    outwards from the centre on both axes.
+    """
+
+    setUp = fixture.PlaytestRuntimeTests.setUp
+    runlua = fixture.PlaytestRuntimeTests.runlua
+    ev = fixture.PlaytestRuntimeTests.ev
+
+    def test_the_first_slot_is_the_rally_point_itself(self):
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          g.template={{blueprint='tank',count=1}}
+          p=rt:RallySlot(g,nil,1)
+        ''')
+        self.assertEqual(self.ev('p[1]'), 50)
+        self.assertEqual(self.ev('p[3]'), 50)
+
+    def test_a_single_unit_has_a_zero_radius_because_it_stands_on_the_rally(self):
+        # The reported defect: slot 1 was 16 m from the rally while Radius()
+        # returned 0. Now both agree, and the agreement is checked rather than
+        # assumed.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          g.template={{blueprint='tank',count=1}}
+          r=rt:Radius(g)
+          p=rt:RallySlot(g,nil,1)
+          d=math.sqrt((p[1]-g.rally[1])^2+(p[3]-g.rally[3])^2)
+        ''')
+        self.assertEqual(self.ev('r'), 0)
+        self.assertEqual(self.ev('d'), 0, 'slot 1 must sit on the rally, not 16 m away')
+
+    def test_the_radius_matches_the_furthest_slot_for_every_size(self):
+        # Radius is used by the near_rally diagnostic, so it must agree with the
+        # real slot geometry at every size, not just the easy ones.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          bad=0
+          checked=0
+          for _, n in ipairs({1,2,3,5,6,12,20,40}) do
+            g.template={{blueprint='tank',count=n}}
+            local r=rt:Radius(g)
+            local worst=0
+            for i=1,n do
+              local p=rt:RallySlot(g,nil,i)
+              local d=math.sqrt((p[1]-g.rally[1])^2+(p[3]-g.rally[3])^2)
+              if d>worst then worst=d end
+            end
+            checked=checked+1
+            if math.abs(r-worst)>0.001 then bad=bad+1 end
+          end
+        ''')
+        self.assertEqual(self.ev('bad'), 0,
+                         'Radius disagreed with the furthest slot for some size')
+
+    def test_a_small_squad_does_not_stand_off_to_one_side(self):
+        # A two-unit squad must straddle the rally, not sit entirely to its left.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          g.template={{blueprint='tank',count=2}}
+          a=rt:RallySlot(g,nil,1)
+          b=rt:RallySlot(g,nil,2)
+          xa=a[1]-g.rally[1]; xb=b[1]-g.rally[1]
+        ''')
+        self.assertEqual(self.ev('xa'), 0, 'slot 1 must be on the rally')
+        self.assertEqual(abs(self.ev('xb')), 8, 'slot 2 must be one cell away')
+
+    def test_neighbour_gap_is_still_a_full_cell_after_centre_out_growth(self):
+        # The tracking contract must survive the direction change.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          g.template={{blueprint='tank',count=25}}
+          pts={}
+          for i=1,25 do
+            local p=rt:RallySlot(g,nil,i)
+            pts[i]={p[1],p[3]}
+          end
+          worst=999
+          for i=1,25 do
+            for j=i+1,25 do
+              local dx=pts[i][1]-pts[j][1]; local dz=pts[i][2]-pts[j][2]
+              local d=math.sqrt(dx*dx+dz*dz)
+              if d<worst then worst=d end
+            end
+          end
+        ''')
+        self.assertGreaterEqual(self.ev('worst'), 8.0 - 1e-9)
+
+    def test_the_log_states_that_numbers_are_targets_not_positions(self):
+        self.runlua('''
+          setup()
+          capture={}
+          LOG=function(s) table.insert(capture, tostring(s)) end
+          g.template={{blueprint='tank',count=4}}
+          for i=1,4 do
+            local u=make(900+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick()
+          hit=nil
+          for _,s in ipairs(capture) do
+            if s and string.find(s,'formation') then hit=s end
+          end
+        ''')
+        line = self.ev('hit')
+        self.assertIsNotNone(line)
+        self.assertIn('target=slot', line, 'the line must say these are target coordinates')
+
+    def test_the_reported_gap_matches_an_exact_pairwise_scan(self):
+        # LogGeometry uses cell bucketing instead of comparing every pair (a
+        # review measured 130 816 comparisons for a 512-unit buffer). The
+        # optimisation must not change the answer, so compare it against the
+        # brute-force minimum for a range of sizes.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          LOG=function(s) end
+          capture={}
+          mismatches=0
+          checked=0
+          for _, n in ipairs({2,5,12,25,40}) do
+            g.units={}
+            g.template={{blueprint='tank',count=n}}
+            for i=1,n do
+              local p=rt:RallySlot(g,nil,i)
+              g.units[i]={slotPos=p}
+            end
+            g.lastGeometry=nil
+            LOG=function(s) table.insert(capture, tostring(s)) end
+            rt:LogGeometry(g)
+            local line=nil
+            for _,s in ipairs(capture) do if string.find(s,'formation') then line=s end end
+            capture={}
+            LOG=function(s) end
+            local reported=nil
+            if line then
+              reported=tonumber(string.match(line,'gap=(%-?[%d%.]+)'))
+            end
+            local exact=999
+            for i=1,n do
+              for j=i+1,n do
+                local a=g.units[i].slotPos; local b=g.units[j].slotPos
+                local d=math.sqrt((a[1]-b[1])^2+(a[3]-b[3])^2)
+                if d<exact then exact=d end
+              end
+            end
+            checked=checked+1
+            if not reported or math.abs(reported-exact)>0.001 then mismatches=mismatches+1 end
+          end
+        ''')
+        self.assertEqual(self.ev('checked'), 5)
+        self.assertEqual(self.ev('mismatches'), 0,
+                         'bucketed gap disagrees with the exact pairwise minimum')
