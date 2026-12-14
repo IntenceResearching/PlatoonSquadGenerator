@@ -144,6 +144,7 @@ class PlaytestUITests(unittest.TestCase):
           function LOC(text) return (string.gsub(text,'^<LOC [^>]+>','')) end
           lists={}
           buttons={}; labels={}; sent={}; stockEvents=0; controls={}; messages={}
+
           function slot(value)
             return setmetatable({value=value, Set=function(self,v) self.value=v end},
               {__call=function(self)
@@ -296,6 +297,69 @@ class PlaytestUITests(unittest.TestCase):
         self.assertIsNone(self.ev('buttons[' + repr('Маршрут: Move +') + ']'))
         self.assertIsNone(self.ev('buttons[' + repr('Маршрут: Patrol') + ']'))
         self.assertEqual(self.ev('stockEvents'),0)
+
+    def test_first_unit_click_creates_a_draft_instead_of_a_dead_end(self):
+        # v30: with no squad, clicking a unit only said "add a squad first". The
+        # natural way to start is to click a unit, so that click now creates the
+        # first draft. It must stay a DRAFT: nothing may be saved implicitly.
+        self.runlua("""
+          Update({army=1,snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
+          click(buttons['Составы'])
+          buttons['unit_slot_1']:OnClick()
+        """)
+        # No draft existed, so the click must not have sent anything yet.
+        self.assertEqual(self.ev('table.getn(sent)'), 0)
+        # And the draft it made is a real one unit draft, ready to be saved.
+        self.runlua("buttons['Сохранить сквады']:OnClick()")
+        self.assertEqual(self.ev('sent[1].Args.action'), 'plans_save')
+        self.assertEqual(self.ev('sent[1].Args.plans[1].items[1].count'), 1)
+
+    def test_a_second_unit_click_goes_into_the_same_draft(self):
+        # Once a draft exists the old behaviour stands: the click only adjusts
+        # counts, it never creates another squad.
+        self.runlua("""
+          Update({army=1,snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
+          click(buttons['Составы'])
+          buttons['unit_slot_1']:OnClick()
+          buttons['unit_slot_1']:OnClick()
+          buttons['Сохранить сквады']:OnClick()
+        """)
+        self.assertEqual(self.ev('table.getn(sent[1].Args.plans)'), 1, 'no second squad')
+        self.assertEqual(self.ev('sent[1].Args.plans[1].items[1].count'), 2)
+
+    def test_a_confirmation_does_not_survive_a_tab_change(self):
+        # Deleting a squad requires a second press. That armed state used to
+        # persist across tab changes: press Delete, go do something else, come
+        # back, press once - and the squad was gone without the player ever
+        # confirming deliberately. Leaving a tab must disarm the confirmation.
+        self.runlua("""
+          Update({army=1,groups={},snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
+          click(buttons['Составы'])
+          buttons['+ Сквад']:OnClick()
+          buttons['unit_slot_1']:OnClick()
+        """)
+        before = self.ev('table.getn(sent)')
+        # Press Delete once, then wander off to another tab and come back.
+        self.runlua("buttons['Удалить сквад']:OnClick(); click(buttons['Группы']); click(buttons['Составы'])")
+        # The next press must ARM again, not delete.
+        self.runlua("buttons['Удалить сквад']:OnClick()")
+        self.assertEqual(self.ev('table.getn(sent)'), before,
+                         'a confirmation must not survive a tab change')
+
+    def test_a_confirmation_still_works_within_the_same_tab(self):
+        # The reset must not break the feature: two presses in a row still act.
+        self.runlua("""
+          Update({army=1,groups={},snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
+          click(buttons['Составы'])
+          buttons['+ Сквад']:OnClick()
+          buttons['unit_slot_1']:OnClick()
+        """)
+        before = self.ev('table.getn(sent)')
+        self.runlua("buttons['Удалить сквад']:OnClick()")
+        self.assertEqual(self.ev('table.getn(sent)'), before, 'first press only arms')
+        self.runlua("buttons['Удалить сквад']:OnClick()")
+        self.assertGreater(self.ev('table.getn(sent)'), before,
+                           'second press on the same tab must act')
 
     def test_world_click_without_an_armed_pick_never_sends_a_mod_order(self):
         # With no pick armed the mod must stay out of the way: no request, and

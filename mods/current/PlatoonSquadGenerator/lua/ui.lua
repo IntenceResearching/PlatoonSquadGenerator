@@ -103,6 +103,13 @@ local function PagesVisible()
 end
 local function ShowTab(name)
     S.tab=name; S.armed=false
+    -- Leaving a tab abandons any pending "press again to confirm". Without this
+    -- a confirmation armed minutes ago was still live: press Delete, go do
+    -- something else, come back, press once more - and it deleted immediately.
+    -- Armed confirmations are dangerous because the second press is the one
+    -- that acts, and the player no longer remembers arming the first.
+    S.confirmDelete=false; S.confirmDiscard=false; S.confirmImmediate=false
+    S.confirmClearGroup=false
     if S.Tooltip then S.Tooltip.DestroyMouseoverDisplay() end
     S.Render()
 end
@@ -297,8 +304,6 @@ function Create(metadata)
     S.managerWide=frame.Width()>=S.Layout.ScaleNumber(700)
     S.managerWidth=S.managerWide and 680 or 360
     Size(page,S.managerWide and 664 or 344,350)
-    S.summary={}
-    for i=1,3 do S.summary[i]=Text(page,'',4,(i-1)*18,11); S.Layout.SetWidth(S.summary[i],S.managerWide and 644 or 332); S.summary[i]:SetNewClipToWidth(true) end
     Text(page,T('factory_list'),4,62,12)
     S.factoryCells={}; S.factoryOffset=0; S.factorySlots=S.managerWide and 7 or 3
     local function FactoryCell(index)
@@ -362,8 +367,20 @@ function Create(metadata)
     S.unitCells={}; S.tierButtons={}; S.catalogueTier='ALL'; S.gridOffset=0
     S.gridSlots=S.editorWide and 18 or 12
     local function ChangeUnit(bp,delta)
-        if not Plan() then S.notice:SetText(T('add_plan_first')); return end
         if not bp then S.notice:SetText(T('select_type_first')); return end
+        -- With no squad at all, the first click on a unit used to be a dead end
+        -- ("add a squad first"): the player had to find + Squad, then click the
+        -- unit again. Creating the draft here is the whole point - one click on
+        -- a unit is the natural way to start. It stays a DRAFT: saving is still
+        -- a separate, explicit action.
+        if not Plan() then
+            if delta<=0 then S.notice:SetText(T('add_plan_first')); return end
+            if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
+            if table.getn(S.draft)>=16 then S.notice:SetText(T('add_plan_first')); return end
+            table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'})
+            S.planIndex=table.getn(S.draft)
+            S.notice:SetText(T('draft_created'))
+        end
         local total=0; local found=false
         for _,item in ipairs(Plan().items) do total=total+item.count; if item.blueprint==bp then found=item end end
         if delta>0 and (total>=512 or (not found and table.getn(Plan().items)>=32)) then S.notice:SetText(T('invalid_plan')); return end
@@ -512,14 +529,11 @@ function Create(metadata)
     S.pointList=List(S.pages.route_tab,4,40,320,200,'route_list')
     Text(S.pages.route_tab,T('route_readonly_hint'),4,250,11)
     page=S.pages.advanced
-    Text(page,T('withdraw_hint'),4,0,11)
-    Button(page,'release',4,305,164,function() Send('release') end)
-    Button(page,'route_diagnostics',176,305,164,function()
-        if (S.diagCooldown or 0)>0 then return end
-        S.diagCooldown=1
-        local rows=S.routeDiagnostics.Emit(S.snapshot,GetFocusArmy(),GetUnitById,LOG)
-        S.notice:SetText(T('route_diagnostics_done',{rows}))
-    end)
+    -- "Withdraw selected" and "Withdraw + Move" were removed on purpose: the
+    -- mod no longer has a route of its own, it follows the factory's native
+    -- Patrol, so asking the player to hand-place a move target made no sense -
+    -- and it competed with the automatic dispatch. "Route snapshot" was a
+    -- diagnostics dump into game.log, not something a player should act on.
     Button(page,'bind',4,30,164,function() Send('bind') end)
     local productionButton=Button(page,'production_toggle',4,68,332,function()
         local s=S.snapshot
@@ -546,7 +560,6 @@ function Create(metadata)
     end)
     S.nativeRouteStatus=Text(page,'',4,122,10); S.Layout.SetWidth(S.nativeRouteStatus,332); S.nativeRouteStatus:SetNewClipToWidth(true)
     S.productionStatus=Text(page,'',4,108,10); S.Layout.SetWidth(S.productionStatus,332); S.productionStatus:SetNewClipToWidth(true)
-    Button(page,'release_move',4,144,332,function() Arm('release_move') end)
     Button(page,'disable',4,182,332,S.RemoveGroup)
     local cycleButton=Button(page,'cycle_list',4,218,332,function()
         local s=S.snapshot
@@ -557,6 +570,13 @@ function Create(metadata)
         S.confirmImmediate=false; Send('plans_save',nil,{plans=Copy(S.draft),immediate=true})
     end)
     S.savedList=List(S.pages.overview,S.managerWide and 348 or 4,S.managerWide and 82 or 222,S.managerWide and 302 or 320,S.managerWide and 188 or 48,'saved_squads')
+    -- The summary used to be exactly THREE text lines, but the renderer builds
+    -- more than three (progress, state, counters, production, pending/queueDiff
+    -- and one line per missing type). Missing types are appended LAST, so the
+    -- only line explaining a shortage was the one always cut off. A list
+    -- scrolls instead of lying. Created last so the creation order of the other
+    -- lists (which the layout tests index positionally) is unchanged.
+    S.summary=List(S.pages.overview,4,0,320,54,'summary')
     S.savedList.OnClick=function(self,row)
         if not (S.snapshot.plans or {})[row+1] then return end
         if S.pendingSave or S.dirty then S.notice:SetText(T('dirty')); return end
@@ -631,7 +651,7 @@ function Create(metadata)
             if s.pending then table.insert(lines,T('pending_note')) elseif s.queueDiff then table.insert(lines,T('queue_diff')) end
             for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end
         end
-        for i,c in ipairs(S.summary) do c:SetText(lines[i] or '') end
+        Rows(S.summary,lines)
         local rows={}
         for i,plan in ipairs(S.draft) do
             local parts={}
@@ -642,8 +662,14 @@ function Create(metadata)
         S.RenderGrid()
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
         S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))
-        -- Single source of truth: the route is whatever the factory Patrol says.
-        local route=s.sharedRoute or s.route or {}
+        -- Single source of truth: s.route, which runtime fills from self:Route(g)
+        -- - the native factory Patrol read out of a tracked unit's queue.
+        -- NOT s.sharedRoute: that is the raw g.route, a different thing. And
+        -- `a or b` cannot be used here because an empty table is TRUE in Lua,
+        -- so an empty sharedRoute would shadow a perfectly good route and the
+        -- list would look empty even with a live Patrol.
+        local route=s.route
+        if table.getn(route)==0 then route=s.sharedRoute or {} end
         rows={}; for i,step in ipairs(route) do table.insert(rows,T('waypoint',{i,T(step.action),step.position[1],step.position[3]})) end
         Rows(S.pointList,rows)
         PagesVisible()

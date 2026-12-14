@@ -103,6 +103,8 @@ L.ru={
     ["route_clear_own"]="Очистить свой маршрут",
     ["route_delete"]="Удалить точку",
     ["route_hint"]="ЛКМ — точка · ПКМ — отмена",
+    ["route_from_factory"]="Маршрут фабрики (штатный Patrol)",
+    ["route_readonly_hint"]="Только просмотр. Мод ведёт отряд по этому маршруту сам; правьте Patrol на самой фабрике.",
     ["route_own"]="Маршрут этого состава",
     ["route_scope"]="Маршрут: общий / свой",
     ["route_shared"]="Общий маршрут",
@@ -235,6 +237,8 @@ L.en={
     ["route_clear_own"]="Clear own route",
     ["route_delete"]="Delete waypoint",
     ["route_hint"]="Left-click: place · right-click: cancel",
+    ["route_from_factory"]="Factory route (native Patrol)",
+    ["route_readonly_hint"]="Read-only. The mod follows this route itself; edit the Patrol on the factory.",
     ["route_own"]="This squad route",
     ["route_scope"]="Route: shared / own",
     ["route_shared"]="Shared route",
@@ -265,7 +269,9 @@ L.en={
     ["withdraw_hint"]="Withdrawal removes selected gathering units",
 }
 L.ru.add_plan_first='Сначала добавьте или выберите состав.'
+L.ru.draft_created='Создан черновик состава. Нажмите «Сохранить», когда закончите.'
 L.en.add_plan_first='Add or select a composition first.'
+L.en.draft_created='Draft composition created. Press Save when you are done.'
 L.ru.select_type_first='Выберите тип в левом списке, затем нажмите +.'
 L.en.select_type_first='Select a type in the left list, then press +.'
 L.ru.catalogue_empty='Нет доступных типов. Включите группу; при ошибке пришлите game.log.'
@@ -274,8 +280,6 @@ L.ru.type_selected='Выбрано: %s. Кнопка + добавляет в с�
 L.en.type_selected='Selected: %s. Press + to add to the composition.'
 L.ru.status_unavailable='Не удалось обновить каталог/статус. Это ошибка мода; подробности в game.log.'
 L.en.status_unavailable='Catalogue/status update failed. This is a mod error; see game.log.'
-L.ru["add_unit"]="Юнит +"
-L.en["add_unit"]="Unit +"
 L.ru["remove_unit"]="Юнит −"
 L.en["remove_unit"]="Unit −"
 L.ru["repeat_less"]="Повтор −"
@@ -304,8 +308,8 @@ L.ru["tip_route_tab"]="Добавляйте и удаляйте точки ма�
 L.en["tip_route_tab"]="Add/remove waypoints. Shared route is used by compositions without their own route."
 L.ru["tip_advanced"]="Ассистенты, перенос rally, явный вывод и немедленная замена состава. Эти действия не нужны для каждой отправки."
 L.en["tip_advanced"]="Assistants, rally relocation, withdrawal and immediate composition replacement. Not required for each dispatch."
-L.ru["tip_add_plan"]="Добавляет ещё одну карточку отряда, НЕ юнита. Для юнита выберите тип в списке и нажмите «Юнит +»."
-L.en["tip_add_plan"]="Add another squad composition, NOT a unit. Select a type and use Unit + to add units."
+L.ru["tip_add_plan"]="Добавляет ещё одну карточку отряда, НЕ юнита. Юниты добавляются кликом по иконке типа: ЛКМ — плюс один, ПКМ — минус один."
+L.en["tip_add_plan"]="Add another squad composition, NOT a unit. Add units by clicking a type icon: left-click adds one, right-click removes one."
 L.ru["tip_delete_plan"]="Удаляет выбранную карточку из редактируемой последовательности. Нажмите «Применить» для сохранения."
 L.en["tip_delete_plan"]="Remove selected composition from the draft sequence. Apply to save."
 L.ru["tip_up"]="Переместить выбранный состав раньше в последовательности."
@@ -352,10 +356,10 @@ L.ru["tip_apply_now"]="Два нажатия с предупреждением: 
 L.en["tip_apply_now"]="Confirm with a second click to replace the current composition now. Excluded types leave tracking without new orders."
 L.ru["tip_plan_list"]="Каждая строка — произвольный состав. Выберите карточку для редактирования. Порядок строк задаёт циклическую последовательность; [xN] — повторы."
 L.en["tip_plan_list"]="Each row is an arbitrary composition. Select one to edit. Row order defines a repeating sequence; [xN] is its repetition count."
-L.ru["tip_unit_list"]="Выберите доступный фабрикам тип; затем «Юнит +» добавляет его в состав. Иконка показывает выбранный тип."
-L.en["tip_unit_list"]="Select a type buildable by connected factories, then Unit + adds it to the composition. The icon shows the selected type."
-L.ru["tip_composition_list"]="Точные типы и количества выбранной карточки. Выбор строки позволяет менять её количество кнопками «Юнит + / −»."
-L.en["tip_composition_list"]="Exact types and counts in this composition. Select a row to adjust its type count with Unit + / −."
+L.ru["tip_unit_list"]="Клик по иконке типа: ЛКМ — плюс один юнит, ПКМ — минус один. Счётчик на иконке показывает, сколько уже в составе."
+L.en["tip_unit_list"]="Click a type icon: left-click adds one unit, right-click removes one. The counter shows how many are in the composition."
+L.ru["tip_composition_list"]="Точные типы и количества выбранной карточки. Количество меняется кликом по иконке типа."
+L.en["tip_composition_list"]="Exact types and counts in this composition. Click a type icon to change the count."
 L.ru["tip_route_list"]="Нумерованные точки: тип и координаты. Выберите строку для удаления. Общий маршрут принят sim; свой черновик требует «Применить»."
 L.en["tip_route_list"]="Numbered waypoint types and coordinates. Select a row to delete. Shared route is sim-accepted; private drafts require Apply."
 L.ru["tip_status"]="Слева в счётчике — прибывшие кандидаты, справа — размер текущего состава. Избыток не заменяет недостающий тип. Изменения состава могут ждать следующей отправки."
@@ -544,14 +548,14 @@ local fabric={
         tip_factories_previous='Previous page of connected factories.',tip_factories_next='Next page of connected factories.'}}
 for language,values in pairs(fabric) do for key,value in pairs(values) do L[language][key]=value end end
 local nativeRouteText={
-    ru={back_to_route='Назад к маршруту',tip_back_to_route='Вернуться к временным ручным настройкам маршрута мода.',native_route_preview='Штатный маршрут',native_route_readonly='Только просмотр; безопасное удержание ещё не готово.',
+    ru={back_to_route='Назад к маршруту',tip_back_to_route='Вернуться к временным ручным настройкам маршрута мода.',native_route_preview='Штатный маршрут',native_route_readonly='Только просмотр; мод ведёт отряд по этому маршруту.',
         tip_native_route_preview='Автоматический снимок штатной очереди основной фабрики. Не активирует маршрут мода и не удаляет/блокирует команды.',native_route_status='Штатный маршрут (просмотр): %s',native_route_waiting='ожидается снимок',
-        native_route_ok='прочитан; удержание Patrol не готово',native_route_empty='нет команд',
+        native_route_ok='прочитан; отряд идёт по нему',native_route_empty='нет команд',
         native_route_unavailable='чтение недоступно',native_route_overflow='более 32 команд',
         native_route_unsupported='неподдерживаемая команда',native_route_invalid='неверный снимок',native_route_stale='снимок устарел'},
-    en={back_to_route='Back to route',tip_back_to_route='Return to the interim manual mod route settings.',native_route_preview='Native route',native_route_readonly='Read only; safe interception is not available yet.',
+    en={back_to_route='Back to route',tip_back_to_route='Return to the interim manual mod route settings.',native_route_preview='Native route',native_route_readonly='Read only; the mod follows this route.',
         tip_native_route_preview='Automatic observation of the main factory rally queue. Does not activate a mod route or delete/block commands.',native_route_status='Native route (preview): %s',native_route_waiting='waiting for sample',
-        native_route_ok='read; safe Patrol hold unavailable',native_route_empty='no commands',
+        native_route_ok='read; the squad follows it',native_route_empty='no commands',
         native_route_unavailable='read unavailable',native_route_overflow='over 32 commands',
         native_route_unsupported='unsupported command',native_route_invalid='invalid sample',native_route_stale='sample expired'}}
 for language,values in pairs(nativeRouteText) do for key,value in pairs(values) do L[language][key]=value end end

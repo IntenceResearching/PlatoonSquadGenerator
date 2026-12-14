@@ -161,6 +161,39 @@ class NativeObservationTests(unittest.TestCase):
         ''')
 
 
+class RoutePanelUITests(unittest.TestCase):
+    """The route tab must show the route the mod actually follows."""
+
+    setUp = ui_fixture.PlaytestUITests.setUp
+    runlua = ui_fixture.PlaytestUITests.runlua
+    ev = ui_fixture.PlaytestUITests.ev
+
+    def test_every_route_tab_key_exists_in_both_dictionaries(self):
+        # v28 added these two keys to the UI but not to the dictionary, so the
+        # player saw the raw key name instead of a label. Any key used by the
+        # route tab must exist in RU and EN.
+        for key in ('route_from_factory', 'route_readonly_hint'):
+            for lang in ('ru', 'en'):
+                value = self.ev("localization.%s['%s']" % (lang, key))
+                self.assertTrue(value, '%s missing from %s dictionary' % (key, lang))
+                self.assertNotIn(key, value, 'player would see the raw key')
+
+    def test_an_empty_shared_route_does_not_hide_the_real_route(self):
+        # sharedRoute is the raw g.route, often empty; the real route is s.route
+        # (from the native Patrol). An empty table is TRUE in Lua, so
+        # `sharedRoute or route` picked the empty one and the list rendered blank
+        # even with a live Patrol on the factory.
+        self.runlua("""
+          Update({army=1,groups={},snapshot={id=1,state='on',revision=1,items={},plans={},catalogue={},
+            sharedRoute={}, route={{action='Patrol',position={100,0,100}}}}})
+          click(buttons['Маршрут'])
+        """)
+        # The waypoint row must actually be rendered, not just the list created.
+        signature = self.ev('S_pointSignature()') if False else self.ev(
+            '(function() for _,l in pairs(lists) do if l.psgSignature and l.psgSignature~=\'\' then return l.psgSignature end end return \'\' end)()')
+        self.assertIn('100.0', str(signature), 'route row must render with the Patrol coordinates')
+
+
 class NativeObservationUITests(unittest.TestCase):
     setUp=ui_fixture.PlaytestUITests.setUp
     runlua=ui_fixture.PlaytestUITests.runlua

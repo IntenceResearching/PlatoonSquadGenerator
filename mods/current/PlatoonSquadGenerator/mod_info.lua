@@ -1,6 +1,6 @@
 name = "Platoon Squad Generator"
-uid = "platoon_squad_generator_30"
-version = 30
+uid = "platoon_squad_generator_31"
+version = 31
 author = "MacJoystick"
 copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
 github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
@@ -10,4 +10,4 @@ enabled = true
 exclusive = false
 ui_only = false
 requires = {}
-conflicts = { "platoon_squad_generator_29", "platoon_squad_generator_28", "platoon_squad_generator_27", "platoon_squad_generator_26", "platoon_squad_generator_25", "platoon_squad_generator_24", "platoon_squad_generator_23", "platoon_squad_generator_22", "platoon_squad_generator_21", "platoon_squad_generator_20", "platoon_squad_generator_19", "platoon_squad_generator_18", "platoon_squad_generator_17", "platoon_squad_generator_16", "platoon_squad_generator_15", "platoon_squad_generator_14", "platoon_squad_generator_13", "platoon_squad_generator_12", "platoon_squad_generator_11", "platoon_squad_generator_10", "platoon_squad_generator_09", "platoon_squad_generator_08", "platoon_squad_generator_07", "platoon_squad_generator_06", "platoon_squad_generator_05", "platoon_squad_generator_04", "platoon_squad_assembly_playtest_01", "platoon_squad_assembly_preview_01", "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10", "platoon_factory_probe_auto_11" }
+conflicts = { "platoon_squad_generator_30", "platoon_squad_generator_29", "platoon_squad_generator_28", "platoon_squad_generator_27", "platoon_squad_generator_26", "platoon_squad_generator_25", "platoon_squad_generator_24", "platoon_squad_generator_23", "platoon_squad_generator_22", "platoon_squad_generator_21", "platoon_squad_generator_20", "platoon_squad_generator_19", "platoon_squad_generator_18", "platoon_squad_generator_17", "platoon_squad_generator_16", "platoon_squad_generator_15", "platoon_squad_generator_14", "platoon_squad_generator_13", "platoon_squad_generator_12", "platoon_squad_generator_11", "platoon_squad_generator_10", "platoon_squad_generator_09", "platoon_squad_generator_08", "platoon_squad_generator_07", "platoon_squad_generator_06", "platoon_squad_generator_05", "platoon_squad_generator_04", "platoon_squad_assembly_playtest_01", "platoon_squad_assembly_preview_01", "platoon_factory_probe_01", "platoon_factory_probe_auto_06", "platoon_factory_probe_auto_07", "platoon_factory_probe_auto_08", "platoon_factory_probe_auto_09", "platoon_factory_probe_auto_10", "platoon_factory_probe_auto_11" }

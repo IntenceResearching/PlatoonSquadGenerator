@@ -147,6 +147,24 @@ class FabricManagerTests(unittest.TestCase):
           assert(sent[1].Args.groupId==1 and sent[1].Args.expectedRevision==4 and sent[1].Args.requestId)
         ''')
 
+    def test_summary_shows_every_line_including_missing_types(self):
+        # The overview built up to six lines but rendered only the first three,
+        # and the missing-type lines - the only ones that explain a shortage -
+        # were appended LAST, so they were always the ones cut off. The summary
+        # is now a list (created last, so lists[4]).
+        self.prepare()
+        self.runlua("""
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},
+            total=10, arrived=2, planIndex=1,
+            missing={{blueprint='tank',count=7},{blueprint='scout',count=1}},
+            production={status='waiting_dispatch_route'}, route={}}})
+        """)
+        count = self.ev('table.getn(lists[4].rows)')
+        self.assertGreater(count, 3, 'summary must not be truncated to three lines')
+        joined = ' | '.join(str(self.ev('lists[4].rows[%d]' % i)) for i in range(1, count + 1))
+        self.assertIn('tank', joined, 'the missing blueprint must be named')
+        self.assertIn('7', joined, 'the missing count must be visible')
+
     def test_factory_tooltip_uses_current_page_and_native_delay(self):
         self.prepare()
         self.runlua('''
