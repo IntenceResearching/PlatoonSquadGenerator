@@ -168,6 +168,68 @@ class ManualOrderSafetyTests(unittest.TestCase):
         self.assertEqual(len(slots), len(list(slots)), 'slot indices must be unique')
         self.assertNotIn(1, [s for s in list(slots)[1:]], 'no second unit may take slot 1')
 
+    def test_slots_are_reused_between_batches_not_grown_forever(self):
+        # game_28266928: the player saw the "occupied places" spread further and
+        # further out. The slot index is the ring address, so a monotonic counter
+        # meant batch 8 stood ~150 m from the rally. A slot must be given back
+        # the moment its unit leaves the buffer.
+        self.runlua("""
+          setup()
+          local function slots()
+            local s={}
+            for _,e in ipairs(g.units) do table.insert(s,e.slot) end
+            table.sort(s); return table.concat(s,',')
+          end
+          first=''
+          for i=1,6 do
+            local u=make(600+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick(); first=slots()
+          g.units={}
+          for i=1,6 do
+            local u=make(700+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=60; rt:Tick(); second=slots()
+          g.units={}
+          for i=1,3 do
+            local u=make(800+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=90; rt:Tick(); third=slots()
+        """)
+        self.assertEqual(self.ev('first'), '1,2,3,4,5,6')
+        # Same count in the second batch must reuse the exact same indices.
+        self.assertEqual(self.ev('second'), '1,2,3,4,5,6')
+        self.assertEqual(self.ev('third'), '1,2,3')
+
+    def test_a_squad_forms_a_far_tighter_circle_than_before(self):
+        # Tighter spacing must not re-open the stacking bug: neighbours still
+        # have to clear the 5 m arrival tolerance by a wide margin.
+        self.runlua("""
+          setup()
+          for i=1,16 do
+            local u=make(500+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick()
+        """)
+        self.assertEqual(self.ev('table.getn(g.units)'), 16)
+        xs, zs = [], []
+        for i in range(1, 17):
+            xs.append(self.ev('g.units[%d].slotPos[1]' % i))
+            zs.append(self.ev('g.units[%d].slotPos[3]' % i))
+        # 16 units used to straddle ~76 m; a tight but non-overlapping ring is
+        # about 50 m across. Guard both bounds.
+        self.assertLess(max(xs) - min(xs), 60.0, 'assembly must not sprawl')
+        self.assertLess(max(zs) - min(zs), 60.0, 'assembly must not sprawl')
+        nearest = min(
+            ((xs[i]-xs[j])**2 + (zs[i]-zs[j])**2) ** 0.5
+            for i in range(16) for j in range(i+1, 16)
+        )
+        self.assertGreater(nearest, 10.0, 'neighbours must still clear the tolerance')
+
     def test_a_unit_off_its_slot_is_not_accepted_immediately(self):
         # A unit stopped metres away must be re-issued, not counted as arrived.
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick()')

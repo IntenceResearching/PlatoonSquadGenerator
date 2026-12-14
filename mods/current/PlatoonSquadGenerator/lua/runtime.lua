@@ -260,15 +260,19 @@ function Methods:Install(g, f, automatic)
         local bp = u:GetBlueprint().BlueprintId
         if not self:Wanted(g,bp) then return end
         if size(g.units) >= 512 then error('buffer_budget_512') end
-        -- A slot is assigned ONCE, here, from a monotonic counter and kept for
-        -- the unit's whole stay in the buffer. Re-deriving it every tick from
-        -- the current buffer contents meant a unit taken over while the buffer
-        -- happened to hold few records got index 1 - the rally point itself -
-        -- and every such unit was queued 'Move' to the exact same coordinate.
-        -- That is the clump the player kept reporting.
-        g.slotSeq = (g.slotSeq or 0) + 1
+        -- A slot is assigned ONCE, here, so the unit keeps the same destination
+        -- for its whole stay in the buffer. Two earlier bugs shaped this:
+        --   * re-deriving the index every tick made a unit taken over while the
+        --     buffer was small land on index 1 - the rally itself - which put a
+        --     whole squad on one coordinate (game_28266722);
+        --   * a plain monotonic counter never gave indices back, so both the
+        --     radius AND the "occupied places" grew for the whole match: by the
+        --     eighth batch the ring was ~160 m wide (game_28266928).
+        -- So: take the smallest index that is actually free RIGHT NOW. A slot
+        -- is released the moment its unit leaves the buffer (dispatched, lost,
+        -- released), and the next batch starts from slot 1 again.
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
-            phase='exit', tick=GetGameTick(), slot=g.slotSeq})
+            phase='exit', tick=GetGameTick(), slot=self:FreeSlot(g)})
         self:Trace(g,'collected_waiting_exit',u)
     end), categories.ALLUNITS)
     local invalidate = safe(function(source)
@@ -575,6 +579,22 @@ end
 -- on one spot and the formation is lost. Each candidate gets its own offset on a
 -- deterministic spiral around the rally point, ordered by entity id so a unit
 -- keeps a stable slot for as long as it stays in the buffer.
+-- Smallest slot index not held by any unit currently in the buffer.
+--
+-- Slots are addresses on rings around the rally, so their numeric value IS the
+-- distance: index 1 is the rally point, and every extra index pushes the unit
+-- further out. Reusing freed indices is therefore not cosmetic - it is what
+-- keeps the assembly area (and the list of taken places) bounded instead of
+-- growing for the whole match.
+function Methods:FreeSlot(g, skip)
+    local taken = {}
+    for _, e in ipairs(g.units) do
+        if type(e.slot) == 'number' and e ~= skip then taken[e.slot] = true end
+    end
+    local index = 1
+    while taken[index] do index = index + 1 end
+    return index
+end
 function Methods:RallySlot(g, u, index)
     if index <= 1 then return {g.rally[1], g.rally[2], g.rally[3]} end
     -- Rings around the rally point: 6 slots on the first ring, 12 on the second,
@@ -586,7 +606,15 @@ function Methods:RallySlot(g, u, index)
     -- otherwise two different units can both be "in position" while standing on
     -- top of each other - which is exactly how the squad ended up as a blob in
     -- game_28266675 (12 units inside an 11 m box).
-    local spacing = math.max(14, math.min(24, 10 + math.sqrt(math.max(n, 1)) * 2.2))
+    -- Spacing must comfortably exceed the arrival tolerance (SLOT_TOLERANCE,
+    -- 5 m) so two units can never both be "in position" while overlapping - the
+    -- bug that produced an 11 m blob in game_28266675.
+    --
+    -- It must NOT be generous: at 14-24 m a 16-unit squad straddled 60 m of
+    -- ground, which the player reads as "they parked miles apart". Real vehicle
+    -- footprints here are 2-4 m, so 9-15 m is already several unit widths of
+    -- clearance while keeping the assembly tight around the rally.
+    local spacing = math.max(11, math.min(15, 7.5 + math.sqrt(math.max(n, 1)) * 1.2))
     local remaining = index - 1
     local ring = 1
     while true do
@@ -646,14 +674,11 @@ function Methods:TickGroup(g)
     -- So each unit gets its own slot from RallySlot, and the slot is re-issued
     -- only when the unit has actually stopped and drifted away from it.
 
-    -- Slots come from the monotonic counter at collection time. Only records
-    -- that somehow lack one (older saves, or a slot read back before this ran)
-    -- get a fresh index here - and even then it is unique, never a shared 1.
+    -- Slots are assigned at collection time. A record that somehow lacks one
+    -- (a group carried over from an earlier run) takes the smallest free index
+    -- here, never a shared 1 and never an unbounded global counter.
     for _, e in ipairs(g.units) do
-        if type(e.slot) ~= 'number' then
-            g.slotSeq = (g.slotSeq or 0) + 1
-            e.slot = g.slotSeq
-        end
+        if type(e.slot) ~= 'number' then e.slot = self:FreeSlot(g) end
     end
 
     local kept = {}
