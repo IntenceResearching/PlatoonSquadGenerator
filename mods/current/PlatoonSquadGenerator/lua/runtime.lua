@@ -1789,7 +1789,15 @@ function Methods:Snapshot(army,groupId)
     out.plans=self:Copy(g.pendingPlans or g.plans); out.pending=g.pendingPlans~=nil
     out.planIndex=g.planIndex; out.planRepeat=g.planRepeat
     out.catalogue=own(g.root,g.army) and self:Catalogue(g) or {}; out.root=own(g.root,g.army) and position(g.root) or {0,0,0}
-    out.entityId=g.root:GetEntityId(); out.height=(g.root:GetBlueprint().SizeY or 5)+2
+    -- Guard g.root: after factory_lifecycle_changed the C object may be
+    -- destroyed even though the group still exists. GetEntityId/GetBlueprint
+    -- throw 'Game object has been destroyed' on a dead handle, which took down
+    -- every status snapshot (game_28269179). own() checks Dead, but the engine
+    -- can destroy the handle before Dead propagates; wrap in pcall.
+    local okEid, eid = pcall(function() return g.root:GetEntityId() end)
+    out.entityId = okEid and eid or 0
+    local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
+    out.height = (okBp and bp and bp.SizeY or 5) + 2
     local metrics=self:Metrics(g)
     for key,value in pairs(metrics) do out[key]=value end
     if g.enabled then
@@ -1823,16 +1831,24 @@ function Methods:Groups(army)
                 end
             end
             table.sort(factories,function(a,b) return a.entityId<b.entityId end)
-            table.insert(out,{id=g.id,revision=g.revision,rootEntityId=g.root:GetEntityId(),
-                rootBlueprintId=g.root:GetBlueprint().BlueprintId,factories=factories,
-                rootTier=(g.root:GetBlueprint().CategoriesHash or {}).EXPERIMENTAL and 'EXP'
-                    or (g.root:GetBlueprint().CategoriesHash or {}).TECH3 and 'T3'
-                    or (g.root:GetBlueprint().CategoriesHash or {}).TECH2 and 'T2' or 'T1',
+            local okEid, eid = pcall(function() return g.root:GetEntityId() end)
+            local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
+            if not okEid or not okBp or not bp then
+                -- Root handle destroyed before Dead propagated; skip this group
+                -- so the UI does not receive a stale entry that crashes it.
+            else
+                local hash = bp.CategoriesHash or {}
+                table.insert(out,{id=g.id,revision=g.revision,rootEntityId=eid,
+                    rootBlueprintId=bp.BlueprintId,factories=factories,
+                rootTier=hash.EXPERIMENTAL and 'EXP'
+                    or hash.TECH3 and 'T3'
+                    or hash.TECH2 and 'T2' or 'T1',
                 discoveryStatus=g.discoveryStatus or 'waiting',
                 assistants=math.max(0,size(factories)-1),squads=size(g.pendingPlans or g.plans),
                 cycleList=g.cycleList~=false,completed=g.completed==true,
                 status=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
                 planIndex=g.planIndex,planRepeat=g.planRepeat,sent=g.sent})
+            end
         end
     end
     return out
@@ -1841,9 +1857,16 @@ function Methods:Counters(army)
     local counters={}
     for _,g in ipairs(self.groups) do
         if g.army==army and g.enabled and own(g.root,army) then
+            local okEid, eid = pcall(function() return g.root:GetEntityId() end)
+            local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
+            if not okEid or not okBp or not bp then
+                -- Root handle destroyed before Dead propagated; skip silently.
+            else
             local s=self:Metrics(g)
-            s.id=g.id; s.entityId=g.root:GetEntityId(); s.root=position(g.root)
-            s.height=(g.root:GetBlueprint().SizeY or 5)+2; s.planIndex=g.planIndex
+            s.id=g.id; s.entityId=eid
+            local okPos, pos = pcall(function() return position(g.root) end)
+            s.root = okPos and pos or {0,0,0}
+            s.height=(bp.SizeY or 5)+2; s.planIndex=g.planIndex
             table.insert(counters,{id=s.id,entityId=s.entityId,root=s.root,height=s.height,arrived=s.arrived,total=s.total,planIndex=s.planIndex,reason=s.reason})
             if not g.lastCounter or GetGameTick()-g.lastCounter>=100 then
                 g.lastCounter=GetGameTick()
@@ -1866,6 +1889,7 @@ function Methods:Counters(army)
                     LOG('[PSG_PLAYTEST] group=' .. g.id .. ' blueprint=' .. bp .. ' tracked=' .. item.tracked .. ' arrived=' .. item.arrived .. ' required=' .. item.required .. ' missing=' .. math.max(0,item.required-item.arrived))
                 end
                 for _,item in ipairs(s.missing) do LOG('[PSG_PLAYTEST] group=' .. g.id .. ' missing_blueprint=' .. item.blueprint .. ' count=' .. item.count) end
+            end
             end
         end
     end
