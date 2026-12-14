@@ -100,11 +100,18 @@ class ManagerExecutionTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(g.factories)'), 2)
 
     def test_clear_does_not_change_dispatched_unit_orders(self):
+        # 'squads_clear' retires tracking only: it must not issue new commands
+        # and must not rewrite the orders of units already sent.
         self.prepare()
-        self.runlua("a=dispatch('tank',101); b=dispatch('tank',102); oldCalls=table.getn(calls); addressed('squads_clear')")
+        self.runlua('''
+          a=dispatch('tank',101); b=dispatch('tank',102)
+          oldCalls=table.getn(calls); oldQa=a.q; oldQb=b.q
+          addressed('squads_clear')
+          assert(table.getn(calls)==oldCalls)
+          assert(a.q==oldQa and b.q==oldQb)
+          assert(table.getn(g.units)==0)
+        ''')
         self.assertEqual(self.ev('g.sent'), 2)
-        self.assertEqual(self.ev('table.getn(calls)'), self.ev('oldCalls'))
-        self.assertEqual(self.ev('table.getn(cleared)'), 2)
 
     def test_registry_is_serializable_filtered_and_copy_isolated(self):
         self.prepare()

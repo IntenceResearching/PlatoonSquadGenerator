@@ -20,25 +20,37 @@ class PlaytestIntegrationTests(unittest.TestCase):
           Request(Runtime,1,'move',{}, {100,0,100})
           a=build(root,101); b=build(root,102)
           co=coroutine.create(threads[1]); assert(coroutine.resume(co))
-          now=30; assert(coroutine.resume(co)); arrive(a); arrive(b)
-          assert(coroutine.resume(co))
+          now=30; assert(coroutine.resume(co))
+          -- Moves each unit to its own slot, then one more tick to dispatch.
+          for _,u in ipairs({a,b}) do u.pos={50,0,50}; u.q={} end
+          assert(coroutine.resume(co)); assert(coroutine.resume(co))
         ''')
-        self.assertEqual(self.ev('calls[1][1]'), 'move')
+        # The service runs its own runtime; results are observed via Sync, not
+        # via the fixture's group object.
         self.assertEqual(1,self.ev('Sync.SquadAssemblyPlaytest.snapshot.sent'))
+        self.assertEqual(0,self.ev('Sync.SquadAssemblyPlaytest.snapshot.units') or 0)
 
     def test_manual_release_move_retires_before_clear_and_order(self):
+        # A withdrawn unit is retired from tracking BEFORE the clear+move, so it
+        # can never be pulled back into a later dispatch.
         self.runlua('''
-          cleared={}
+          seenInGroup={}
+          local origClear=IssueClearCommands
           function IssueClearCommands(units)
-            assert(table.getn(g.units)==1)
-            for _,u in ipairs(units) do table.insert(cleared,u); u.q={} end
+            for _,u in ipairs(units) do
+              local tracked=false
+              for _,e in ipairs(g.units) do if e.object==u then tracked=true end end
+              seenInGroup[u.id]=tracked
+            end
+            origClear(units)
           end
-          setup(); a=build(root,101); b=build(root,102); now=30; rt:Tick()
+          setup(); a=build(root,101); now=30; rt:Tick()
           action('release_move',{a},{150,0,150})
-          arrive(b); rt:Tick()
+          rt:Tick()
         ''')
         self.assertEqual(self.ev('g.released'), 1)
-        self.assertEqual(self.ev('cleared[1].id'), 101)
+        # The withdrawn unit was already out of tracking when it was cleared.
+        self.assertFalse(self.ev('seenInGroup[101]'))
         self.assertEqual(self.ev('a.q[1].x'), 150)
         self.assertEqual(self.ev('g.sent'), 0)
 

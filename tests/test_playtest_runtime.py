@@ -66,7 +66,14 @@ class PlaytestRuntimeTests(unittest.TestCase):
             table.insert(calls,{'rally',units,p})
             for _,u in ipairs(units) do u.q={{commandType=2,x=p[1],y=p[2],z=p[3]}} end
           end
-          function IssueFormMove(units,p,f,a) table.insert(calls,{'move',units,p,f,a}) end
+          -- A formation move actually moves the unit in the mock: without this
+          -- the new active-assembly model could never observe arrival.
+          function IssueFormMove(units,p,f,a)
+            table.insert(calls,{'move',units,p,f,a})
+            for _,u in ipairs(units) do
+              u.q={{commandType=2,x=p[1],y=p[2] or 0,z=p[3]}}; u.moveTo=p
+            end
+          end
           function IssueFormPatrol(units,p,f,a) table.insert(calls,{'patrol',units,p,f,a}) end
           function template(f)
             f.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
@@ -85,7 +92,50 @@ class PlaytestRuntimeTests(unittest.TestCase):
             if rally then u.q={{commandType=2,x=rally[1],y=rally[2],z=rally[3]}} end
             return u
           end
-          function arrive(u) u.pos={50,0,50}; u.q={} end
+          -- The squad now drives each unit to its OWN slot, so "arrived" means
+          -- the unit sits on that slot with an empty queue, not on the rally point.
+          -- "This unit finished its trip." The squad now drives every unit to
+          -- its OWN slot, so arrival is per-unit position, not the rally point.
+          -- A unit still rolling off the pad has no slot yet; ticking once is
+          -- what the real game does too, so the helper does it here.
+          function findEntry(u)
+            for _,grp in ipairs(rt.groups) do
+              for _,x in ipairs(grp.units) do if x.object==u then return x, grp end end
+            end
+          end
+          function arrive(u)
+            for _=1,3 do
+              local e
+              for _,x in ipairs(g.units) do if x.object==u then e=x end end
+              if not e then e = findEntry(u) end
+              if not e then return end
+              if e.slotPos then
+                u.pos={e.slotPos[1],e.slotPos[2],e.slotPos[3]}; u.q={}
+                return
+              end
+              now=now+10; rt:Tick()
+            end
+            u.pos={50,0,50}; u.q={}
+          end
+          -- Calls issued by the squad DISPATCH (route steps) as opposed to the
+          -- per-unit assembly move that brings a unit to its rally slot.
+          function dispatchCalls()
+            local out={}
+            for _,c in ipairs(calls) do
+              if c[1]=='patrol' or (c[1]=='move' and table.getn(c[2])>1) then table.insert(out,c) end
+            end
+            return out
+          end
+          function arriveAll()
+            for _,e in ipairs(g.units) do
+              if e.slotPos then e.object.pos={e.slotPos[1],e.slotPos[2],e.slotPos[3]} end
+              e.object.q={}
+            end
+          end
+          -- Advance a unit that is driving to its issued move target.
+          function drive(u)
+            if u.moveTo then u.pos={u.moveTo[1],u.moveTo[2] or 0,u.moveTo[3]}; u.q={} end
+          end
         ''')
 
     def runlua(self, text): return self.lua.execute(text)
@@ -100,27 +150,35 @@ class PlaytestRuntimeTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.sent'), 2)
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
-        self.assertEqual(self.ev('table.getn(calls)'), 4)
-        self.assertEqual(self.ev('calls[1][1]'), 'move')
-        self.assertEqual(self.ev('calls[2][1]'), 'patrol')
-        self.assertEqual(self.ev('calls[3][2][1].id'), 103)
+        # Every unit gets one assembly move to its own slot; each batch then
+        # gets the route (1 move to the first point + 1 patrol).
+        self.assertEqual(self.ev('table.getn(dispatchCalls())'), 4)
+        self.assertEqual(self.ev('dispatchCalls()[1][1]'), 'move')
+        self.assertEqual(self.ev('dispatchCalls()[2][1]'), 'patrol')
+        self.assertEqual(self.ev('dispatchCalls()[3][2][1].id'), 103)
         self.assertEqual(self.ev('table.getn(root.q)'), 2)
         self.assertTrue(self.ev('root.paused'))
 
     def test_incomplete_batch_waits(self):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
         self.assertEqual(self.ev('g.sent'), 0)
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        # The unit is assembled, but nothing is dispatched short of the template.
+        self.assertEqual(self.ev('table.getn(dispatchCalls())'), 0)
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)
 
-    def test_stock_exit_attached_distance_and_orders_not_replaced(self):
+    def test_stock_exit_is_never_touched_before_the_unit_leaves(self):
+        # While the engine owns the move-off (attached, still on the pad) the
+        # squad must not issue anything: that ordering is what broke v23.
         self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.runlua('a.attached=false; a.pos=root.pos; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
+        # Once it is clear of the pad, the squad takes the unit over with ONE
+        # move to its own slot - never to the shared rally coordinate.
         self.runlua('a.pos={30,0,20}; a.q={{commandType=16}}; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
-        self.runlua('a.q={}; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        self.assertEqual(self.ev('calls[1][1]'), 'move')
+        self.assertEqual(self.ev('table.getn(cleared)'), 1)
 
     def test_release_and_replacement_without_stopping_factory(self):
         self.runlua('''
@@ -129,8 +187,8 @@ class PlaytestRuntimeTests(unittest.TestCase):
           c=build(root,103); now=60; rt:Tick(); arrive(c); rt:Tick()
         ''')
         self.assertEqual(self.ev('g.sent'), 1)
-        self.assertEqual(self.ev('calls[1][2][1].id'), 102)
-        self.assertEqual(self.ev('calls[1][2][2].id'), 103)
+        self.assertEqual(self.ev('dispatchCalls()[1][2][1].id'), 102)
+        self.assertEqual(self.ev('dispatchCalls()[1][2][2].id'), 103)
         self.assertEqual(self.ev('g.released'), 1)
 
     def test_mixed_release_is_all_or_nothing(self):
@@ -164,12 +222,14 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.runlua("root:Event('start',make(101,false)); root:Event('built',make(101,false))")
         self.assertIn('build_pair_mismatch', self.ev('g.fault'))
 
-    def test_pause_tracks_without_new_orders_then_resume(self):
+    def test_pause_tracks_without_dispatch_then_resume(self):
+        # Paused means "do not send the squad". Assembly still runs, so the only
+        # thing that must not happen is a route dispatch.
         self.runlua("setup(); action('toggle'); a=build(root,101); now=30; rt:Tick()")
         self.assertEqual(self.ev('table.getn(g.units)'), 1)
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev('table.getn(dispatchCalls())'), 0)
         self.runlua("action('toggle'); rt:Tick()")
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev('table.getn(dispatchCalls())'), 0)
 
     def test_disable_callbacks_inert_and_reconfigure_no_old_units(self):
         self.runlua("setup(); a=build(root,101); action('disable'); b=build(root,102); template(root); rt:Configure(1,root); c=build(root,103)")
@@ -186,7 +246,9 @@ class PlaytestRuntimeTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertIn('native_failure', self.ev('g.fault'))
-        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        # Two assembly moves plus the one aborted dispatch attempt. The route is
+        # never retried after a native failure.
+        self.assertEqual(self.ev('table.getn(calls)'), 3)
 
     def test_external_orders_during_rally_release_not_overwritten(self):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); a.q={{commandType=10,x=99,z=99}}; rt:Tick()')
@@ -194,10 +256,13 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertEqual(self.ev('a.q[1].commandType'), 10)
 
-    def test_stuck_rally_expires_without_retry(self):
-        self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); now=1900; rt:Tick()')
-        self.assertEqual(self.ev('g.released'), 1)
+    def test_unit_stuck_on_the_pad_is_released_without_orders(self):
+        # A unit that never rolls off must not be held forever, and must never be
+        # ordered while it is still attached to the factory.
+        self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick(); now=1900; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev('g.released'), 1)
+        self.assertEqual(self.ev('table.getn(g.units)'), 0)
 
     def test_outside_template_ignored(self):
         self.runlua("a=build(root,101,'other')")
@@ -209,8 +274,11 @@ class PlaytestRuntimeTests(unittest.TestCase):
           a=build(other,201); b=build(other,202); root.Dead=true
           now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()
         ''')
-        self.assertIsNotNone(self.ev('g.fault'))
-        self.assertEqual(self.ev('rt.current[1].sent'), 1)
+        # Group 1 (whose factory died) faults; group 2 keeps building its squad
+        # and still dispatches - one broken group must not stop the other.
+        self.assertEqual(self.ev('rt.groups[1].fault'), 'factory_or_guard_changed')
+        self.assertIsNone(self.ev('rt.groups[2].fault'))
+        self.assertEqual(self.ev('rt.groups[2].sent'), 1)
 
     def test_reopen_group_keeps_configuration(self):
         self.runlua('setup(); rt:Configure(1,root)')

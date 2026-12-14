@@ -54,11 +54,13 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
-        self.runlua('now=30; rt:Tick(); a.pos={50,0,50}; b.pos={50,0,50}; rt:Tick()')
+        self.runlua('now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()')
         self.assertEqual(self.ev('g.sent'), 1)
-        self.assertEqual(self.ev('table.getn(calls)'), 2)
-        self.assertEqual(self.ev('calls[1][1]'), 'patrol')
-        self.assertEqual(self.ev('calls[1][3][1]'), 238)
+        # Route comes from the inherited Patrol tail, not from a mod-drawn route.
+        dc = 'dispatchCalls()'
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 2)
+        self.assertEqual(self.ev('%s[1][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[1][3][1]' % dc), 238)
 
     def test_command_queue_is_never_blocked_during_assembly(self):
         # game_28266423: a block applied before the engine issues the move-off
@@ -81,25 +83,28 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         # Same tick, before dispatch cleared the buffer, the latch held both.
         self.assertEqual(self.ev('s or 1'), 1)
 
-    def test_moving_off_the_radius_keeps_a_held_unit_counted(self):
+    def test_a_unit_in_its_slot_stays_counted(self):
+        # Arrival is the unit's own slot, not a radius around the rally point.
+        # Once it stands there it stays counted even if it is later nudged.
+        # (A single unit of a two-unit plan never dispatches.)
         self.no_editor_route()
         self.runlua('a=build(root,101)')
         self.runlua('''a.q={{commandType=2,x=50,y=0,z=50},
             {commandType=16,x=50,y=0,z=50},{commandType=16,x=238,y=0,z=110}}''')
-        self.runlua('now=30; rt:Tick(); a.pos={50,0,50}; rt:Tick()')
-        self.runlua('now=40; a.pos={90,0,90}; rt:Tick(); m=rt:Metrics(g)')
-        # Single unit of a two-unit plan never dispatches; it stays counted.
+        self.runlua('now=30; rt:Tick()')
+        self.runlua('arrive(a); rt:Tick(); m=rt:Metrics(g)')
         self.assertEqual(self.ev('g.sent'), 0)
         self.assertEqual(self.ev('m.arrived'), 1)
 
-    def test_unit_that_never_reaches_the_rally_times_out(self):
-        # No blocking means nothing holds a straying unit; it must expire rather
-        # than linger in the buffer forever.
+    def test_a_unit_stuck_on_the_pad_never_lingers_forever(self):
+        # The squad owns movement now, so a straying unit is simply re-issued to
+        # its slot. What must never happen is a unit queued forever: a unit that
+        # never leaves the pad is released after the bounded exit wait.
         self.no_editor_route()
-        self.runlua('a=build(root,101)')
-        self.runlua('a.q={{commandType=16,x=238,y=0,z=110}}')
-        self.runlua('now=30; a.pos={200,0,200}; rt:Tick()')
-        self.runlua('now=2000; a.pos={200,0,200}; rt:Tick()')
+        self.runlua('a=build(root,101); a.attached=true')
+        self.runlua('now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)
+        self.runlua('now=2000; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertEqual(self.ev('g.released'), 1)
 

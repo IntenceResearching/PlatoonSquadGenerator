@@ -76,6 +76,19 @@ end
 -- never had (a Stop, a Move elsewhere, an Attack, a shift-queued extra), so the
 -- test is: every live command must match a distinct baseline command.
 -- An empty queue is the engine finishing the route, not a player order.
+-- The squad drives units itself, so "our" command is the single move to the
+-- unit's own rally slot. Anything else in the queue - or an empty queue - means
+-- the unit either finished (which is fine, the slot is where it stops) or the
+-- player intervened.
+local function queueIsOurMove(q, slotPos)
+    if size(q) == 0 then return true end
+    if size(q) ~= 1 then return false end
+    local c = q[1]
+    if type(c) ~= 'table' then return false end
+    if c.commandType ~= 2 and c.commandType ~= 4 then return false end
+    if not slotPos or type(c.x) ~= 'number' or type(c.z) ~= 'number' then return false end
+    return math.abs(c.x - slotPos[1]) < 0.5 and math.abs(c.z - slotPos[3]) < 0.5
+end
 local function playerOverride(baseline, u)
     if type(baseline) ~= 'table' then return false end
     local q = queue(u)
@@ -531,6 +544,32 @@ function Methods:Radius(g)
     for _,entry in ipairs(g.template) do n=n+entry.count end
     return math.min(48,math.max(24,10+math.sqrt(n)*3))
 end
+-- Rally assembly slots. Units are driven to the rally point by the mod itself,
+-- so they must NOT all receive the same coordinate: the engine then stacks them
+-- on one spot and the formation is lost. Each candidate gets its own offset on a
+-- deterministic spiral around the rally point, ordered by entity id so a unit
+-- keeps a stable slot for as long as it stays in the buffer.
+function Methods:RallySlot(g, u, index)
+    if index <= 1 then return {g.rally[1], g.rally[2], g.rally[3]} end
+    -- Rings around the rally point: 6 slots on the first ring, 12 on the second,
+    -- 18 on the third. Spacing scales with the square root of the squad size so
+    -- a small squad stands tight and a large one does not overlap.
+    local n = 0
+    for _, entry in ipairs(g.template) do n = n + entry.count end
+    local spacing = math.max(7, math.min(14, 6 + math.sqrt(math.max(n, 1)) * 1.4))
+    local remaining = index - 1
+    local ring = 1
+    while true do
+        local perRing = 6 * ring
+        if remaining <= perRing then
+            local angle = (remaining - 1) * (2 * math.pi / perRing)
+            local r = spacing * ring
+            return {g.rally[1] + math.cos(angle) * r, g.rally[2], g.rally[3] + math.sin(angle) * r}
+        end
+        remaining = remaining - perRing
+        ring = ring + 1
+    end
+end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
     for i=size(g.factories),1,-1 do
@@ -560,6 +599,31 @@ function Methods:TickGroup(g)
         end
     else g.nativeCandidate=nil; g.nativeSamples=0 end
     local radius=self:Radius(g)
+    -- HOW ASSEMBLY WORKS (v25 hybrid)
+    --
+    -- The factory rally and Patrol the player sets are METADATA for the mod: the
+    -- rally marks where the squad gathers, the patrol tail marks where it goes.
+    -- The mod does not wait for the engine to walk units through those points -
+    -- that was pure guesswork ("when will they arrive?"). Instead it takes the
+    -- units over as soon as they leave the pad and drives them to their own slot
+    -- around the rally point.
+    --
+    -- Two hard rules come from earlier failures:
+    --   1. Never freeze the queue (game_28266423: the block swallowed the
+    --      engine's own IssueToUnitMoveOffFactory and units never left the pad).
+    --   2. Never send every unit to the same coordinate (units stack, the
+    --      formation is destroyed and the squad arrives as a blob).
+    -- So each unit gets its own slot from RallySlot, and the slot is re-issued
+    -- only when the unit has actually stopped and drifted away from it.
+
+    -- Assign a stable slot index to every candidate, ordered by entity id.
+    local order = {}
+    for _, e in ipairs(g.units) do
+        local ok, id = pcall(function() return e.object:GetEntityId() end)
+        if ok and type(id) == 'number' then table.insert(order, {e = e, id = id}) end
+    end
+    table.sort(order, function(a, b) return a.id < b.id end)
+    for i, rec in ipairs(order) do rec.e.slot = i end
 
     local kept = {}
     for _, e in ipairs(g.units) do
@@ -570,57 +634,102 @@ function Methods:TickGroup(g)
                 e.baseline = captureBaseline(u)
                 if e.baseline then
                     self:Trace(g,'baseline_observed',u)
-                    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=baseline_observed unit=' .. tostring(u:GetEntityId()) .. ' queue=' .. tostring(size(queue(u))))
-                    -- Deliberately no SetBlockCommandQueue here. The engine
-                    -- issues IssueToUnitMoveOffFactory only AFTER the built
-                    -- callbacks return (FactoryUnit.OnStopBuild), so blocking
-                    -- at this point freezes the unit on the factory pad: it
-                    -- never departs, never reaches the rally point, and keeps
-                    -- the build slot busy (game_28266423).
                 end
             end
-            if e.phase=='exit' and GetGameTick()-e.tick>=20 and not u:IsUnitState('Attached')
-                and distance(position(u),position(e.producer))>=36
-                and (rallyQueue(u,g.rally) or queueClean(e.baseline,u)) then
-                e.phase='rally'; e.rally={g.rally[1],g.rally[2],g.rally[3]}
-                self:Trace(g,'native_rally_tracking',u)
+            local q = queue(u)
+            local attached = u:IsUnitState('Attached') == true
+
+            -- Phase 'exit': the engine is rolling the unit off the pad. Nothing
+            -- to do but wait for the move-off to complete; touching the queue
+            -- here is exactly what broke v23.
+            if not e.departed then
+                if not attached and GetGameTick() - e.tick >= 20
+                    and distance(position(u), position(e.producer)) >= 36 then
+                    e.departed = true
+                elseif GetGameTick() - e.tick > 1800 then
+                    -- The unit never rolled off the pad. Do not keep it forever:
+                    -- releasing frees the budget for a fresh unit instead of
+                    -- silently stalling the squad (game_28266423 lesson).
+                    keep = false; g.released = g.released + 1
+                    if g.production and g.production.enabled then g.production.blocked = 'candidate_stuck_exit' end
+                    self:Trace(g,'exit_stuck_released',u)
+                end
             end
-            -- A manual order can arrive before the unit ever reaches the rally
-            -- (phase 'exit'); it must release immediately, not linger in buffer.
-            if keep and e.phase=='exit' and playerOverride(e.baseline,u) then
-                keep=false; g.released=g.released+1
-                if g.production and g.production.enabled then g.production.blocked='candidate_released' end
+
+            -- A real player order always wins and is checked BEFORE any
+            -- assembly work: otherwise a Stop would be "repaired" by a slot
+            -- re-issue and the player's command would be overwritten.
+            -- Before takeover the unit still carries the engine's own route, so
+            -- the baseline comparison decides; after takeover our single slot
+            -- move is the only legitimate entry.
+            local foreign = e.commanded and not queueIsOurMove(q, e.slotPos)
+                or (not e.commanded and playerOverride(e.baseline, u))
+            if foreign then
+                keep = false; g.released = g.released + 1
+                if g.production and g.production.enabled then g.production.blocked = 'candidate_released' end
                 self:Trace(g,'external_queue_released',u)
             end
-            if keep and e.phase=='rally' then
-                if playerOverride(e.baseline,u) then
-                    -- A real player order: release at once, never clear it.
-                    keep=false; g.released=g.released+1
-                    if g.production and g.production.enabled then g.production.blocked='candidate_released' end
-                    self:Trace(g,'external_queue_released',u)
-                elseif distance(position(u),g.rally)<=radius^2 then
-                    -- Latch when the unit is inside the rally radius. The native
-                    -- route is a loop through the rally point, so a live check
-                    -- made the counter oscillate (7->4->3->10) and never reach
-                    -- the template total. Once counted, it stays counted until
-                    -- dispatch or an explicit release.
-                    e.arrived=true
+
+            if keep and e.departed then
+                -- From now on the mod OWNS the movement. Everything the engine
+                -- left in the queue (rally approach + patrol tail) is replaced
+                -- by a single move to this unit's slot. The patrol is
+                -- deliberately cancelled here: the squad must gather first and
+                -- only then be sent along the route as one formation.
+                if not e.commanded then
+                    local slot = self:RallySlot(g, u, e.slot or 1)
+                    e.slotPos = slot
+                    IssueClearCommands({u})
+                    IssueFormMove({u}, slot, g.formation, 0)
+                    e.commanded = true
+                    e.takenOver = true
+                    -- Re-read: the queue was sampled before we issued the move,
+                    -- so without this the takeover would look like a foreign
+                    -- order on the very same tick.
+                    q = queue(u)
+                    self:Trace(g,'squad_taken_over',u)
+                else
+                    -- Arrival is a POSITION test against this unit's own slot,
+                    -- not a "did the engine happen to pass the rally" guess.
+                    -- 100 = 10 m squared, generous enough for unit footprints.
+                    -- The slot is unique per unit, so units cannot stack and the
+                    -- formation survives the trip.
+                    local here = e.slotPos and distance(position(u), e.slotPos) or 0
+                    if not e.arrived and e.slotPos and here <= 100 then
+                        e.arrived = true
+                        self:Trace(g,'squad_unit_in_position',u)
+                    end
+                    -- Stopped somewhere else (blocked, shoved by another unit, or
+                    -- it finished the move early): re-issue, bounded.
+                    local stopped = (size(q) == 0) or (type(q[1]) == 'table' and q[1].commandType == 1)
+                    if not e.arrived and stopped and e.slotPos then
+                        e.reissues = (e.reissues or 0) + 1
+                        if e.reissues <= 3 then
+                            IssueFormMove({u}, e.slotPos, g.formation, 0)
+                            self:Trace(g,'squad_slot_reissued',u)
+                        else
+                            -- Accept it after three tries: a permanently stuck
+                            -- unit must never deadlock the whole batch.
+                            e.arrived = true
+                            self:Trace(g,'squad_slot_accepted',u)
+                        end
+                    end
                 end
+                if e.arrived then e.phase = 'rally' end
             end
-            if keep and GetGameTick()-e.tick>1800 and not e.arrived then
-                keep=false; g.released=g.released+1
-                if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
-                self:Trace(g,'native_rally_timeout',u)
-            end
+
         end
-        if keep then table.insert(kept,e) end
+        if keep then table.insert(kept, e) end
     end
     g.units = kept
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
     for _, e in ipairs(g.units) do
-        if e.phase == 'rally' and e.arrived and queueClean(e.baseline,e.object)
+        -- The squad owns these units' movement, so the baseline suffix test no
+        -- longer applies: what matters is that the unit reached its slot and has
+        -- not been taken by the player (checked in the keep loop above).
+        if e.phase == 'rally' and e.arrived
             and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
             if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
@@ -634,16 +743,9 @@ function Methods:TickGroup(g)
         LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)))
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
-    for _, e in ipairs(g.units) do
-        if selected[e.object] and not queueClean(e.baseline,e.object) then
-            local kept2={}
-            for _, x in ipairs(g.units) do if x ~= e then table.insert(kept2,x) end end
-            g.units=kept2; g.released=g.released+1
-            if g.production and g.production.enabled then g.production.blocked='candidate_released' end
-            self:Trace(g,'dispatch_aborted_queue_changed',e.object)
-            return
-        end
-    end
+    -- No re-check needed: the keep loop above already released any unit whose
+    -- queue was not ours. Skipping the check avoids reading the queue twice.
+
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end

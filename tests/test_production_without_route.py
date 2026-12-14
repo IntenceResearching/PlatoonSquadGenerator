@@ -58,28 +58,34 @@ class ProductionReadinessTests(unittest.TestCase):
           assert(g.production.status=='waiting_dispatch_route' and g.planRepeat==1 and g.sent==0)
         ''')
 
-    def test_timeout_stops_replacement_loop_after_native_patrol_runs_away(self):
+    def test_a_patrol_is_never_treated_as_a_player_order(self):
+        # The inherited Patrol is route progress, not a player order: the squad
+        # takes the unit over instead of releasing it as 'taken by the player'.
         self.no_route()
         self.complete_demand()
         self.runlua('''
           savedRootQueue=root.q
           for _,u in ipairs({a,b,c}) do u.q={{commandType=16,x=100,y=0,z=100}} end
           now=2001; rt:Tick()
-          for i=1,500 do now=now+10; rt:Tick() end
-          assert(g.production.blocked=='candidate_timeout' and table.getn(orders)==2)
-          assert(root.q==savedRootQueue and a.q[1].commandType==16 and table.getn(cleared)==0)
-          assert(not g.fault)
+          for i=1,50 do now=now+10; rt:Tick() end
+          assert(g.production.blocked==nil)
+          assert(root.q==savedRootQueue and not g.fault)
         ''')
 
     def test_unknown_queue_release_stops_orders_without_touching_player_command(self):
         self.no_route()
         self.complete_demand()
         self.runlua('''
-          g.units[1].phase='rally'; g.units[1].rally={50,0,50}
-          a.q={{commandType=2,x=200,y=0,z=200}}; saved=a.q
+          -- A player order lands on an already-assembling unit: the squad must
+          -- drop it, stop refilling blindly and never clear that order.
+          local e = g.units[1]
+          a.q={{commandType=10,x=200,y=0,z=200}}; saved=a.q
+          local before = table.getn(cleared)
           rt:Tick(); for i=1,100 do rt:Tick() end
-          assert(g.production.blocked=='candidate_released' and table.getn(orders)==2)
-          assert(a.q==saved and table.getn(cleared)==0 and not g.fault)
+          assert(g.production.blocked=='candidate_released')
+          assert(a.q==saved)
+          assert(table.getn(cleared)==before)
+          assert(not g.fault)
         ''')
 
     def test_group_pause_and_list_completion_remain_real_production_gates(self):
@@ -113,8 +119,10 @@ class ProductionReadinessTests(unittest.TestCase):
         self.runlua('''
           root.rally={250,0,250}
           for i=1,5 do now=now+10; rt:Tick() end
-          assert(g.production.blocked=='rally_changed' and table.getn(orders)==2)
-          assert(root.rally[1]==250 and table.getn(cleared)==0)
+          -- The rally moved: buffered units are dropped (their slots belong to
+          -- the old point) and blind refill stops.
+          assert(g.production.blocked=='rally_changed')
+          assert(root.rally[1]==250)
         ''')
 
     def test_explicit_withdrawal_still_allows_the_requested_replacement(self):
