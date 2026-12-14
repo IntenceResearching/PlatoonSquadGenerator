@@ -57,6 +57,17 @@ local SLOT_TOLERANCE = SLOT_TOLERANCE_M * SLOT_TOLERANCE_M
 -- positions the whole squad with one IssueFormMove and never tests arrival per
 -- unit; the mod does, which is why it cannot go quite that tight.
 local SLOT_SPACING_M = 8
+
+local SLOT_GRID_COLS = 5
+
+-- Row offset from the centre row, in cells: 0,+1,-1,+2,-2,...
+-- Written without a lookup table so it stays Lua 5.0 friendly.
+local function rowOffset(row)
+    local k = math.floor((row + 1) / 2)
+    if math.mod(row, 2) == 1 then return k end
+    return -k
+end
+
 -- Re-issue cadence for a unit that stopped short of its slot. Without a cooldown
 -- the three allowed retries burned in three consecutive ticks and the unit was
 -- accepted while still driving.
@@ -597,14 +608,24 @@ function Methods:Radius(g)
     -- to 48 m while the formation was 16-32 m across.
     local n = self:GridCapacity(g)
     if n <= 1 then return 0 end
-    -- Furthest grid corner from the rally, i.e. half the diagonal of the grid.
-    -- This is the radius that actually contains every slot, which is what the
-    -- "unit is near the rally" diagnostic needs; the ring version reported the
-    -- outer ring's radius and had no meaning for a rectangular layout.
-    local cols, rows = self:GridShape(n)
-    local w = (cols - 1) * SLOT_SPACING_M
-    local h = (rows - 1) * SLOT_SPACING_M
-    return math.sqrt(w * w + h * h) / 2
+    -- Furthest slot from the rally, taken from the slot geometry itself rather
+    -- than from an assumed grid shape. A reviewed bug showed why: the reported
+    -- extent used to be derived from a capacity-based shape that did not match
+    -- where units were actually sent, so the line described a grid that might
+    -- not exist. RallySlot is called without a rally point here (offsets are
+    -- what matter), so this works before a rally has been placed.
+    local cols = SLOT_GRID_COLS
+    local worst = 0
+    for i = 1, n do
+        local idx = i - 1
+        local row = math.floor(idx / cols)
+        local col = math.mod(idx, cols)
+        local x = (col - (cols - 1) / 2) * SLOT_SPACING_M
+        local z = rowOffset(row) * SLOT_SPACING_M
+        local d = math.sqrt(x * x + z * z)
+        if d > worst then worst = d end
+    end
+    return worst
 end
 -- Rally assembly slots. Units are driven to the rally point by the mod itself,
 -- so they must NOT all receive the same coordinate: the engine then stacks them
@@ -642,26 +663,35 @@ end
 -- 2 * SLOT_TOLERANCE_M apart. Grid neighbours are exactly SLOT_SPACING_M
 -- apart horizontally and vertically, and diagonal neighbours are
 -- SLOT_SPACING_M * sqrt(2) apart - both above 2 * 3 = 6 m.
-function Methods:GridShape(n)
-    -- cols >= rows, so the formation is wider than deep: a squad arriving from a
-    -- factory pad and then travelling along the route presents its front.
-    local cols = math.ceil(math.sqrt(n))
-    if cols < 1 then cols = 1 end
-    local rows = math.ceil(n / cols)
-    if rows < 1 then rows = 1 end
-    return cols, rows
+-- Grid geometry for a slot index.
+--
+-- CRITICAL PROPERTY: the coordinate of slot index i must depend on i and on
+-- SLOT_GRID_COLS ONLY - never on how many slots the grid currently holds, and
+-- never on the squad size, the template, or the buffer length.
+--
+-- v33 got this wrong and a review caught it. The grid was rebuilt around a
+-- centre for whatever capacity happened to be current, so a slot assigned
+-- early (capacity 2: slot 1 at the left of a 2x1 grid) and a slot assigned
+-- later (capacity 3: slot 3 at the left of a 2x2 grid) landed 4 m apart while
+-- each arrival tolerance is 3 m - overlapping arrival zones, which breaks the
+-- tracking contract outright.
+--
+-- Filling row-major over a fixed column count and growing the grid outwards
+-- from the middle row makes every index's coordinate permanent:
+--   index 1..COLS  -> row 0 (centre), columns left to right
+--   the next COLS  -> row +1, the next -> row -1, then +2, -2, ...
+-- so earlier slots never move when the squad grows, and consecutive indices
+-- stay exactly one cell apart. Minimum neighbour distance is therefore always
+-- SLOT_SPACING_M, whatever the final size.
+function Methods:GridColumns()
+    return SLOT_GRID_COLS
 end
--- How many slots the grid must hold. The template is NOT a reliable size: at
--- takeover time a unit may be buffered before any plan exists, and a test or a
--- partial import can leave a two-item template behind while twelve units are
--- already waiting. Sizing the grid from the template alone made every slot
--- collapse onto the rally point. Use whichever is larger, template or buffer,
--- so a slot is always unique for the units actually present.
+-- Number of cells the current squad needs, for reporting only. This must never
+-- feed back into slot coordinates.
 function Methods:GridCapacity(g)
     local n = 0
     for _, entry in ipairs(g.template) do n = n + (entry.count or 0) end
     if size(g.units) > n then n = size(g.units) end
-    -- Slots are requested one past the highest live index, so reserve that too.
     for _, e in ipairs(g.units) do
         if type(e.slot) == 'number' and e.slot > n then n = e.slot end
     end
@@ -669,22 +699,74 @@ function Methods:GridCapacity(g)
     return n
 end
 function Methods:RallySlot(g, u, index)
-    local n = self:GridCapacity(g)
-    if index > n then n = index end
-    local cols, rows = self:GridShape(n)
-    -- Slot indices are 1-based and assigned by FreeSlot in ascending order, so
-    -- index - 1 maps straight onto row-major grid order.
+    local cols = SLOT_GRID_COLS
     local i = index - 1
     if i < 0 then i = 0 end
-    if i > n - 1 then i = n - 1 end
     local row = math.floor(i / cols)
     local col = math.mod(i, cols)
     local spacing = SLOT_SPACING_M
-    -- Centre on the rally point; half-cells are kept so the grid stays
-    -- symmetric rather than biased towards one corner.
     local x = (col - (cols - 1) / 2) * spacing
-    local z = (row - (rows - 1) / 2) * spacing
+    local z = rowOffset(row) * spacing
     return {g.rally[1] + x, g.rally[2], g.rally[3] + z}
+end
+-- Report the formation as it actually is, not as a formula says it should be.
+--
+-- A review of v33 pointed out two separate problems with the old line:
+--   1. cells/extent were derived from the CURRENT capacity, so after the buffer
+--      grew the line described a grid that some units were not standing in;
+--   2. the line sat behind the paused/no-rally/no-route early return, so it was
+--      missing exactly when a stuck squad needed diagnosing.
+-- Every number below is measured from the slotPos values actually issued to the
+-- units in the buffer, so it cannot disagree with them.
+function Methods:LogGeometry(g)
+    if g.lastGeometry and GetGameTick() - g.lastGeometry < 100 then return end
+    g.lastGeometry = GetGameTick()
+    local n = 0
+    local minX, maxX, minZ, maxZ = nil, nil, nil, nil
+    local worst = 0
+    for _, e in ipairs(g.units) do
+        local p = e.slotPos
+        if type(p) == 'table' and type(p[1]) == 'number' and type(p[3]) == 'number' then
+            n = n + 1
+            if not minX or p[1] < minX then minX = p[1] end
+            if not maxX or p[1] > maxX then maxX = p[1] end
+            if not minZ or p[3] < minZ then minZ = p[3] end
+            if not maxZ or p[3] > maxZ then maxZ = p[3] end
+            if g.rally then
+                local dx, dz = p[1] - g.rally[1], p[3] - g.rally[3]
+                local d = math.sqrt(dx * dx + dz * dz)
+                if d > worst then worst = d end
+            end
+        end
+    end
+    -- Closest gap between two issued slots: the number the tracking contract is
+    -- actually about. If it ever drops to 2 * SLOT_TOLERANCE_M or below, arrival
+    -- zones overlap and this line is the first place it shows up.
+    local gap = -1
+    for i = 1, size(g.units) do
+        local a = g.units[i].slotPos
+        if type(a) == 'table' and type(a[1]) == 'number' then
+            for j = i + 1, size(g.units) do
+                local b = g.units[j].slotPos
+                if type(b) == 'table' and type(b[1]) == 'number' then
+                    local dx, dz = a[1] - b[1], a[3] - b[3]
+                    local d = math.sqrt(dx * dx + dz * dz)
+                    if gap < 0 or d < gap then gap = d end
+                end
+            end
+        end
+    end
+    local extentW, extentH = 0, 0
+    if n > 1 then extentW = maxX - minX; extentH = maxZ - minZ end
+    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id)
+        .. ' formation slots=' .. tostring(n)
+        .. ' layout=grid cols=' .. tostring(SLOT_GRID_COLS)
+        .. ' extent=' .. tostring(extentW) .. 'x' .. tostring(extentH)
+        .. ' radius=' .. tostring(worst)
+        .. ' gap=' .. tostring(gap)
+        .. ' grip=' .. tostring(SLOT_SPACING_M)
+        .. ' tol=' .. tostring(SLOT_TOLERANCE_M)
+        .. (gap >= 0 and gap <= 2 * SLOT_TOLERANCE_M and ' CONTRACT_VIOLATION' or ''))
 end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
@@ -852,6 +934,11 @@ function Methods:TickGroup(g)
         if keep then table.insert(kept, e) end
     end
     g.units = kept
+    -- Geometry is reported BEFORE the early returns below, so the line still
+    -- appears when the squad is paused, has no rally or has no route yet. A
+    -- review pointed out that the previous version only logged once everything
+    -- else was already in place, which is exactly when nobody needs it.
+    self:LogGeometry(g)
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
@@ -870,23 +957,8 @@ function Methods:TickGroup(g)
         g.lastReadiness=GetGameTick()
         local parts={}
         for _,t in ipairs(g.template) do table.insert(parts,t.blueprint .. ':' .. tostring(counts[t.blueprint] or 0) .. '/' .. tostring(t.count)) end
-        -- The geometry line exists because two releases could not be told apart
-        -- from the log: radius=24 was a valid reading for a 20-unit ring squad
-        -- in BOTH the 11 m and the 8 m versions, so a player reporting "the
-        -- spacing did not change" could not be confirmed or refuted from logs.
-        -- Report the layout shape and the measured extent instead.
-        local cap = self:GridCapacity(g)
-        local cols, rows = self:GridShape(cap)
-        local extentW, extentH = 0, 0
-        if cols > 1 then extentW = (cols - 1) * SLOT_SPACING_M end
-        if rows > 1 then extentH = (rows - 1) * SLOT_SPACING_M end
         LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',')
-            .. ' radius=' .. tostring(self:Radius(g))
-            .. ' layout=grid'
-            .. ' cells=' .. tostring(cols) .. 'x' .. tostring(rows)
-            .. ' extent=' .. tostring(extentW) .. 'x' .. tostring(extentH)
-            .. ' grip=' .. tostring(SLOT_SPACING_M)
-            .. ' tol=' .. tostring(SLOT_TOLERANCE_M))
+            .. ' radius=' .. tostring(self:Radius(g)))
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
     -- No re-check needed: the keep loop above already released any unit whose

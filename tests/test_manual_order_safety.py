@@ -322,8 +322,12 @@ class ManualOrderSafetyTests(unittest.TestCase):
         line = self.ev('hit')
         self.assertIsNotNone(line, 'the geometry line must be logged')
         self.assertIn('layout=grid', line)
-        self.assertIn('cells=5x4', line)
+        # Measured from the issued slots (20 units over a 5-wide grid), not from
+        # an assumed shape: 4 rows and 3 column gaps => 32 x 24 m.
+        self.assertIn('slots=20', line)
+        self.assertIn('cols=5', line)
         self.assertIn('extent=32x24', line)
+        self.assertIn('gap=8', line)
         self.assertIn('grip=8', line)
         self.assertIn('tol=3', line)
 
@@ -365,3 +369,153 @@ class SlotSpacingContractTests(unittest.TestCase):
                                 'going below the engine grid would tighten the '
                                 'arrival band past what a vehicle body allows')
 
+
+
+class SequentialArrivalTests(unittest.TestCase):
+    """Slots must keep a guaranteed gap when units arrive one at a time.
+
+    A review of v33 found that the grid was rebuilt around a centre for whatever
+    capacity was current, so a slot assigned early and one assigned later landed
+    on coordinates from two different grid shapes - 4 m apart with a 3 m arrival
+    tolerance, i.e. overlapping arrival zones. The tests up to v33 only added
+    every unit before the first tick, so all of them saw one grid shape and the
+    bug was invisible.
+    """
+
+    setUp = fixture.PlaytestRuntimeTests.setUp
+    runlua = fixture.PlaytestRuntimeTests.runlua
+    ev = fixture.PlaytestRuntimeTests.ev
+
+    def _slots(self, count):
+        xs, zs = [], []
+        for i in range(1, count + 1):
+            xs.append(float(self.ev('g.units[%d].slotPos[1]' % i)))
+            zs.append(float(self.ev('g.units[%d].slotPos[3]' % i)))
+        return list(zip(xs, zs))
+
+    def test_slots_stay_a_full_cell_apart_when_units_arrive_one_by_one(self):
+        # The exact scenario from the review: a two-unit template, then a third
+        # unit arrives later, growing the buffer.
+        self.runlua('''
+          setup()
+          g.template={{blueprint='tank',count=2}}
+          a=make(201,false); a.bp='tank'; a.pos={30,0,20}
+          root:Event('start',a); root:Event('built',a)
+          b=make(202,false); b.bp='tank'; b.pos={30,0,20}
+          root:Event('start',b); root:Event('built',b)
+          now=30; rt:Tick()
+        ''')
+        first = self._slots(2)
+        self.runlua('''
+          c=make(203,false); c.bp='tank'; c.pos={30,0,20}
+          root:Event('start',c); root:Event('built',c)
+          now=60; rt:Tick()
+        ''')
+        all_three = self._slots(3)
+        # The first two must NOT have moved - a slot is permanent.
+        self.assertEqual(all_three[0], first[0], 'slot 1 moved when the squad grew')
+        self.assertEqual(all_three[1], first[1], 'slot 2 moved when the squad grew')
+        # And every pair must keep the full spacing.
+        for i in range(3):
+            for j in range(i + 1, 3):
+                dx = all_three[i][0] - all_three[j][0]
+                dz = all_three[i][1] - all_three[j][1]
+                self.assertGreaterEqual((dx * dx + dz * dz) ** 0.5, 8.0,
+                                        'slots %d and %d are closer than one cell'
+                                        % (i + 1, j + 1))
+
+    def test_the_guaranteed_gap_holds_while_the_squad_grows_unit_by_unit(self):
+        # Sixteen units, one per tick, each time re-checking every pair.
+        self.runlua('''
+          setup()
+          g.template={{blueprint='tank',count=16}}
+          step=0
+        ''')
+        for i in range(16):
+            self.runlua('''
+              local u=make(300+%d,false); u.bp='tank'; u.pos={30,0,20}
+              root:Event('start',u); root:Event('built',u)
+              now=now+30; rt:Tick()
+            ''' % i)
+            slots = self._slots(i + 1)
+            for a in range(len(slots)):
+                for b in range(a + 1, len(slots)):
+                    dx = slots[a][0] - slots[b][0]
+                    dz = slots[a][1] - slots[b][1]
+                    self.assertGreaterEqual(
+                        (dx * dx + dz * dz) ** 0.5, 8.0,
+                        'after %d units slots %d and %d overlap' % (i + 1, a + 1, b + 1))
+
+    def test_a_slot_coordinate_does_not_depend_on_the_squad_size(self):
+        # The property behind the v33 bug, tested directly on the function: the
+        # coordinate for slot i must be identical whatever the squad size is.
+        # In v33 the grid was rebuilt around a centre for the current capacity,
+        # so slot 1 sat at a different place in a 2-unit squad and a 3-unit one.
+        self.runlua("""
+          setup()
+          g.rally={50,0,50}
+          coords={}
+          for _, size in ipairs({2,3,5,8,20}) do
+            g.template={{blueprint='tank',count=size}}
+            g.units={}
+            local x,z = nil,nil
+            local p=rt:RallySlot(g,nil,1)
+            coords[size]=tostring(p[1])..','..tostring(p[3])
+          end
+        """)
+        reference = self.ev('coords[2]')
+        self.assertIsNotNone(reference)
+        for size in (3, 5, 8, 20):
+            self.assertEqual(self.ev('coords[%d]' % size), reference,
+                             'slot 1 moved when the squad size changed to %d' % size)
+
+    def test_every_slot_coordinate_is_independent_of_the_squad_size(self):
+        # The same property for slots 1..10 at two very different sizes.
+        self.runlua("""
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          g.template={{blueprint='tank',count=10}}
+          small={}
+          for i=1,10 do
+            local p=rt:RallySlot(g,nil,i)
+            small[i]=tostring(p[1])..','..tostring(p[3])
+          end
+          g.template={{blueprint='tank',count=40}}
+          big={}
+          for i=1,10 do
+            local p=rt:RallySlot(g,nil,i)
+            big[i]=tostring(p[1])..','..tostring(p[3])
+          end
+          same=0
+          for i=1,10 do if small[i]==big[i] then same=same+1 end end
+        """)
+        self.assertEqual(self.ev('same'), 10,
+                         'some slot coordinates moved when the squad grew 10 -> 40')
+
+    def test_the_log_reports_measured_slots_not_an_assumed_shape(self):
+        # The review's point 2: cells/extent used to be derived from capacity, so
+        # the line could describe a grid no unit was standing in. It must now be
+        # measured from the issued slotPos values, and must appear even before a
+        # route exists.
+        self.runlua('''
+          setup()
+          capture={}
+          LOG=function(s) table.insert(capture, tostring(s)) end
+          g.template={{blueprint='tank',count=4}}
+          for i=1,4 do
+            local u=make(500+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick()
+          hit=nil
+          for _,s in ipairs(capture) do
+            if s and string.find(s,'formation') then hit=s end
+          end
+        ''')
+        line = self.ev('hit')
+        self.assertIsNotNone(line, 'the geometry line must be logged without a route')
+        self.assertIn('slots=4', line)
+        self.assertIn('cols=5', line)
+        self.assertIn('gap=8', line)
+        self.assertNotIn('CONTRACT_VIOLATION', line)
