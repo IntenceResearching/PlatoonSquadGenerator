@@ -35,10 +35,10 @@ local function queueSummary(u)
     local ok, q = pcall(function() return u:GetCommandQueue() end)
     if not ok or type(q) ~= 'table' then return 'queue=?', 0 end
     local head = 'none'
-    if #q > 0 and type(q[1]) == 'table' then
+    if table.getn(q) > 0 and type(q[1]) == 'table' then
         head = tostring(q[1].commandType)
     end
-    return head, #q
+    return head, table.getn(q)
 end
 
 -- One snapshot line per unit per sample. Every field is measured, none inferred.
@@ -106,17 +106,17 @@ function Probe.Run(caseName, units, destination, watchTicks)
         LOG('[PSG_PROBE] unknown_case=' .. tostring(caseName))
         return false
     end
-    if type(units) ~= 'table' or #units < 1 then
+    if type(units) ~= 'table' or table.getn(units) < 1 then
         LOG('[PSG_PROBE] case=' .. caseName .. ' no_units')
         return false
     end
 
     local origin = {0, 0, 0}
-    for i = 1, #units do
+    for i = 1, table.getn(units) do
         local p = units[i]:GetPosition()
         origin[1], origin[2], origin[3] = origin[1] + p[1], origin[2] + p[2], origin[3] + p[3]
     end
-    local n = #units
+    local n = table.getn(units)
     origin[1], origin[2], origin[3] = origin[1] / n, origin[2] / n, origin[3] / n
 
     if type(destination) ~= 'table' or type(destination[1]) ~= 'number' then
@@ -146,7 +146,7 @@ function Probe.Run(caseName, units, destination, watchTicks)
             -- A player order is detectable as a change in queue head; record it
             -- once so the sample can explain a later 'stuck' reading.
             local alive = 0
-            for i = 1, #units do
+            for i = 1, table.getn(units) do
                 local u = units[i]
                 if u and not u.Dead then
                     alive = alive + 1
@@ -154,7 +154,7 @@ function Probe.Run(caseName, units, destination, watchTicks)
                 end
             end
 
-            if not interference.logged and alive < #units then
+            if not interference.logged and alive < table.getn(units) then
                 interference.logged = true
                 LOG(string.format('[PSG_PROBE] case=%s interference=dead tick=%d alive=%d',
                     caseName, GetGameTick(), alive))
@@ -175,7 +175,7 @@ function Probe.Run(caseName, units, destination, watchTicks)
 end
 
 function Probe.isKnownCase(name)
-    for i = 1, #CASE_NAMES do
+    for i = 1, table.getn(CASE_NAMES) do
         if CASE_NAMES[i] == name then return true end
     end
     return false

@@ -63,6 +63,16 @@ class Lua50CompatibilityTests(unittest.TestCase):
                     offenders.append('%s:%d: %s' % (path.relative_to(MOD), line, label))
         self.assertEqual(offenders, [])
 
+    def test_no_length_operator(self):
+        # Lua 5.0 has no '#' length operator; use table.getn(). '#' does not
+        # parse, which makes the whole file fail to import (v39 probe.lua).
+        offenders = []
+        for path in lua_sources():
+            for number, line in enumerate(code_only(path).split('\n'), 1):
+                for match in re.finditer(r'(?<![\w.])#[A-Za-z_]', line):
+                    offenders.append('%s:%d: %s' % (path.relative_to(MOD), number, line.strip()))
+        self.assertEqual(offenders, [], 'Lua 5.0 has no # length operator; use table.getn()')
+
 
 if __name__ == '__main__':
     unittest.main()
