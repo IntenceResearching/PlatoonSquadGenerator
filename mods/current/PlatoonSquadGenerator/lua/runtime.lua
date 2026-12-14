@@ -443,8 +443,7 @@ function Methods:Route(g)
         end
     end
     local obs=g.nativeObservation
-    if obs and obs.status=='ok' and size(obs.route)>0
-        and GetGameTick()-obs.observedTick<=30 then
+    if obs and obs.status=='ok' and size(obs.route)>0 then
         return obs.route
     end
     return route
@@ -1480,6 +1479,18 @@ function Methods:ObserveNativeRoute(g,data)
         ids[c.ID]=true
         table.insert(route,{action=(c.type=='Patrol' or c.type=='FormPatrol') and 'patrol' or 'move',position=point,commandId=c.ID,nativeType=c.type})
     end
+    -- Do not let an empty/unsupported observation overwrite a previous 'ok'
+    -- observation that had a route. The UI sends native_route_observe every
+    -- frame; after the factory's patrol is consumed the queue reads empty, but
+    -- the squad still needs the route that was there when it was assembled.
+    -- (game_28269236: route=1 accepted, then status=unsupported overwrote it,
+    -- squad stuck at 18/18 no_route for 1900+ ticks.)
+    local prev=g.nativeObservation
+    if prev and prev.status=='ok' and size(prev.route)>0
+        and (status~='ok' or size(route)==0) then
+        g.observeRejected=(g.observeRejected or 0)+1
+        return nil
+    end
     g.nativeObservation={status=status,entityId=data.entityId,sourceRevision=g.revision,observedTick=data.observedTick,receivedTick=tick,route=route}
     g.observeAccepted=(g.observeAccepted or 0)+1
     if not g.lastObserveLog or tick-g.lastObserveLog>=300 then
@@ -1776,7 +1787,7 @@ function Methods:Snapshot(army,groupId)
     if g.nativeObservation then
         out.nativeRoute=self:Copy(g.nativeObservation)
         out.nativeRoute.canIntercept=false
-        if GetGameTick()-g.nativeObservation.observedTick>30 then out.nativeRoute.status='stale'; out.nativeRoute.route={} end
+        if GetGameTick()-g.nativeObservation.observedTick>30 then out.nativeRoute.status='stale_observed' end
     end
     out.diagnosticUnits={}
     for _,e in ipairs(g.units) do

@@ -126,15 +126,21 @@ class NativeObservationTests(unittest.TestCase):
           other=make(20,true); rt:Configure(1,other); second=rt.current[1]
           rt:Action(1,'native_route_observe',{},nil,sample({groupId=second.id,expectedRevision=second.revision,entityId=20}))
           assert(not second.nativeObservation)
+          -- An empty/unsupported observation must NOT overwrite a previous 'ok'
+          -- observation that has a route. The factory's patrol is consumed by
+          -- production between observations; the squad still needs the route
+          -- that was there when assembly started (game_28269236).
           now=60; observe(sample({observedTick=50,status='empty',commands={}})); assert(g.nativeObservation==first)
-          now=70; observe(sample({status='empty',commands={}})); assert(g.nativeObservation.status=='empty')
+          now=70; observe(sample({status='unsupported',commands={}})); assert(g.nativeObservation==first)
+          -- A new 'ok' observation with a different route DOES replace.
+          now=80; observe(sample({observedTick=75,commands={{type='Patrol',ID=99,position={200,0,200}}}})); assert(g.nativeObservation~=first and g.nativeObservation.status=='ok')
         ''')
 
     def test_snapshot_expires_and_clearing_removes_observation_without_orders(self):
         self.prepare()
         self.runlua('''
           observe(); now=81; out=rt:Snapshot(1).nativeRoute
-          assert(out.status=='stale' and table.getn(out.route)==0 and not out.canIntercept)
+          assert(out.status=='stale_observed' and not out.canIntercept)
           rt:Action(1,'squads_clear',{},nil,{groupId=g.id,expectedRevision=g.revision})
           assert(not g.nativeObservation and table.getn(calls)==0 and table.getn(cleared)==0)
         ''')

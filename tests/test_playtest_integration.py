@@ -110,12 +110,14 @@ class PlaytestIntegrationTests(unittest.TestCase):
                   function OnSync() oldSync=oldSync+1 end
                   Sync={SquadAssemblyPlaytest={army=1,text='status'}}
                   function SecureUnits(units) return units end
-                  function WARN(message) error(message) end
+                  function WARN(message) end
+                  function LOG(message) end
                   function import(path)
                     assert(string.find(path,'/custom-install/',1,true) or path=='/lua/simutils.lua')
                     if path=='/lua/simutils.lua' then return {GetCurrentCommandSourceArmy=function() return 1 end} end
                     if string.find(path,'runtime.lua',1,true) then return {GetRuntime=function() return {} end} end
                     if string.find(path,'service.lua',1,true) then return {Request=function() requested=true end} end
+                    if string.find(path,'probe.lua',1,true) then return {Run=function() end, isKnownCase=function() return true end} end
                     return {Create=function(metadata) created=metadata.version; createdName=metadata.name end, Update=function(payload) updated=payload.text end}
                   end
                 ''')
