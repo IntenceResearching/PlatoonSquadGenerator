@@ -304,7 +304,11 @@ function Create(metadata)
                 d:Destroy()
             end
             drag.OnCancel=function(d) d:Destroy() end
-            return drag
+            -- PostDragger registers the dragger with the engine so it receives
+            -- OnMove/OnRelease events. Just returning it from HandleEvent does
+            -- NOT work — the engine needs PostDragger to route mouse events.
+            PostDragger(self:GetRootFrame(), event.KeyCode, drag)
+            return true
         end
         return visPrev(self,event)
     end
