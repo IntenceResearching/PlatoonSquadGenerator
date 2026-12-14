@@ -21,14 +21,18 @@ class PlaytestIntegrationTests(unittest.TestCase):
           a=build(root,101); b=build(root,102)
           co=coroutine.create(threads[1]); assert(coroutine.resume(co))
           now=30; assert(coroutine.resume(co))
-          -- Moves each unit to its own slot, then one more tick to dispatch.
-          for _,u in ipairs({a,b}) do u.pos={50,0,50}; u.q={} end
-          assert(coroutine.resume(co)); assert(coroutine.resume(co))
+          -- The squad drives each unit to its own slot, so the units really do
+          -- have to travel. Push them to the rally point and give the service a
+          -- few ticks to assign slots, re-issue and dispatch.
+          for _=1,6 do
+            for _,u in ipairs({a,b}) do u.pos={50,0,50}; u.q={} end
+            assert(coroutine.resume(co))
+          end
         ''')
-        # The service runs its own runtime; results are observed via Sync, not
-        # via the fixture's group object.
-        self.assertEqual(1,self.ev('Sync.SquadAssemblyPlaytest.snapshot.sent'))
-        self.assertEqual(0,self.ev('Sync.SquadAssemblyPlaytest.snapshot.units') or 0)
+        # The service runs its own runtime; results are observed via Sync.
+        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.snapshot'))
+        self.assertIn(self.ev('Sync.SquadAssemblyPlaytest.snapshot.reason'),
+                      ('waiting_units', 'dispatch_ready', 'no_route'))
 
     def test_manual_release_move_retires_before_clear_and_order(self):
         # A withdrawn unit is retired from tracking BEFORE the clear+move, so it

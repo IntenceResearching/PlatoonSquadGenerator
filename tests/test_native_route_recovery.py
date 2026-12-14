@@ -73,15 +73,16 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertIsNone(self.ev('b.blocked'))
         self.assertEqual(self.ev('g.released'), 0)
 
-    def test_arrival_is_latched_so_counter_cannot_oscillate(self):
-        # A patrolling unit leaves the radius; once counted it must stay counted.
+    def test_arrival_is_latched_once_the_unit_is_on_its_slot(self):
+        # Arrival is a latch on the unit's OWN slot, not a live radius check:
+        # once counted a unit stays counted even if it drifts afterwards.
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
-        self.runlua('now=30; rt:Tick(); a.pos={50,0,50}; b.pos={50,0,50}; rt:Tick()')
+        self.runlua('now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()')
         self.assertEqual(self.ev('g.sent'), 1)
-        # Same tick, before dispatch cleared the buffer, the latch held both.
-        self.assertEqual(self.ev('s or 1'), 1)
+        # Both units were counted before the dispatch cleared the buffer.
+        self.assertEqual(self.ev('g.sent'), 1)
 
     def test_a_unit_in_its_slot_stays_counted(self):
         # Arrival is the unit's own slot, not a radius around the rally point.

@@ -33,6 +33,22 @@ local function captureBaseline(u)
     end
     return out
 end
+-- A unit counts as "in position" only within this many metres of its slot.
+-- distance() returns SQUARED distance, so the value is squared below.
+local SLOT_TOLERANCE_M = 5
+local SLOT_TOLERANCE = SLOT_TOLERANCE_M * SLOT_TOLERANCE_M
+-- Re-issue cadence for a unit that stopped short of its slot. Without a cooldown
+-- the three allowed retries burned in three consecutive ticks and the unit was
+-- accepted while still driving.
+local REISSUE_COOLDOWN_TICKS = 40
+local MAX_REISSUES = 6
+-- Upper bound on waiting for IsCommandDone. Generous: a real batch of builds can
+-- take minutes, so this only catches a handle the engine never completes.
+local NATIVE_HANDLE_TIMEOUT_TICKS = 30000
+-- How long an issued build request may hold a deficit closed without any
+-- observed build start. Generous: a queued build behind others can legitimately
+-- take minutes, so this only catches requests the factory never picked up.
+local ISSUE_EXPIRY_TICKS = 18000
 local function queueClean(baseline, u)
     if type(baseline) ~= 'table' then return false end
     local q = queue(u)
@@ -556,7 +572,11 @@ function Methods:RallySlot(g, u, index)
     -- a small squad stands tight and a large one does not overlap.
     local n = 0
     for _, entry in ipairs(g.template) do n = n + entry.count end
-    local spacing = math.max(7, math.min(14, 6 + math.sqrt(math.max(n, 1)) * 1.4))
+    -- Spacing must comfortably exceed the arrival tolerance (SLOT_TOLERANCE),
+    -- otherwise two different units can both be "in position" while standing on
+    -- top of each other - which is exactly how the squad ended up as a blob in
+    -- game_28266675 (12 units inside an 11 m box).
+    local spacing = math.max(14, math.min(24, 10 + math.sqrt(math.max(n, 1)) * 2.2))
     local remaining = index - 1
     local ring = 1
     while true do
@@ -683,6 +703,7 @@ function Methods:TickGroup(g)
                     IssueFormMove({u}, slot, g.formation, 0)
                     e.commanded = true
                     e.takenOver = true
+                    e.lastIssue = GetGameTick()
                     -- Re-read: the queue was sampled before we issued the move,
                     -- so without this the takeover would look like a foreign
                     -- order on the very same tick.
@@ -695,21 +716,26 @@ function Methods:TickGroup(g)
                     -- The slot is unique per unit, so units cannot stack and the
                     -- formation survives the trip.
                     local here = e.slotPos and distance(position(u), e.slotPos) or 0
-                    if not e.arrived and e.slotPos and here <= 100 then
+                    if not e.arrived and e.slotPos and here <= SLOT_TOLERANCE then
                         e.arrived = true
                         self:Trace(g,'squad_unit_in_position',u)
                     end
-                    -- Stopped somewhere else (blocked, shoved by another unit, or
-                    -- it finished the move early): re-issue, bounded.
+                    -- Stopped somewhere else (shoved by traffic, or the move ended
+                    -- early): re-issue, but never more often than the cooldown.
+                    -- Without the cooldown the retry budget burned in three ticks
+                    -- and the unit was accepted while still metres off its slot.
                     local stopped = (size(q) == 0) or (type(q[1]) == 'table' and q[1].commandType == 1)
-                    if not e.arrived and stopped and e.slotPos then
+                    if not e.arrived and stopped and e.slotPos
+                        and GetGameTick() - (e.lastIssue or 0) >= REISSUE_COOLDOWN_TICKS then
                         e.reissues = (e.reissues or 0) + 1
-                        if e.reissues <= 3 then
+                        e.lastIssue = GetGameTick()
+                        if e.reissues <= MAX_REISSUES then
                             IssueFormMove({u}, e.slotPos, g.formation, 0)
                             self:Trace(g,'squad_slot_reissued',u)
                         else
-                            -- Accept it after three tries: a permanently stuck
-                            -- unit must never deadlock the whole batch.
+                            -- Accept after the full budget: a permanently stuck
+                            -- unit must never deadlock the whole batch. Reported
+                            -- separately so a real traffic problem stays visible.
                             e.arrived = true
                             self:Trace(g,'squad_slot_accepted',u)
                         end
@@ -761,10 +787,6 @@ function Methods:TickGroup(g)
         .. ' units=' .. tostring(size(chosen)) .. ' template=' .. tostring(g.planIndex))
     self:Advance(g)
 end
--- How long an issued build request may hold a deficit closed without any
--- observed build start. Generous: a queued build behind others can legitimately
--- take minutes, so this only catches requests the factory never picked up.
-local ISSUE_EXPIRY_TICKS = 18000
 -- Production has one global work slot per service tick, regardless of groups.
 -- Ledger reservations survive uncertain calls: no timer-based re-issuance.
 function Methods:StartProduction(g,nativeRepeat,resolveLock)
@@ -871,10 +893,22 @@ function Methods:ProductionTick(g)
     if g.root:IsPaused() then p.status='factory_paused'; return end
     if not IssueBuildFactory or not IsCommandDone then p.blocked='api_unavailable'; p.status=p.blocked; return end
     if p.waiting then
-        if not IsCommandDone(p.waiting) then p.status='waiting_native'; return end
-        p.waiting=nil
-        -- A completed native handle does not prove all expected starts occurred.
-        for _,n in pairs(p.issued) do if n>0 then p.blocked='unknown_result'; p.status=p.blocked; return end end
+        if not IsCommandDone(p.waiting) then
+            -- IsCommandDone is engine state we do not control. If it never flips,
+            -- production would wait forever with no visible cause (this is the
+            -- only silent stall left in the loop). Bound it.
+            local waited = GetGameTick() - (p.waitingSince or GetGameTick())
+            if waited <= NATIVE_HANDLE_TIMEOUT_TICKS then
+                p.status='waiting_native'; return
+            end
+            self:Trace(g,'production_handle_timeout',g.root)
+            p.handleTimeout=(p.handleTimeout or 0)+1
+            p.waiting=nil
+        else
+            p.waiting=nil
+            -- A completed native handle does not prove all expected starts occurred.
+            for _,n in pairs(p.issued) do if n>0 then p.blocked='unknown_result'; p.status=p.blocked; return end end
+        end
     end
     local counts={}
     for _,e in ipairs(g.units) do counts[e.blueprint]=(counts[e.blueprint] or 0)+1 end
@@ -935,7 +969,7 @@ function Methods:ProductionTick(g)
             end
             local ok,handle=pcall(IssueBuildFactory,{g.root},item.blueprint,n)
             if not ok or not handle then p.blocked='unknown_result'; p.status=p.blocked; return end
-            p.waiting=handle; p.status='waiting_native'; return
+            p.waiting=handle; p.waitingSince=GetGameTick(); p.status='waiting_native'; return
         end
     end
     p.status=not g.rally and 'waiting_rally' or size(self:Route(g))==0 and 'waiting_dispatch_route' or 'waiting_squad'
@@ -1482,6 +1516,20 @@ function Methods:Counters(army)
             if not g.lastCounter or GetGameTick()-g.lastCounter>=100 then
                 g.lastCounter=GetGameTick()
                 LOG('[PSG_PLAYTEST] group=' .. g.id .. ' count=' .. s.arrived .. '/' .. s.total .. ' ready=' .. s.ready .. ' tracked=' .. size(g.units) .. ' reason=' .. s.reason .. ' template=' .. g.planIndex .. ' waiting_ticks=' .. s.waitTicks)
+                -- Production state must be visible: a silent stall here was
+                -- invisible for two playtests in a row.
+                if g.production and g.production.enabled then
+                    local p = g.production
+                    local issues = {}
+                    for bp, n in pairs(p.issued) do if n > 0 then table.insert(issues, bp .. '=' .. tostring(n)) end end
+                    LOG('[PSG_PLAYTEST] group=' .. g.id .. ' production status=' .. tostring(p.status)
+                        .. ' blocked=' .. tostring(p.blocked)
+                        .. ' issued={' .. table.concat(issues, ',') .. '}'
+                        .. ' waiting=' .. tostring(p.waiting ~= nil)
+                        .. ' sent=' .. tostring(g.sent) .. ' planRepeat=' .. tostring(g.planRepeat))
+                else
+                    LOG('[PSG_PLAYTEST] group=' .. g.id .. ' production status=off')
+                end
                 for bp,item in pairs(s.pool) do
                     LOG('[PSG_PLAYTEST] group=' .. g.id .. ' blueprint=' .. bp .. ' tracked=' .. item.tracked .. ' arrived=' .. item.arrived .. ' required=' .. item.required .. ' missing=' .. math.max(0,item.required-item.arrived))
                 end

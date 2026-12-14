@@ -109,3 +109,41 @@ class ManualOrderSafetyTests(unittest.TestCase):
         self.assertIsNotNone(self.ev('g.units[1].baseline'))
         self.assertEqual(self.ev('table.getn(g.units[1].baseline)'), 1)
         self.assertEqual(self.ev('g.units[1].baseline[1].commandType'), 2)
+
+    def test_slot_spacing_exceeds_arrival_tolerance(self):
+        # game_28266675: 12 units ended up inside an 11 m box because the arrival
+        # tolerance (10 m) was as large as the slot spacing. Slots must be spread
+        # so that two units can never both sit "in position" on top of each other.
+        self.runlua('setup(); a=build(root,101); b=build(root,102); now=30; rt:Tick()')
+        s1 = (self.ev('g.units[1].slotPos[1]'), self.ev('g.units[1].slotPos[3]'))
+        s2 = (self.ev('g.units[2].slotPos[1]'), self.ev('g.units[2].slotPos[3]'))
+        gap = ((float(s1[0])-float(s2[0]))**2 + (float(s1[1])-float(s2[1]))**2) ** 0.5
+        # Tolerance is 5 m, so neighbours must be clearly further apart than 2x it.
+        self.assertGreater(gap, 10.0)
+
+    def test_a_whole_squad_is_spread_out_not_stacked(self):
+        # The same check for a realistic squad: no two slots may coincide.
+        self.runlua('''
+          setup()
+          local seen={}
+          for i=1,12 do
+            local u=make(200+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick()
+        ''')
+        n = self.ev('table.getn(g.units)')
+        self.assertEqual(n, 12)
+        coords = set()
+        for i in range(1, n+1):
+            coords.add((round(self.ev('g.units[%d].slotPos[1]' % i), 2),
+                        round(self.ev('g.units[%d].slotPos[3]' % i), 2)))
+        self.assertEqual(len(coords), n, 'every unit needs its own slot')
+
+    def test_a_unit_off_its_slot_is_not_accepted_immediately(self):
+        # A unit stopped metres away must be re-issued, not counted as arrived.
+        self.runlua('setup(); a=build(root,101); now=30; rt:Tick()')
+        # Move it far away and let the re-issue cooldown elapse.
+        self.runlua('a.pos={80,0,80}; a.q={}; now=now+50; rt:Tick()')
+        self.assertIsNone(self.ev('g.units[1].arrived'))
+        self.assertGreaterEqual(self.ev('g.units[1].reissues or 0'), 1)
