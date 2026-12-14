@@ -161,6 +161,7 @@ class PlaytestUITests(unittest.TestCase):
             c.Right=slot(function() return c.Left()+c.Width() end)
             c.Bottom=slot(function() return c.Top()+c.Height() end)
             c.Depth=slot(parent and parent.Depth()+1 or 0)
+            function c:GetRootFrame() return frame end
             function c:GetTopmostDepth()
               local d=self.Depth()
               for _,v in ipairs(controls) do d=math.max(d,v.Depth()) end
@@ -194,6 +195,7 @@ class PlaytestUITests(unittest.TestCase):
           frame=control(); frame.Width:Set(1568); frame.Height:Set(882)
           function GetFrame() return frame end
           function GetFocusArmy() return 1 end
+          function PostDragger(frame,keycode,dragger) postedDragger=dragger end
           function GetMouseWorldPos() return {42,0,99} end
           function LOG(s) table.insert(messages,s) end
           function WARN(s) table.insert(messages,s) end
@@ -214,9 +216,10 @@ class PlaytestUITests(unittest.TestCase):
           end
           function click(c)
             local x,y=c.Left()+c.Width()/2,c.Top()+c.Height()/2
-            local drag=dispatch(x,y,{Type='ButtonPress',Modifiers={Left=true}})
-            if drag and type(drag)=='table' and type(drag.OnRelease)=='function' then
-              drag:OnRelease(x,y)
+            postedDragger=nil
+            dispatch(x,y,{Type='ButtonPress',Modifiers={Left=true}})
+            if postedDragger then
+              postedDragger:OnRelease(x,y)
             else
               dispatch(x,y,{Type='ButtonRelease',Modifiers={Left=true}})
             end
@@ -571,13 +574,13 @@ class PlaytestUITests(unittest.TestCase):
         self.runlua("""local c=buttons['Squad Manager']
           -- Default: button is at the right edge, panel opens LEFT.
           assert(overlay.Right()<=c.Left())
-          -- Start a drag from the button's position.
+          -- Start a drag: press registers the dragger via PostDragger.
           local mx,my=c.Left(),c.Top()
-          local drag=c:HandleEvent({Type='ButtonPress',Modifiers={Left=true},MouseX=mx,MouseY=my})
-          assert(drag and drag.OnMove)
+          c:HandleEvent({Type='ButtonPress',Modifiers={Left=true},MouseX=mx,MouseY=my})
+          assert(postedDragger and postedDragger.OnMove)
           -- Drag the button to near the left edge (screen x=100).
-          drag:OnMove(100, my)
-          drag:OnRelease(100, my)
+          postedDragger:OnMove(100, my)
+          postedDragger:OnRelease(100, my)
           -- Button moved to the left half; panel now opens to the RIGHT.
           assert(c.Left()<frame.Width()*0.5)
           assert(overlay.Left()>=c.Right())
