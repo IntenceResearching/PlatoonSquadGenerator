@@ -1,5 +1,6 @@
 -- Compact tabbed UI. Keep state in one table for Lua 5.0's 32-upvalue limit.
 local S={panel=false,armed=false,swallowed=false,
+    buttonPos=false,
     snapshot={state='none',items={},route={},plans={},catalogue={}},
     draft={},dirty=false,draftGroup=false,planIndex=1,selectedBlueprint=false,
     groups={},selectedRoute=false,tab='groups',Render=false,confirmImmediate=false}
@@ -184,6 +185,7 @@ function Create(metadata)
     S.Tooltip=import('/lua/ui/game/tooltip.lua')
     S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
     S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
+    S.Dragger=import('/lua/maui/dragger.lua').Dragger
     S.markers=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(S.UI,S.L,S.language)
     S.counters=import(metadata.location .. '/lua/factory_counters.lua').GetFactoryCounters().New(S.UI)
     local frame=GetFrame(0); local depth=frame:GetTopmostDepth()+10
@@ -233,8 +235,25 @@ function Create(metadata)
         c:SetColors('ffd6e4ea','ff101b25','ffffffff','ff315666','ffffffff','ff243b4b'); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+3)
         c:EnableHitTest(); Help(c,key or 'list'); return c
     end
-    S.panel=S.Group(frame); Size(S.panel,360,510); S.Layout.AtRightIn(S.panel,frame,16)
-    S.panel.Top:Set(function() return frame.Top()+math.max(S.Layout.ScaleNumber(38),math.min(frame.Height()*.22,frame.Height()-S.panel.Height()-S.Layout.ScaleNumber(85))) end)
+    S.panel=S.Group(frame); Size(S.panel,360,510)
+    if not S.buttonPos then
+        local bw=S.Layout.ScaleNumber(120)
+        S.buttonPos={x=frame.Width()-bw-S.Layout.ScaleNumber(16), y=frame.Top()+S.Layout.ScaleNumber(6)}
+    end
+    local panelLeft=function()
+        local bw=S.Layout.ScaleNumber(120)
+        local bx=S.buttonPos.x
+        if bx+bw*0.5<frame.Width()*0.5 then
+            return bx+bw+S.Layout.ScaleNumber(4)
+        end
+        return bx-S.panel.Width()-S.Layout.ScaleNumber(4)
+    end
+    local panelTop=function()
+        return math.max(frame.Top()+S.Layout.ScaleNumber(8),
+            math.min(S.buttonPos.y, frame.Height()-S.panel.Height()-S.Layout.ScaleNumber(8)))
+    end
+    S.panel.Left:Set(panelLeft)
+    S.panel.Top:Set(panelTop)
     S.panel.Depth:Set(depth); S.panel:EnableHitTest()
     local function Swallow(self,event)
         return event.Type=='ButtonPress' or event.Type=='ButtonRelease' or event.Type=='ButtonDClick' or event.Type=='WheelRotation' or event.Type=='MouseMotion'
@@ -244,12 +263,37 @@ function Create(metadata)
     bg:UseAlphaHitTest(false); bg:EnableHitTest(); bg.HandleEvent=Swallow
     local stripe=S.Bitmap(S.panel); Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2); stripe.Width:Set(S.panel.Width)
     S.title=Text(S.panel,'Squad Manager',12,10,14)
-    -- The visibility button follows the panel, but remains visible when it is hidden.
     local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); S.Render() else TreeVisible(S.panel,false) end end)
-    -- Button() already anchored Left/Top. Do not add Right as well: that
-    -- stretches the native nine-patch from frame.Left to panel.Right.
-    visibility.Left:Set(function() return S.panel.Right()-visibility.Width() end)
-    visibility.Top:Set(function() return S.panel.Top()-S.Layout.ScaleNumber(32) end)
+    local visPrev=visibility.HandleEvent
+    visibility.Left:Set(function() return S.buttonPos.x end)
+    visibility.Top:Set(function() return S.buttonPos.y end)
+    visibility.HandleEvent=function(self,event)
+        local mods=event.Modifiers
+        if mods and mods.Right then return true end
+        if event.Type=='ButtonPress' and mods and mods.Left then
+            local mx,my=event.MouseX or 0,event.MouseY or 0
+            local origX,origY=S.buttonPos.x,S.buttonPos.y
+            local moved=false
+            local threshold=S.Layout.ScaleNumber(4)
+            local drag=S.Dragger()
+            drag.OnMove=function(d,x,y)
+                local nx=origX+(x-mx)
+                local ny=origY+(y-my)
+                local bw=self.Width()
+                nx=math.max(frame.Left(),math.min(nx,frame.Width()-bw))
+                ny=math.max(frame.Top(),math.min(ny,frame.Height()-self.Height()))
+                if math.abs(nx-origX)>threshold or math.abs(ny-origY)>threshold then moved=true end
+                S.buttonPos.x=nx; S.buttonPos.y=ny
+            end
+            drag.OnRelease=function(d,x,y)
+                if not moved then self:OnClick(mods) end
+                d:Destroy()
+            end
+            drag.OnCancel=function(d) d:Destroy() end
+            return drag
+        end
+        return visPrev(self,event)
+    end
     local powerButton=Button(S.panel,'power',8,34,344,function() if S.snapshot.state=='fault' then Send('repair') else Send('power') end end)
     S.pages={}
     for i,name in ipairs({'groups','overview','squads','route_tab','advanced'}) do
