@@ -120,11 +120,12 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         # The squad owns movement now, so a straying unit is simply re-issued to
         # its slot. What must never happen is a unit queued forever: a unit that
         # never leaves the pad is released after the bounded exit wait.
+        # EXIT_NUDGE_TIMEOUT = 600 ticks ≈ 1 min.
         self.no_editor_route()
         self.runlua('a=build(root,101); a.attached=true')
         self.runlua('now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 1)
-        self.runlua('now=2000; rt:Tick()')
+        self.runlua('now=700; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertEqual(self.ev('g.released'), 1)
 

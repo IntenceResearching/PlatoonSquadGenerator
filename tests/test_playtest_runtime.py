@@ -41,7 +41,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
             function u:GetPosition() return self.pos end
             function u:IsPaused() return self.paused end
             function u:GetFractionComplete() return self.fraction end
-            function u:IsUnitState(s) return s=='Attached' and self.attached end
+            function u:IsUnitState(s) return s=='Attached' and self.attached or s=='Idle' and self.idle or nil end
             function u:AddUnitCallback(fn,kind)
               self.callbacks[kind]=self.callbacks[kind] or {}
               table.insert(self.callbacks[kind],fn)
@@ -302,11 +302,96 @@ class PlaytestRuntimeTests(unittest.TestCase):
 
     def test_unit_stuck_on_the_pad_is_released_without_orders(self):
         # A unit that never rolls off must not be held forever, and must never be
-        # ordered while it is still attached to the factory.
-        self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick(); now=1900; rt:Tick()')
+        # ordered while it is still attached to the factory. An attached unit is
+        # never idle so it is never nudged; it is simply released after the
+        # bounded exit timeout (EXIT_NUDGE_TIMEOUT = 600 ticks ≈ 1 min).
+        self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick(); now=700; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.assertEqual(self.ev('g.released'), 1)
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
+
+    def test_idle_stuck_unit_gets_nudge_move_to_rally(self):
+        # game_28270617: a unit that stalls near the factory in an idle state
+        # receives a helping Move toward the factory rally. The unit is kept in
+        # the squad (not released) — the nudge is assistance, not takeover.
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        self.assertEqual(self.ev('calls[1][1]'), 'rally')
+        self.assertEqual(self.ev('calls[1][3][1]'), 50)   # rally x
+        self.assertEqual(self.ev('calls[1][3][3]'), 50)   # rally z
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)
+        self.assertEqual(self.ev('g.released'), 0)
+
+    def test_nudge_move_not_treated_as_player_override(self):
+        # The helping Move we issue must not be mistaken for a player order on
+        # the next tick: the unit stays in the squad, not released as foreign.
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('now=40; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)
+        self.assertEqual(self.ev('g.released'), 0)
+
+    def test_nudge_retries_every_five_seconds(self):
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        # Move completes without the unit leaving — clear queue, mark idle.
+        # 40 ticks since last nudge (< 50) — no retry yet.
+        self.runlua('a.q={}; a.idle=true; now=70; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        # 50 ticks since last nudge (30→80) — retry.
+        self.runlua('a.q={}; a.idle=true; now=80; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 2)
+        # 20 ticks since last nudge (< 50) — no retry.
+        self.runlua('a.q={}; a.idle=true; now=100; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 2)
+        # 50 ticks since last nudge (80→130) — retry.
+        self.runlua('a.q={}; a.idle=true; now=130; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 3)
+
+    def test_nudge_stops_after_unit_departs(self):
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 1)
+        # Unit moves clear of the factory (past the 6-unit departure radius).
+        self.runlua('a.pos={50,0,50}; a.q={}; a.idle=true; now=80; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 1)   # no additional nudge
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)  # still held in squad
+
+    def test_player_order_after_nudge_releases_unit(self):
+        # After a nudge, a real player order (different target/type) is detected
+        # as foreign: the unit is released, not overwritten.
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('a.q={{commandType=10,x=200,y=0,z=200}}; a.idle=false; now=40; rt:Tick()')
+        self.assertEqual(self.ev('g.released'), 1)
+        self.assertEqual(self.ev('table.getn(g.units)'), 0)
+        self.assertEqual(self.ev('table.getn(calls)'), 1)   # only the nudge, no overwrite
+
+    def test_nudge_timeout_releases_unit(self):
+        # After ~1 minute of nudging (EXIT_NUDGE_TIMEOUT = 600), the unit is
+        # released and the problem is reflected in diagnostics.
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)
+        self.runlua('a.idle=true; a.q={}; now=700; rt:Tick()')
+        self.assertEqual(self.ev('g.released'), 1)
+        self.assertEqual(self.ev('table.getn(g.units)'), 0)
+
+    def test_held_units_not_nudged(self):
+        # A unit that has already departed and been taken over (held) must
+        # never receive an exit nudge, even if it is idle near the factory.
+        self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
+        self.runlua('a.pos={22,0,20}; a.idle=true; a.q={}; now=100; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
+
+    def test_attached_units_not_nudged(self):
+        # An attached unit is never idle from the engine's perspective and must
+        # not be nudged — it is simply waited for (or released at the timeout).
+        self.runlua('setup(); a=build(root,101); a.attached=true; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev('table.getn(g.units)'), 1)   # still waiting
+
+    def test_normally_exiting_unit_not_nudged(self):
+        # A unit that is still executing its move-off (not idle, has a Move in
+        # its queue) must not be nudged — give it time to finish first.
+        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=false; now=30; rt:Tick()')
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
 
     def test_outside_template_ignored(self):
         self.runlua("a=build(root,101,'other')")

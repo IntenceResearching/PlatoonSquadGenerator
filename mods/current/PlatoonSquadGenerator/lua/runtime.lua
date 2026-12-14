@@ -38,6 +38,15 @@ local UNMATCHED_GRACE_TICKS = 600
 -- Upper bound on waiting for IsCommandDone. Generous: a real batch of builds can
 -- take minutes, so this only catches a handle the engine never completes.
 local NATIVE_HANDLE_TIMEOUT_TICKS = 30000
+-- Exit nudge: a unit that rolls off the pad but stalls near the factory
+-- (idle, never clears the departure radius) gets a helping Move toward the
+-- factory rally. The first attempt waits EXIT_NUDGE_FIRST ticks for the
+-- engine's own move-off to finish; retries are spaced EXIT_NUDGE_INTERVAL
+-- ticks apart (5 s); the whole effort is capped at EXIT_NUDGE_TIMEOUT ticks
+-- (~1 min) after which the unit is released and the problem is logged.
+local EXIT_NUDGE_FIRST = 20
+local EXIT_NUDGE_INTERVAL = 50
+local EXIT_NUDGE_TIMEOUT = 600
 -- Staleness window for UI-side route observations. The UI polls the factory
 -- queue every ~1 second of real time and sends it via SimCallback. The sync
 -- layer adds further delay. The UI sends observedTick=snapshot.tick (the sim
@@ -104,6 +113,18 @@ local function queueIsOurMove(q, slotPos)
     if c.commandType ~= 2 and c.commandType ~= 4 then return false end
     if not slotPos or type(c.x) ~= 'number' or type(c.z) ~= 'number' then return false end
     return math.abs(c.x - slotPos[1]) < 0.5 and math.abs(c.z - slotPos[3]) < 0.5
+end
+-- A single Move/FormMove whose target matches the exit-nudge rally position.
+-- This prevents the foreign-queue check from mistaking our own helping Move
+-- (issued to a stalled unit) for a player override and releasing the unit.
+local function isOurNudgeMove(q, nudgePos)
+    if not nudgePos then return false end
+    if size(q) ~= 1 then return false end
+    local c = q[1]
+    if type(c) ~= 'table' then return false end
+    if c.commandType ~= 2 and c.commandType ~= 4 then return false end
+    if type(c.x) ~= 'number' or type(c.z) ~= 'number' then return false end
+    return math.abs(c.x - nudgePos[1]) < 1 and math.abs(c.z - nudgePos[3]) < 1
 end
 local function playerOverride(baseline, u)
     if type(baseline) ~= 'table' then return false end
@@ -713,20 +734,55 @@ function Methods:TickGroup(g)
             local q = queue(u)
             local attached = u:IsUnitState('Attached') == true
 
-            -- Phase 'exit': the engine is rolling the unit off the pad. Nothing
-            -- to do but wait for the move-off to complete; touching the queue
-            -- here is exactly what broke v23.
+            -- Phase 'exit': the engine is rolling the unit off the pad. Give it
+            -- time to finish the штатный move-off, then, if it stalls near the
+            -- factory in an idle state, re-issue a helping Move toward the
+            -- factory rally (game_28270617). Retries are spaced 5 s apart and
+            -- the whole effort is capped at ~1 minute; after that the unit is
+            -- released so production is not silently stalled. The mechanism
+            -- never touches attached units, held units, or units that already
+            -- received a manual player order.
             if not e.departed then
                 if not attached and GetGameTick() - e.tick >= 20
                     and distance(position(u), position(e.producer)) >= 36 then
                     e.departed = true
-                elseif GetGameTick() - e.tick > 1800 then
-                    -- The unit never rolled off the pad. Do not keep it forever:
-                    -- releasing frees the budget for a fresh unit instead of
-                    -- silently stalling the squad (game_28266423 lesson).
-                    keep = false; g.released = g.released + 1
-                    if g.production and g.production.enabled then g.production.blocked = 'candidate_stuck_exit' end
-                    self:Trace(g,'exit_stuck_released',u)
+                    if e.exitNudge then
+                        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=exit_nudge_departed'
+                            .. ' unit=' .. tostring(u:GetEntityId())
+                            .. ' attempts=' .. tostring(e.exitNudge.attempts))
+                    end
+                else
+                    local age = GetGameTick() - e.tick
+                    -- Only an idle unit with an empty queue is eligible: a
+                    -- unit that still has the engine move-off (or a previous
+                    -- nudge Move) in its queue is not idle and is left alone.
+                    if g.rally and age >= EXIT_NUDGE_FIRST and age <= EXIT_NUDGE_TIMEOUT
+                        and not attached and size(q) == 0
+                        and u:IsUnitState('Idle') == true then
+                        if not e.exitNudge then e.exitNudge = { attempts = 0 } end
+                        if not e.exitNudge.lastTick or GetGameTick() - e.exitNudge.lastTick >= EXIT_NUDGE_INTERVAL then
+                            e.exitNudge.attempts = e.exitNudge.attempts + 1
+                            e.exitNudge.lastTick = GetGameTick()
+                            e.exitNudge.pos = g.rally
+                            IssueMove({u}, g.rally)
+                            self:Trace(g,'exit_nudge',u)
+                            LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=exit_nudge'
+                                .. ' unit=' .. tostring(u:GetEntityId())
+                                .. ' attempt=' .. tostring(e.exitNudge.attempts))
+                        end
+                    end
+                    if age > EXIT_NUDGE_TIMEOUT then
+                        -- One minute of nudging did not free the unit (or the
+                        -- unit never became idle at all). Release it so the
+                        -- budget is not silently stalled, and log the result.
+                        keep = false; g.released = g.released + 1
+                        if g.production and g.production.enabled then g.production.blocked = 'candidate_stuck_exit' end
+                        self:Trace(g,'exit_stuck_released',u)
+                        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=exit_stuck_released'
+                            .. ' unit=' .. tostring(u:GetEntityId())
+                            .. ' attempts=' .. tostring(e.exitNudge and e.exitNudge.attempts or 0)
+                            .. ' reason=timeout')
+                    end
                 end
             end
 
@@ -737,8 +793,12 @@ function Methods:TickGroup(g)
             -- the baseline comparison decides; after takeover our cleared
             -- (empty) queue is the only legitimate state -- any non-empty
             -- queue means the player issued a new order.
+            -- Re-read the queue: the nudge above may have issued a Move that
+            -- changed it since the snapshot at the top of this block.
+            q = queue(u)
             local foreign = e.commanded and not queueIsOurMove(q, nil)
-                or (not e.commanded and playerOverride(e.baseline, u))
+                or (not e.commanded and playerOverride(e.baseline, u)
+                    and not isOurNudgeMove(q, e.exitNudge and e.exitNudge.pos))
             if foreign then
                 keep = false; g.released = g.released + 1
                 if g.production and g.production.enabled then g.production.blocked = 'candidate_released' end
