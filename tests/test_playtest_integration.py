@@ -489,6 +489,21 @@ class PlaytestUITests(unittest.TestCase):
         self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true}')
         self.assertEqual(self.save_and_count(), 1)
 
+    def test_shift_rmb_below_zero_removes_item_not_negative(self):
+        """Shift+RMB (-5) when count is 4: the item is removed entirely (count
+        drops to -1 internally, triggers <=0 removal). No negative count is
+        stored or displayed. Saving an empty plan is blocked by empty_plan."""
+        self.setup_unit_slot()
+        # Order 4 via LMB
+        for _ in range(4):
+            self.slot_event('unit_slot_1', 'ButtonPress', '{Left=true}')
+            self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true}')
+        # Shift+RMB (-5) on count=4
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Right=true,Shift=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Right=true,Shift=true}')
+        # Plan is now empty → save blocked (returns 0)
+        self.assertEqual(self.save_and_count(), 0)
+
     def test_foreign_payload_not_shown_and_long_route_scroll_stable(self):
         self.runlua("""local route={}
           for i=1,32 do route[i]={action='patrol',position={i,0,i}} end
