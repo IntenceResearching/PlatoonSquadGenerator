@@ -65,6 +65,39 @@ local function sampleUnit(caseName, index, u, cmd, destination, origin)
     end
 end
 
+-- When the UI does not hand us a destination, pick one automatically from the
+-- group centre. 'flat'/'blocked'/'stop'/'kill' get a LAND point 80 m east; the
+-- engine terrain functions are sim-side C calls, no map analyser is written.
+-- 'unreachable' scans outward in 45-degree steps for the first point where
+-- GetSurfaceHeight exceeds GetTerrainHeight (water). If none is found within
+-- 200 m the case falls back to the land point and logs water_not_found so the
+-- run is still useful (the command will simply succeed instead of failing).
+local function terrainY(x, z)
+    return math.max(GetTerrainHeight(x, z), GetSurfaceHeight(x, z))
+end
+local function autoDestination(origin, caseName)
+    local cx, cz = origin[1], origin[3]
+    if caseName == 'unreachable' then
+        for r = 40, 200, 20 do
+            for a = 0, 315, 45 do
+                local rad = a * math.pi / 180
+                local tx = cx + r * math.cos(rad)
+                local tz = cz + r * math.sin(rad)
+                local th = GetTerrainHeight(tx, tz)
+                local sh = GetSurfaceHeight(tx, tz)
+                if sh > th + 0.5 then
+                    LOG(string.format('[PSG_PROBE] case=%s auto_dest water r=%d ang=%d', caseName, r, a))
+                    return {tx, sh, tz}
+                end
+            end
+        end
+        LOG('[PSG_PROBE] case=' .. caseName .. ' water_not_found')
+    end
+    local tx, tz = cx + 80, cz
+    LOG(string.format('[PSG_PROBE] case=%s auto_dest land x=%s z=%s', caseName, num(tx), num(tz)))
+    return {tx, terrainY(tx, tz), tz}
+end
+
 -- Issue ONE group formation order for the whole set of units, then watch it.
 -- 'Origin' is the group centre at issue time, kept so that 'no progress' can be
 -- told apart from 'moved somewhere else' when a unit gets stuck.
@@ -85,6 +118,10 @@ function Probe.Run(caseName, units, destination, watchTicks)
     end
     local n = #units
     origin[1], origin[2], origin[3] = origin[1] / n, origin[2] / n, origin[3] / n
+
+    if type(destination) ~= 'table' or type(destination[1]) ~= 'number' then
+        destination = autoDestination(origin, caseName)
+    end
 
     -- The single group order under test. Explicit formation, because NoFormation
     -- makes IssueFormMove a no-op (platoon.lua:4241).

@@ -85,6 +85,7 @@ class PlaytestIntegrationTests(unittest.TestCase):
           function import(path)
             if path=='/playtest/lua/service.lua' then return service end
             if path=='/playtest/lua/runtime.lua' then return r end
+            if path=='/playtest/lua/probe.lua' then return {Run=function() return true end, isKnownCase=function() return true end} end
             if path=='/lua/simutils.lua' then return {GetCurrentCommandSourceArmy=function() return source end} end
             error(path)
           end

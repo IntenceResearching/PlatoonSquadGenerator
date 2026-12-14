@@ -40,7 +40,7 @@ local function Send(action,point,extra)
         args.groupId=S.draftGroup
     end
     if action=='plans_save' or action=='plans_delete' then args.expectedRevision=args.expectedRevision or S.draftRevision end
-    if not args.groupId and S.snapshot.id and action~='focus' and action~='configure' and action~='power' and action~='auto_scan' then args.groupId=S.snapshot.id end
+    if not args.groupId and S.snapshot.id and action~='focus' and action~='configure' and action~='power' and action~='auto_scan' and action~='probe' then args.groupId=S.snapshot.id end
     if action=='plans_save' or action=='plans_delete' then
         if S.pendingSave then S.notice:SetText(T('save_waiting')); return end
         S.requestId=(S.requestId or 0)+1; args.requestId=S.requestId
@@ -560,6 +560,21 @@ function Create(metadata)
     end)
     S.nativeRouteStatus=Text(page,'',4,122,10); S.Layout.SetWidth(S.nativeRouteStatus,332); S.nativeRouteStatus:SetNewClipToWidth(true)
     S.productionStatus=Text(page,'',4,108,10); S.Layout.SetWidth(S.productionStatus,332); S.productionStatus:SetNewClipToWidth(true)
+    -- Formation probe: one group IssueFormMove, watched for IsCommandDone.
+    -- Destination is auto-computed sim-side from the selected units' centre, so
+    -- the player only selects units and clicks a case. Results in [PSG_PROBE].
+    S.probeLabel=Text(page,T('probe_label'),4,138,10)
+    local probeCases={'flat','blocked','stop','kill','unreachable'}
+    local probeKeys={'probe_flat','probe_blocked','probe_stop','probe_kill','probe_unreachable'}
+    for pi,pkey in ipairs(probeKeys) do
+        local pcase=probeCases[pi]
+        Button(page,pkey,4+(pi-1)*66,152,64,function()
+            local sel=GetSelectedUnits() or {}
+            if table.getn(sel)<2 then S.notice:SetText(T('probe_no_units')); return end
+            Send('probe',nil,{case=pcase,ticks=900})
+            S.notice:SetText(T('probe_started',{pcase}))
+        end)
+    end
     Button(page,'disable',4,182,332,S.RemoveGroup)
     local cycleButton=Button(page,'cycle_list',4,218,332,function()
         local s=S.snapshot
