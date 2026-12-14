@@ -409,7 +409,7 @@ function Create(metadata)
         slot.button.label:SetText(''); slot.button.label.psgHidden=true
         slot.border=S.Bitmap(slot.button); Size(slot.border,48,46); Place(slot.border,slot.button,0,0); slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
         slot.image=S.Bitmap(slot.button); Size(slot.image,44,42); Place(slot.image,slot.button,2,2); slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.count=Text(slot.button,'',26,28,15); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
+        slot.count=Text(slot.button,'',26,28,15); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest(); slot.count:SetColor('ff000000')
         Help(slot.button,'unit_slot',function() return slot.bp and Name(slot.bp) or T('catalogue_empty') end)
         local previous=slot.button.HandleEvent
         slot.button.HandleEvent=function(self,event)
@@ -460,7 +460,7 @@ function Create(metadata)
         slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
         slot.image=S.Bitmap(slot.button); Size(slot.image,40,36); Place(slot.image,slot.button,2,2)
         slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.count=Text(slot.button,'',8,24,14); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
+        slot.count=Text(slot.button,'',8,24,14); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest(); slot.count:SetColor('ff000000')
         S.compositionCells[index]=slot
     end
     for i=1,S.compSlots do CompCell(i) end
