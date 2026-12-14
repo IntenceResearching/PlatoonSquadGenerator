@@ -387,6 +387,19 @@ class PlaytestUITests(unittest.TestCase):
           Update({army=1}); assert(selectedIcon.hidden)
         """)
 
+    def test_first_catalogue_click_creates_one_unsaved_squad(self):
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank','scout'},route={}}})
+          lists[2]:OnClick(0)
+          assert(table.getn(lists[1].rows)==1 and string.find(lists[3].rows[1],'tank x1',1,true))
+          assert(table.getn(sent)==0)
+          Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={'tank','scout'},route={}}})
+          lists[2]:OnClick(1)
+          assert(table.getn(lists[1].rows)==1 and table.getn(lists[3].rows)==1)
+          buttons['Юнит +']:OnClick(); buttons['Сохранить']:OnClick()
+          assert(sent[1].Args.plans[1].items[1].blueprint=='tank' and sent[1].Args.plans[1].items[1].count==1)
+          assert(sent[1].Args.plans[1].items[2].blueprint=='scout' and sent[1].Args.plans[1].items[2].count==1)
+        """)
+
     def test_empty_catalogue_and_add_unit_explain_missing_input(self):
         self.runlua("""Update({army=1,snapshot={id=1,state='running',plans={},items={},catalogue={},route={}}})
           buttons['+ Сквад']:OnClick(); buttons['Юнит +']:OnClick()

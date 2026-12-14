@@ -193,8 +193,16 @@ function Create(metadata)
     Button(page,'up',232,78,48,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
     Button(page,'down',286,78,48,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
     S.catalogueList=List(page,4,112,174,94,'unit_list')
-    S.catalogueList.OnClick=function(self,row) S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]; S.Render()
-        if S.selectedBlueprint then S.notice:SetText(T('type_selected',{Name(S.selectedBlueprint)})) else S.notice:SetText(T('catalogue_empty')) end end
+    S.catalogueList.OnClick=function(self,row)
+        S.selectedBlueprint=(S.snapshot.catalogue or {})[row+1]
+        if S.selectedBlueprint and table.getn(S.draft)==0 and S.snapshot.id and S.snapshot.state~='off' then
+            table.insert(S.draft,{items={{blueprint=S.selectedBlueprint,count=1}},repeats=1,formation='GrowthFormation'})
+            S.planIndex=1; S.routeOwn=false; Changed()
+        else
+            S.Render()
+            if S.selectedBlueprint then S.notice:SetText(T('type_selected',{Name(S.selectedBlueprint)})) else S.notice:SetText(T('catalogue_empty')) end
+        end
+    end
     S.icon=S.Bitmap(page); Size(S.icon,42,42); Place(S.icon,page,192,112); S.icon.Depth:Set(depth+3); S.icon:DisableHitTest(); Help(S.icon,'unit_list')
     Button(page,'remove_unit',236,114,48,function()
         if not Plan() then S.notice:SetText(T('add_plan_first')); return end
