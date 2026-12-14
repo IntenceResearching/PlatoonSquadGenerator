@@ -1,11 +1,16 @@
--- Entry point refuses multiple humans, observers, and requests from AI armies.
+-- Entry point refuses observers and requests from AI armies. Survival/co-op
+-- modes (Roguelike, wave survival) may mark additional armies as Human even
+-- though only one real player is present; the old n==1 count rejected those
+-- games entirely (game_28270754: 118 unauthorized_source rejections, button
+-- and factory dead). Now any Human-marked source is accepted; the runtime
+-- binds to the first such army on first request and ignores the rest.
 local runtime = false
 local army = false
 local function Authorized(source)
-    if type(source)~='number' or not ArmyBrains or not ArmyBrains[source] or not ArmyBrains[source].Human then return false end
-    local n=0
-    for _, brain in pairs(ArmyBrains) do if brain.Human then n=n+1 end end
-    return n==1
+    if type(source)~='number' or not ArmyBrains or not ArmyBrains[source] then return false end
+    local brain=ArmyBrains[source]
+    if not brain.Human then return false end
+    return true
 end
 local lastStatusWarning=false
 -- Sync is an engine-owned per-tick envelope, not durable request storage.
@@ -38,6 +43,10 @@ function Request(Runtime, source, action, units, point, data)
         WARN('[PSG_PLAYTEST] request_rejected unauthorized_source')
         return
     end
+    -- Once the runtime is bound to an army, ignore requests from a different
+    -- army (e.g. a co-op ally or a survival-mode Human-marked AI). This keeps
+    -- the single-runtime design while allowing survival/co-op game types.
+    if runtime and army~=source then return end
     if action~='native_route_observe' then LOG('[PSG_PLAYTEST] request action=' .. tostring(action)) end
     if not runtime then
         runtime=Runtime.New(); army=source

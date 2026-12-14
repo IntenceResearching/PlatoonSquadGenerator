@@ -445,11 +445,17 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute((MOD / 'lua/service.lua').read_text())
         self.runlua("Request(Runtime,2,'configure',{root}); Request(Runtime,-1,'configure',{root})")
         self.assertEqual(self.ev('table.getn(threads)'), 0)
+        # Survival/coop modes mark additional armies as Human even with one
+        # real player (game_28270754: 118 rejections, button dead). The runtime
+        # now binds to the first Human source regardless of how many Human
+        # armies exist; a later request from a DIFFERENT army is ignored.
         self.runlua("ArmyBrains[2].Human=true; Request(Runtime,1,'configure',{root})")
-        self.assertEqual(self.ev('table.getn(threads)'), 0)
-        self.runlua("ArmyBrains[2].Human=false; Request(Runtime,1,'configure',{root})")
         self.assertEqual(self.ev('table.getn(threads)'), 1)
         self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.army'), 1)
+        self.runlua("Request(Runtime,2,'configure',{root})")
+        self.assertEqual(self.ev('table.getn(threads)'), 1)
+        self.runlua("ArmyBrains[2].Human=false; Request(Runtime,1,'configure',{root})")
+        self.assertEqual(self.ev('table.getn(threads)'), 1)
 
     def test_lua50_style_environment_exports(self):
         self.runlua('''

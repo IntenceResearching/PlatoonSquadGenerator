@@ -214,8 +214,12 @@ class PlaytestUITests(unittest.TestCase):
           end
           function click(c)
             local x,y=c.Left()+c.Width()/2,c.Top()+c.Height()/2
-            dispatch(x,y,{Type='ButtonPress',Modifiers={Left=true}})
-            dispatch(x,y,{Type='ButtonRelease',Modifiers={Left=true}})
+            local drag=dispatch(x,y,{Type='ButtonPress',Modifiers={Left=true}})
+            if drag and type(drag)=='table' and type(drag.OnRelease)=='function' then
+              drag:OnRelease(x,y)
+            else
+              dispatch(x,y,{Type='ButtonRelease',Modifiers={Left=true}})
+            end
           end
           function row(key)
             for _,c in ipairs(controls) do if c.psgRowKey==key then return c end end
@@ -282,6 +286,10 @@ class PlaytestUITests(unittest.TestCase):
             if path=='/lua/maui/layouthelpers.lua' then return layout end
             if path=='/lua/maui/group.lua' then return {Group=function(parent) local c=control(parent); if not overlay then overlay=c end; return c end} end
             if path=='/lua/maui/bitmap.lua' then return {Bitmap=function(parent) local c=control(parent); if not background then background=c end; return c end} end
+            if path=='/lua/maui/dragger.lua' then return {Dragger=function()
+              local d={OnMove=function() end,OnRelease=function() end,OnCancel=function() end,Destroy=function() end}
+              return d
+            end} end
             if path=='/lua/ui/game/worldview.lua' then return {GetWorldViews=function() return {main=view} end} end
             error(path)
           end
@@ -384,7 +392,7 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_tabbed_panel_above_world_and_inside_screen(self):
         self.assertGreater(self.ev('overlay.Depth()'),self.ev('view.Depth()'))
-        self.assertGreater(self.ev('overlay.Left()'),1200)
+        self.assertGreater(self.ev('overlay.Left()'),1000)
         self.assertLess(self.ev('overlay.Right()'),1568)
         self.assertLess(self.ev('overlay.Bottom()'),882)
 
@@ -550,11 +558,30 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_visibility_button_has_one_horizontal_anchor_and_small_hitbox(self):
         self.runlua("""local c=buttons['Squad Manager']
-          assert(c.Left()>=overlay.Left() and c.Right()<=overlay.Right())
           assert(c.Right()-c.Left()==c.Width() and c.Width()<=120)
+          assert(c.Left()>=0 and c.Right()<=frame.Width())
           dispatch(100,c.Top()+3,{Type='ButtonPress',Modifiers={Left=true}})
         """)
         self.assertEqual(self.ev('stockEvents'),1)
+
+    def test_dragging_button_moves_panel_and_panel_opens_away_from_edge(self):
+        # The visibility button is draggable. Dragging it to the left half of
+        # the screen makes the panel open to the RIGHT of the button; dragging
+        # it to the right half makes the panel open to the LEFT.
+        self.runlua("""local c=buttons['Squad Manager']
+          -- Default: button is at the right edge, panel opens LEFT.
+          assert(overlay.Right()<=c.Left())
+          -- Start a drag from the button's position.
+          local mx,my=c.Left(),c.Top()
+          local drag=c:HandleEvent({Type='ButtonPress',Modifiers={Left=true},MouseX=mx,MouseY=my})
+          assert(drag and drag.OnMove)
+          -- Drag the button to near the left edge (screen x=100).
+          drag:OnMove(100, my)
+          drag:OnRelease(100, my)
+          -- Button moved to the left half; panel now opens to the RIGHT.
+          assert(c.Left()<frame.Width()*0.5)
+          assert(overlay.Left()>=c.Right())
+        """)
 
     def test_inactive_tabs_hide_every_descendant_including_labels_and_scrollbars(self):
         self.runlua("""assert(lists[1].hidden and lists[1].bar.hidden and lists[1].arrow.hidden)
