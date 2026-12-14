@@ -74,8 +74,8 @@ class DurableAcrossSyncResetTests(unittest.TestCase):
             local snap=Runtime.New -- use stable addressed id; no mutation needed
             Request(Runtime,1,'plans_save',{},nil,{groupId=1,expectedRevision=0,requestId=i,plans={}})
           end
-          local replies=Sync.SquadAssemblyPlaytest.replies
+          local replies=Sync.SquadAssemblyPlaytest.armies[1].replies
           assert(table.getn(replies)==8 and replies[1].requestId==13 and replies[8].requestId==20)
           Sync={}; now=1000; Request(Runtime,1,'focus',{root})
-          assert(table.getn(Sync.SquadAssemblyPlaytest.replies)==8)
+          assert(table.getn(Sync.SquadAssemblyPlaytest.armies[1].replies)==8)
         ''')

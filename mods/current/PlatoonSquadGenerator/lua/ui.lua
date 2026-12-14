@@ -117,32 +117,34 @@ end
 local function Arm(action)
     S.armed=action; S.notice:SetText(T('pick',{T(action)}))
 end
-function Update(payload)
-    if not S.panel or not payload or payload.army~=GetFocusArmy() then return end
+-- Multiplayer: the Sync payload is keyed by army. Each client's UI extracts
+-- only its own army's data. The old single-army format (payload.army=X) is
+-- still accepted so test mocks that don't use the armies table keep working.
+local function ApplyData(data, army)
     -- More than one sim action can publish in a tick. Process durable save
     -- replies before the last periodic/passive snapshot replaces the envelope.
-    for _,reply in ipairs(payload.replies or {}) do Update(reply) end
+    for _,reply in ipairs(data.replies or {}) do ApplyData(reply, army) end
     -- A late acknowledgement from a discarded/timed-out request must not
     -- switch groups or replace a newer draft. Periodic snapshots carry no ID.
-    if payload.requestId and (not S.pendingSave or payload.requestId~=S.pendingSave.id) then return end
-    if S.pendingSave and payload.requestId==S.pendingSave.id and payload.snapshot and payload.snapshot.id~=S.pendingSave.group then
+    if data.requestId and (not S.pendingSave or data.requestId~=S.pendingSave.id) then return end
+    if S.pendingSave and data.requestId==S.pendingSave.id and data.snapshot and data.snapshot.id~=S.pendingSave.group then
         S.pendingSave=false; S.notice:SetText(T('group_unavailable')); return
     end
-    S.groups=payload.groups or S.groups
-    if S.dirty and payload.snapshot and payload.snapshot.id~=S.draftGroup then
+    S.groups=data.groups or S.groups
+    if S.dirty and data.snapshot and data.snapshot.id~=S.draftGroup then
         S.followRetry=true; S.notice:SetText(T('dirty')); return
     end
-    if payload.snapshot and payload.snapshot.id~=S.snapshot.id then S.factoryOffset=0 end
-    S.snapshot=payload.snapshot or S.snapshot
-    S.groups=payload.groups or S.groups
+    if data.snapshot and data.snapshot.id~=S.snapshot.id then S.factoryOffset=0 end
+    S.snapshot=data.snapshot or S.snapshot
+    S.groups=data.groups or S.groups
     if S.openingGroup and S.snapshot.id==S.openingGroup then S.tab='overview'; S.openingGroup=false end
-    if S.openingGroup and payload.message then
-        if payload.message.key=='opened' and S.snapshot.id==S.openingGroup then S.tab='overview'; S.openingGroup=false
-        elseif payload.message.key=='group_unavailable' or payload.message.key=='revision_conflict' then S.openingGroup=false end
+    if S.openingGroup and data.message then
+        if data.message.key=='opened' and S.snapshot.id==S.openingGroup then S.tab='overview'; S.openingGroup=false
+        elseif data.message.key=='group_unavailable' or data.message.key=='revision_conflict' then S.openingGroup=false end
     end
-    if payload.message and payload.message.key=='m05' then S.tab=(S.snapshot.total or 0)==0 and 'squads' or 'route_tab' end
-    if S.pendingSave and payload.requestId==S.pendingSave.id then
-        local key=payload.message and payload.message.key
+    if data.message and data.message.key=='m05' then S.tab=(S.snapshot.total or 0)==0 and 'squads' or 'route_tab' end
+    if S.pendingSave and data.requestId==S.pendingSave.id then
+        local key=data.message and data.message.key
         if key=='plans_saved' or key=='plans_pending' or key=='plans_deleted' then
             if S.pendingSave.group==S.snapshot.id then
                 S.draftRevision=S.snapshot.revision
@@ -150,7 +152,7 @@ function Update(payload)
             end
         end
         S.pendingSave=false
-    elseif not S.pendingSave and payload.message and payload.message.key=='squads_cleared' then S.dirty=false end
+    elseif not S.pendingSave and data.message and data.message.key=='squads_cleared' then S.dirty=false end
     if S.draftGroup~=S.snapshot.id then
         S.confirmClearGroup=false; S.confirmRemoveGroup=false
         S.draftGroup=S.snapshot.id; S.dirty=false; S.planIndex=1
@@ -160,22 +162,34 @@ function Update(payload)
         S.addAfterEnable=false
         if table.getn(S.draft)==0 then table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.dirty=true end
         S.planIndex=1
-    elseif S.addAfterEnable and payload.message and not S.snapshot.id then S.addAfterEnable=false end
+    elseif S.addAfterEnable and data.message and not S.snapshot.id then S.addAfterEnable=false end
     S.Render()
-    for _,item in ipairs({{name='markers',layer=S.markers,data=S.snapshot},{name='counters',layer=S.counters,data=payload.counters or {}}}) do
+    for _,item in ipairs({{name='markers',layer=S.markers,data=S.snapshot},{name='counters',layer=S.counters,data=data.counters or {}}}) do
         if not item.layer.psgDisabled then
-            local ok,err=pcall(item.layer.Update,item.layer,item.data,payload.army)
+            local ok,err=pcall(item.layer.Update,item.layer,item.data,army)
             if not ok then item.layer.psgDisabled=true; pcall(item.layer.Clear,item.layer); WARN('[PSG_PLAYTEST_UI] ' .. item.name .. '_disabled: ' .. tostring(err)) end
         end
     end
-    if payload.message then
-        S.notice:SetText(S.L.Message(payload.message,S.language))
-        LOG('[PSG_PLAYTEST_UI] response=' .. tostring(payload.message.key))
-        if payload.message.key=='production_unresolved' then S.refusedProduction=S.snapshot and S.snapshot.id
-        elseif payload.message.key=='production_started' or payload.message.key=='production_stopped' then
+    if data.message then
+        S.notice:SetText(S.L.Message(data.message,S.language))
+        LOG('[PSG_PLAYTEST_UI] response=' .. tostring(data.message.key))
+        if data.message.key=='production_unresolved' then S.refusedProduction=S.snapshot and S.snapshot.id
+        elseif data.message.key=='production_started' or data.message.key=='production_stopped' then
             S.refusedProduction=false; S.armUnresolved=false
         end
     end
+end
+function Update(payload)
+    if not S.panel or not payload then return end
+    local myArmy=GetFocusArmy()
+    local data
+    if payload.armies then
+        data=payload.armies[myArmy]
+    elseif payload.army==myArmy then
+        data=payload
+    end
+    if not data then return end
+    ApplyData(data, myArmy)
 end
 function Create(metadata)
     if S.panel then return end

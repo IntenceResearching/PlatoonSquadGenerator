@@ -161,13 +161,13 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         self.lua.execute((MOD/'lua/service.lua').read_text())
         self.runlua("""__blueprints={[3699]={BlueprintId='tank',CategoriesHash={MOBILE=true}}}
           Request(Runtime,1,'power',{root})
-          assert(Sync.SquadAssemblyPlaytest.snapshot.catalogue[1]=='tank')
+          assert(Sync.SquadAssemblyPlaytest.armies[1].snapshot.catalogue[1]=='tank')
           local original=Runtime.New
           function Runtime.New() error('not used') end
           -- A non-catalogue status failure must also surface to the player.
           function root:GetBlueprint() error('status probe') end
           Request(Runtime,1,'focus',{root})
-          assert(Sync.SquadAssemblyPlaytest.message.key=='status_unavailable')
+          assert(Sync.SquadAssemblyPlaytest.armies[1].message.key=='status_unavailable')
         """)
 
     def test_repeated_dispatch_has_fixed_buffer_and_linear_metrics_queries(self):
