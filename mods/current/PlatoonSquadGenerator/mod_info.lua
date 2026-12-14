@@ -1,6 +1,6 @@
 name = "Platoon Squad Generator"
-uid = "platoon_squad_generator_39"
-version = 39
+uid = "platoon_squad_generator_40"
+version = 40
 author = "MacJoystick"
 copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
 github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"

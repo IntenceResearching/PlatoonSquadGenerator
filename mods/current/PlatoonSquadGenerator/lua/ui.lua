@@ -365,7 +365,9 @@ function Create(metadata)
     Size(page,S.editorWide and 664 or 344,350)
     Text(page,T('icon_editor_hint'),4,0,11)
     S.unitCells={}; S.tierButtons={}; S.catalogueTier='ALL'; S.gridOffset=0
-    S.gridSlots=S.editorWide and 18 or 12
+    -- Narrow: 6 slots (one row) so the composition icon strip fits below.
+    -- Wide: 18 slots (three rows) alongside the right panel.
+    S.gridSlots=S.editorWide and 18 or 6
     local function ChangeUnit(bp,delta)
         if not bp then S.notice:SetText(T('select_type_first')); return end
         -- With no squad at all, the first click on a unit used to be a dead end
@@ -418,7 +420,7 @@ function Create(metadata)
         S.unitCells[index]=slot
     end
     for i=1,S.gridSlots do UnitCell(i) end
-    local navY=S.editorWide and 216 or 164
+    local navY=S.editorWide and 216 or 114
     Button(page,'catalogue_previous',4,navY,62,function() S.gridOffset=math.max(0,S.gridOffset-S.gridSlots); S.Render() end)
     Button(page,'catalogue_next',74,navY,62,function()
         if S.gridOffset+S.gridSlots<table.getn(S.filteredCatalogue or {}) then S.gridOffset=S.gridOffset+S.gridSlots end
@@ -427,11 +429,40 @@ function Create(metadata)
     S.catalogueStatus=Text(page,'',145,navY+6,11)
     S.Layout.SetWidth(S.catalogueStatus,180); S.catalogueStatus:SetNewClipToWidth(true)
     local listX=S.editorWide and 360 or 4
-    S.planList=List(page,listX,S.editorWide and 22 or 194,S.editorWide and 284 or 320,S.editorWide and 218 or 50,'plan_list')
+    -- Compact plan selector: one short row per plan (number + repeat + total),
+    -- no unit names — the composition icons below show what is in each squad.
+    S.planList=List(page,listX,S.editorWide and 22 or 138,S.editorWide and 284 or 320,S.editorWide and 36 or 22,'plan_list')
     S.planList.OnClick=function(self,row)
         if not S.draft[row+1] then return end
         S.confirmDelete=false; S.planIndex=row+1; S.Render()
     end
+    -- Composition icon strip: shows the selected plan's units as icons with
+    -- count badges, wrapping to the next row based on the strip width. This
+    -- replaces the long text rows that drove off the side of the panel.
+    S.compLabel=Text(page,T('composition_strip_label'),listX,S.editorWide and 62 or 164,11)
+    local compStripY=S.editorWide and 80 or 182
+    local compStripW=S.editorWide and 284 or 320
+    local compStripH=S.editorWide and 168 or 66
+    local compCellW,compCellH=40,38
+    S.compCols=math.floor(compStripW/compCellW)
+    S.compRows=math.floor(compStripH/compCellH)
+    S.compSlots=S.compCols*S.compRows
+    S.compositionCells={}
+    local function CompCell(index)
+        local slot={}
+        local col=math.mod(index-1,S.compCols)
+        local row=math.floor((index-1)/S.compCols)
+        slot.button=S.Bitmap(page); Size(slot.button,36,34)
+        Place(slot.button,page,listX+col*compCellW,compStripY+row*compCellH)
+        slot.button.Depth:Set(depth+4); slot.button:DisableHitTest()
+        slot.border=S.Bitmap(slot.button); Size(slot.border,36,34); Place(slot.border,slot.button,0,0)
+        slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
+        slot.image=S.Bitmap(slot.button); Size(slot.image,32,30); Place(slot.image,slot.button,2,2)
+        slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
+        slot.count=Text(slot.button,'',2,18,11); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
+        S.compositionCells[index]=slot
+    end
+    for i=1,S.compSlots do CompCell(i) end
     local actionY=S.editorWide and 250 or 252
     Button(page,'add_plan',listX,actionY,106,function()
         if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
@@ -669,12 +700,32 @@ function Create(metadata)
         Rows(S.summary,lines)
         local rows={}
         for i,plan in ipairs(S.draft) do
-            local parts={}
-            for _,item in ipairs(plan.items) do table.insert(parts,Name(item.blueprint) .. ' x' .. item.count) end
-            table.insert(rows,(i==S.planIndex and '> ' or '  ') .. tostring(i) .. '. ' .. (table.getn(parts)>0 and table.concat(parts,' / ') or T('empty_plan')) .. '  [x' .. plan.repeats .. ']')
+            local n=0; for _,item in ipairs(plan.items or {}) do n=n+item.count end
+            local mark=(i==S.planIndex and '> ' or '  ')
+            local text='#' .. tostring(i) .. ' [x' .. tostring(plan.repeats or 1) .. ']'
+            if n>0 then text=text .. '  ' .. tostring(n) .. 'u'
+            else text=text .. '  ' .. T('empty_plan') end
+            table.insert(rows, mark .. text)
         end
         Rows(S.planList,rows)
         S.RenderGrid()
+        -- Composition icon strip: populate from the selected plan's items,
+        -- wrapping across S.compCols columns. Cells beyond the item count
+        -- are hidden. If a plan has more types than S.compSlots, the excess
+        -- is clipped (max 32 types, strip holds 16 narrow / 28 wide).
+        local compItems=Plan() and Plan().items or {}
+        for i,slot in ipairs(S.compositionCells or {}) do
+            local item=compItems[i]
+            slot.button:ApplyFunction(function(c) c.psgHidden=not item end)
+            if item then
+                local path=S.IconPath(item.blueprint)
+                if path~=slot.path then slot.image:SetTexture(path); slot.path=path end
+                slot.count:SetText(tostring(item.count))
+                slot.border:SetSolidColor('ff469eae')
+            else
+                slot.count:SetText('')
+            end
+        end
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
         S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))
         -- Single source of truth: s.route, which runtime fills from self:Route(g)

@@ -423,6 +423,8 @@ L.ru.cycle_on='Повтор списка: ВКЛ'; L.en.cycle_on='List cycle: ON
 L.ru.cycle_off='Повтор списка: ВЫКЛ'; L.en.cycle_off='List cycle: OFF'
 L.ru.probe_label='Тест формации (выделите юнитов)'
 L.en.probe_label='Formation probe (select units)'
+L.ru.composition_strip_label='Состав выбранного сквада'
+L.en.composition_strip_label='Selected squad composition'
 L.ru.probe_flat='Ровно'; L.en.probe_flat='Flat'
 L.ru.probe_blocked='Преграда'; L.en.probe_blocked='Block'
 L.ru.probe_stop='Стоп'; L.en.probe_stop='Stop'
