@@ -595,15 +595,16 @@ function Methods:Radius(g)
     -- to. The old formula (10 + sqrt(n) * 3, clamped to 24..48) was written for
     -- the size-dependent spacing that RallySlot no longer uses: it promised up
     -- to 48 m while the formation was 16-32 m across.
-    local n = 0
-    for _, entry in ipairs(g.template) do n = n + entry.count end
+    local n = self:GridCapacity(g)
     if n <= 1 then return 0 end
-    local left, ring = n - 1, 1
-    while left > 0 do
-        left = left - 6 * ring
-        if left > 0 then ring = ring + 1 end
-    end
-    return SLOT_SPACING_M * ring
+    -- Furthest grid corner from the rally, i.e. half the diagonal of the grid.
+    -- This is the radius that actually contains every slot, which is what the
+    -- "unit is near the rally" diagnostic needs; the ring version reported the
+    -- outer ring's radius and had no meaning for a rectangular layout.
+    local cols, rows = self:GridShape(n)
+    local w = (cols - 1) * SLOT_SPACING_M
+    local h = (rows - 1) * SLOT_SPACING_M
+    return math.sqrt(w * w + h * h) / 2
 end
 -- Rally assembly slots. Units are driven to the rally point by the mod itself,
 -- so they must NOT all receive the same coordinate: the engine then stacks them
@@ -626,31 +627,64 @@ function Methods:FreeSlot(g, skip)
     while taken[index] do index = index + 1 end
     return index
 end
-function Methods:RallySlot(g, u, index)
-    if index <= 1 then return {g.rally[1], g.rally[2], g.rally[3]} end
-    -- Rings around the rally point: 6 slots on the first ring, 12 on the second,
-    -- 18 on the third. Spacing scales with the square root of the squad size so
-    -- a small squad stands tight and a large one does not overlap.
+-- Square grid around the rally point, filled row by row from the top-left.
+--
+-- Rings were tried first and rejected on measurement: the tier sizes 6/12/18
+-- mean the 20th unit needs a third tier at twice the radius, so a 20-unit squad
+-- spanned 48 m while a 12-unit one spanned 32 m - the formation jumped a whole
+-- step at 20 for no reason the player could see. A grid has no tiers: 20 units
+-- fill 5x4 and cover 32x24 m, which is 1.5x more compact and grows smoothly.
+--
+-- The grid is centred on the rally, so its middle sits on the rally point.
+--
+-- TRACKING CONTRACT (unchanged): a unit latches as arrived within
+-- SLOT_TOLERANCE_M of its own slot, so neighbours must stay more than
+-- 2 * SLOT_TOLERANCE_M apart. Grid neighbours are exactly SLOT_SPACING_M
+-- apart horizontally and vertically, and diagonal neighbours are
+-- SLOT_SPACING_M * sqrt(2) apart - both above 2 * 3 = 6 m.
+function Methods:GridShape(n)
+    -- cols >= rows, so the formation is wider than deep: a squad arriving from a
+    -- factory pad and then travelling along the route presents its front.
+    local cols = math.ceil(math.sqrt(n))
+    if cols < 1 then cols = 1 end
+    local rows = math.ceil(n / cols)
+    if rows < 1 then rows = 1 end
+    return cols, rows
+end
+-- How many slots the grid must hold. The template is NOT a reliable size: at
+-- takeover time a unit may be buffered before any plan exists, and a test or a
+-- partial import can leave a two-item template behind while twelve units are
+-- already waiting. Sizing the grid from the template alone made every slot
+-- collapse onto the rally point. Use whichever is larger, template or buffer,
+-- so a slot is always unique for the units actually present.
+function Methods:GridCapacity(g)
     local n = 0
-    for _, entry in ipairs(g.template) do n = n + entry.count end
-    -- Spacing is the fixed SLOT_SPACING_M, not a function of the squad size.
-    -- It used to grow with sqrt(n) up to 15 m, which stretched a large squad
-    -- far beyond the native formation the player sees when units simply roll
-    -- up to a rally point. The pairwise minimum-distance guarantee below is
-    -- measured with the same constant the slots are built from.
-    local spacing = SLOT_SPACING_M
-    local remaining = index - 1
-    local ring = 1
-    while true do
-        local perRing = 6 * ring
-        if remaining <= perRing then
-            local angle = (remaining - 1) * (2 * math.pi / perRing)
-            local r = spacing * ring
-            return {g.rally[1] + math.cos(angle) * r, g.rally[2], g.rally[3] + math.sin(angle) * r}
-        end
-        remaining = remaining - perRing
-        ring = ring + 1
+    for _, entry in ipairs(g.template) do n = n + (entry.count or 0) end
+    if size(g.units) > n then n = size(g.units) end
+    -- Slots are requested one past the highest live index, so reserve that too.
+    for _, e in ipairs(g.units) do
+        if type(e.slot) == 'number' and e.slot > n then n = e.slot end
     end
+    if n < 1 then n = 1 end
+    return n
+end
+function Methods:RallySlot(g, u, index)
+    local n = self:GridCapacity(g)
+    if index > n then n = index end
+    local cols, rows = self:GridShape(n)
+    -- Slot indices are 1-based and assigned by FreeSlot in ascending order, so
+    -- index - 1 maps straight onto row-major grid order.
+    local i = index - 1
+    if i < 0 then i = 0 end
+    if i > n - 1 then i = n - 1 end
+    local row = math.floor(i / cols)
+    local col = math.mod(i, cols)
+    local spacing = SLOT_SPACING_M
+    -- Centre on the rally point; half-cells are kept so the grid stays
+    -- symmetric rather than biased towards one corner.
+    local x = (col - (cols - 1) / 2) * spacing
+    local z = (row - (rows - 1) / 2) * spacing
+    return {g.rally[1] + x, g.rally[2], g.rally[3] + z}
 end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
@@ -836,7 +870,23 @@ function Methods:TickGroup(g)
         g.lastReadiness=GetGameTick()
         local parts={}
         for _,t in ipairs(g.template) do table.insert(parts,t.blueprint .. ':' .. tostring(counts[t.blueprint] or 0) .. '/' .. tostring(t.count)) end
-        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',') .. ' radius=' .. tostring(self:Radius(g)))
+        -- The geometry line exists because two releases could not be told apart
+        -- from the log: radius=24 was a valid reading for a 20-unit ring squad
+        -- in BOTH the 11 m and the 8 m versions, so a player reporting "the
+        -- spacing did not change" could not be confirmed or refuted from logs.
+        -- Report the layout shape and the measured extent instead.
+        local cap = self:GridCapacity(g)
+        local cols, rows = self:GridShape(cap)
+        local extentW, extentH = 0, 0
+        if cols > 1 then extentW = (cols - 1) * SLOT_SPACING_M end
+        if rows > 1 then extentH = (rows - 1) * SLOT_SPACING_M end
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',')
+            .. ' radius=' .. tostring(self:Radius(g))
+            .. ' layout=grid'
+            .. ' cells=' .. tostring(cols) .. 'x' .. tostring(rows)
+            .. ' extent=' .. tostring(extentW) .. 'x' .. tostring(extentH)
+            .. ' grip=' .. tostring(SLOT_SPACING_M)
+            .. ' tol=' .. tostring(SLOT_TOLERANCE_M))
     end
     for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
     -- No re-check needed: the keep loop above already released any unit whose

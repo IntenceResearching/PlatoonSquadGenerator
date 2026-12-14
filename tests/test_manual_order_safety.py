@@ -226,11 +226,11 @@ class ManualOrderSafetyTests(unittest.TestCase):
         for i in range(1, 17):
             xs.append(self.ev('g.units[%d].slotPos[1]' % i))
             zs.append(self.ev('g.units[%d].slotPos[3]' % i))
-        # 16 units used to straddle ~49 m. At 8 m spacing they occupy two rings
-        # and span 32 m; the old <= 60 m bound never would have caught that the
-        # squad was still twice the size of the engine's own formation.
-        self.assertLess(max(xs) - min(xs), 36.0, 'assembly must not sprawl')
-        self.assertLess(max(zs) - min(zs), 36.0, 'assembly must not sprawl')
+        # 16 units a grid at 8 m spacing spans 5 cols x 4 rows = 32 x 24 m. The
+        # old <= 60 m bound never would have caught that the squad was still
+        # twice the size of the engine's own formation (49 m across).
+        self.assertLess(max(xs) - min(xs), 33.0, 'assembly must not sprawl')
+        self.assertLess(max(zs) - min(zs), 33.0, 'assembly must not sprawl')
         nearest = min(
             ((xs[i]-xs[j])**2 + (zs[i]-zs[j])**2) ** 0.5
             for i in range(16) for j in range(i+1, 16)
@@ -245,6 +245,87 @@ class ManualOrderSafetyTests(unittest.TestCase):
         self.runlua('a.pos={80,0,80}; a.q={}; now=now+50; rt:Tick()')
         self.assertIsNone(self.ev('g.units[1].arrived'))
         self.assertGreaterEqual(self.ev('g.units[1].reissues or 0'), 1)
+
+    def test_the_squad_forms_a_rectangular_grid_not_a_ring(self):
+        # v32 sized a ring by tiers of 6/12/18 slots, so the 20th unit jumped to
+        # a third tier and a 20-unit squad spanned 48 m - no better than the
+        # 11 m-spaced v31 despite the tighter step. A grid has no tiers.
+        self.runlua("""
+          setup()
+          for i=1,20 do
+            local u=make(900+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick()
+        """)
+        self.assertEqual(self.ev('table.getn(g.units)'), 20)
+        xs, zs = [], []
+        for i in range(1, 21):
+            xs.append(self.ev('g.units[%d].slotPos[1]' % i))
+            zs.append(self.ev('g.units[%d].slotPos[3]' % i))
+        # 20 units fit 5 x 4 at 8 m: 32 m wide, 24 m deep.
+        self.assertAlmostEqual(max(xs) - min(xs), 32.0, places=1)
+        self.assertAlmostEqual(max(zs) - min(zs), 24.0, places=1)
+        # Exactly the 20 distinct cells of the grid, no more and no fewer.
+        cells = set((round(x, 2), round(z, 2)) for x, z in zip(xs, zs))
+        self.assertEqual(len(cells), 20)
+        # And every one of them is a multiple of the spacing off the rally.
+        for x, z in zip(xs, zs):
+            self.assertAlmostEqual((x - 50.0) % 8.0, 0.0, places=1)
+
+    def test_a_grid_stays_unique_when_the_template_is_smaller_than_the_squad(self):
+        # Regression: sizing the grid from g.template alone collapsed every slot
+        # onto the rally when more units were buffered than the plan described.
+        # That is the real in-game case: units reach the rally before (or with a
+        # much smaller) plan, and the template held 2 items while 12 units were
+        # already waiting.
+        self.runlua("""
+          setup()
+          for i=1,12 do
+            local u=make(950+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          g.template={{blueprint='tank',count=2}}
+          now=30; rt:Tick()
+          n_template = 0
+          for _,e in ipairs(g.template) do n_template = n_template + e.count end
+        """)
+        self.assertEqual(self.ev('table.getn(g.units)'), 12)
+        # The template really is smaller - that is what makes the case hard.
+        self.assertEqual(self.ev('n_template'), 2)
+        coords = set()
+        for i in range(1, 13):
+            coords.add((round(self.ev('g.units[%d].slotPos[1]' % i), 2),
+                        round(self.ev('g.units[%d].slotPos[3]' % i), 2)))
+        self.assertEqual(len(coords), 12, 'every unit needs its own cell')
+
+
+    def test_the_log_reports_the_layout_so_two_releases_are_distinguishable(self):
+        # Two releases could not be told apart from a log: radius=24 was valid
+        # for a 20-unit ring in BOTH the 11 m and the 8 m versions. The player
+        # reported "the spacing did not change" and the log could not settle it.
+        # The geometry line now states the shape, cell count and extent.
+        self.runlua("""
+          setup()
+          capture={}
+          LOG=function(s) table.insert(capture, tostring(s)) end
+          for i=1,20 do
+            local u=make(900+i,false); u.bp='tank'; u.pos={30,0,20}
+            root:Event('start',u); root:Event('built',u)
+          end
+          now=30; rt:Tick()
+          hit=nil
+          for _,s in ipairs(capture) do
+            if s and string.find(s,'layout=') then hit=s end
+          end
+        """)
+        line = self.ev('hit')
+        self.assertIsNotNone(line, 'the geometry line must be logged')
+        self.assertIn('layout=grid', line)
+        self.assertIn('cells=5x4', line)
+        self.assertIn('extent=32x24', line)
+        self.assertIn('grip=8', line)
+        self.assertIn('tol=3', line)
 
 
 class SlotSpacingContractTests(unittest.TestCase):
@@ -283,3 +364,4 @@ class SlotSpacingContractTests(unittest.TestCase):
         self.assertGreaterEqual(self._constant('SLOT_SPACING_M'), 5.5,
                                 'going below the engine grid would tighten the '
                                 'arrival band past what a vehicle body allows')
+

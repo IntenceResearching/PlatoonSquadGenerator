@@ -344,9 +344,18 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('rt:Snapshot(1).step'),'step_running')
 
     def test_existing_rally_relocation_preserves_old_unit_orders(self):
-        self.runlua("setup(); a=build(root,101); now=30; rt:Tick(); action('rally',{}, {80,0,80})")
+        # The point is that the unit's own order is not rewritten when the rally
+        # moves, not that the order keeps one particular x. The exact coordinate
+        # now depends on the slot layout: the squad forms a grid centred on the
+        # rally, so slot 1 is offset from the centre instead of sitting on it.
+        self.runlua("setup(); a=build(root,101); now=30; rt:Tick()")
+        issued = self.ev('a.q[1].x')
+        self.assertIsNotNone(issued, 'the unit must have been given an order')
+        self.runlua("action('rally',{}, {80,0,80})")
         self.assertEqual(self.ev('g.rally[1]'),80)
-        self.assertEqual(self.ev('a.q[1].x'),50)
+        # Same order as before the relocation: nothing was re-issued to x=80.
+        self.assertEqual(self.ev('a.q[1].x'), issued)
+        self.assertNotEqual(self.ev('a.q[1].x'), 80)
         self.assertEqual(self.ev('table.getn(g.units)'),0)
 
     def test_bind_root_and_assistant_then_repeat_is_idempotent(self):
