@@ -76,6 +76,12 @@ end
 -- Re-issue cadence for a unit that stopped short of its slot. Without a cooldown
 -- the three allowed retries burned in three consecutive ticks and the unit was
 -- accepted while still driving.
+-- Upper bound on the number of slots LogGeometry will scan pairwise. 256 units
+-- is already far beyond any squad the factory produces; the bound exists so an
+-- abnormal buffer cannot stall a tick, and when it is hit the log says
+-- gap=skipped rather than printing a number that is not the real minimum.
+local LOG_GEOMETRY_MAX_UNITS = 256
+
 local REISSUE_COOLDOWN_TICKS = 40
 local MAX_REISSUES = 6
 -- How long an unmatched build start may take to show up after its native
@@ -760,44 +766,43 @@ function Methods:LogGeometry(g)
         end
     end
     -- Closest gap between two issued slots: the number the tracking contract is
-    -- actually about. A review pointed out that the previous O(n^2) pairwise
-    -- scan costs 130 816 comparisons for a full 512-unit buffer, per sample, per
-    -- group. Slots are distinct grid cells at most SLOT_SPACING_M apart per
-    -- step, so only NEAR pairs can beat the current minimum: bucket by cell and
-    -- compare neighbours within a 2-cell radius, which is O(n).
+    -- actually about.
     --
-    -- The bucket key is the slot quantised to a cell, so two slots in the same
-    -- or adjacent cells are compared. Anything farther apart is, by
-    -- construction, at least SLOT_SPACING_M away and cannot lower the minimum.
-    local buckets = {}
+    -- This is an EXACT pairwise minimum, not an approximation. A bucketed
+    -- neighbour scan was tried first because a review measured 130 816
+    -- comparisons for a 512-unit buffer, but the same review then found the
+    -- hole in it: a sparse buffer (two slots 16 m apart, the rest dispatched)
+    -- has no neighbouring pair, so the scan reported gap=-1 while the real
+    -- minimum was 16. A diagnostic that silently reports "unknown" is worse than
+    -- a slow one, and claiming it was exact was overreach.
+    --
+    -- Measured on the mock: 18 ms for 512 units, 0.1 ms for 20. LogGeometry is
+    -- rate-limited to one sample per 100 ticks per group, so the realistic cost
+    -- is negligible; see LOG_GEOMETRY_MAX_UNITS for the bound that keeps a
+    -- pathological buffer from stalling a tick.
     local gap = -1
-    local cell = SLOT_SPACING_M
-    local function key(kx, kz) return tostring(kx) .. ':' .. tostring(kz) end
-    local slots = {}
+    local gapExact = true
+    local total = 0
     for _, e in ipairs(g.units) do
         local p = e.slotPos
-        if type(p) == 'table' and type(p[1]) == 'number' and type(p[3]) == 'number' and g.rally then
-            local kx = math.floor((p[1] - g.rally[1]) / cell + 0.5)
-            local kz = math.floor((p[3] - g.rally[3]) / cell + 0.5)
-            table.insert(slots, {kx = kx, kz = kz, x = p[1], z = p[3]})
-            local k = key(kx, kz)
-            if not buckets[k] then buckets[k] = {} end
-            table.insert(buckets[k], size(slots))
+        if type(p) == 'table' and type(p[1]) == 'number' and type(p[3]) == 'number' then
+            total = total + 1
         end
     end
-    for i = 1, size(slots) do
-        local a = slots[i]
-        for dx = -1, 1 do
-            for dz = -1, 1 do
-                local list = buckets[key(a.kx + dx, a.kz + dz)]
-                if list then
-                    for _, j in ipairs(list) do
-                        if j > i then
-                            local b = slots[j]
-                            local ex, ez = a.x - b.x, a.z - b.z
-                            local d = math.sqrt(ex * ex + ez * ez)
-                            if gap < 0 or d < gap then gap = d end
-                        end
+    if total > LOG_GEOMETRY_MAX_UNITS then
+        -- Report the search as skipped instead of an approximate number that
+        -- looks exact. The contract flag stays clear because nothing was found.
+        gapExact = false
+    else
+        for i = 1, size(g.units) do
+            local a = g.units[i].slotPos
+            if type(a) == 'table' and type(a[1]) == 'number' then
+                for j = i + 1, size(g.units) do
+                    local b = g.units[j].slotPos
+                    if type(b) == 'table' and type(b[1]) == 'number' then
+                        local dx, dz = a[1] - b[1], a[3] - b[3]
+                        local d = math.sqrt(dx * dx + dz * dz)
+                        if gap < 0 or d < gap then gap = d end
                     end
                 end
             end
@@ -815,7 +820,8 @@ function Methods:LogGeometry(g)
         .. ' layout=grid cols=' .. tostring(SLOT_GRID_COLS)
         .. ' extent=' .. tostring(extentW) .. 'x' .. tostring(extentH)
         .. ' radius=' .. tostring(worst)
-        .. ' gap=' .. tostring(gap)
+        .. ' gap=' .. (gapExact and tostring(gap) or 'skipped')
+        .. ' gap_exact=' .. tostring(gapExact)
         .. ' grip=' .. tostring(SLOT_SPACING_M)
         .. ' tol=' .. tostring(SLOT_TOLERANCE_M)
         .. (gap >= 0 and gap <= 2 * SLOT_TOLERANCE_M and ' CONTRACT_VIOLATION' or ''))

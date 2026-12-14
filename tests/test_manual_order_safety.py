@@ -688,3 +688,113 @@ class CentreOutGrowthTests(unittest.TestCase):
         self.assertEqual(self.ev('checked'), 5)
         self.assertEqual(self.ev('mismatches'), 0,
                          'bucketed gap disagrees with the exact pairwise minimum')
+
+    def test_a_sparse_buffer_still_reports_the_real_gap(self):
+        # The hole a review found in v35: the bucketed scan only compared slots
+        # within one cell, so two distant slots (the normal state after part of
+        # the squad has been dispatched) had no neighbouring pair at all and the
+        # line said gap=-1 while the real minimum was 16 m.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          capture={}
+          LOG=function(s) table.insert(capture, tostring(s)) end
+          g.units[1]={slotPos={50,0,50}}
+          g.units[2]={slotPos={66,0,50}}
+          g.lastGeometry=nil
+          rt:LogGeometry(g)
+          hit=nil
+          for _,s in ipairs(capture) do if string.find(s,'formation') then hit=s end end
+        ''')
+        line = self.ev('hit')
+        self.assertIsNotNone(line)
+        self.assertIn('slots=2', line)
+        self.assertIn('gap=16', line, 'two slots 16 m apart must report gap=16, not -1')
+        self.assertIn('gap_exact=true', line)
+
+    def test_a_single_slot_reports_an_unknown_gap_not_a_wrong_one(self):
+        # With one slot there is no pair at all. The exact value is undefined,
+        # and "skipped"/-1 with gap_exact=true is the honest answer; what matters
+        # is that it does not claim a distance that does not exist.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          capture={}
+          LOG=function(s) table.insert(capture, tostring(s)) end
+          g.units[1]={slotPos={50,0,50}}
+          g.lastGeometry=nil
+          rt:LogGeometry(g)
+          hit=nil
+          for _,s in ipairs(capture) do if string.find(s,'formation') then hit=s end end
+        ''')
+        line = self.ev('hit')
+        self.assertIn('slots=1', line)
+        self.assertIn('gap=-1', line)
+        self.assertIn('gap_exact=true', line)
+
+    def test_the_gap_is_exact_for_scattered_slots_not_only_consecutive_ones(self):
+        # The v35 test only used slots filled 1..n, where a neighbouring pair
+        # always exists. Scatter a few slots from across the grid instead.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          capture={}
+          mismatches=0
+          checked=0
+          for _, picks in ipairs({{1,24,7},{3,18},{2,9,23,40}}) do
+            g.units={}
+            g.template={{blueprint='tank',count=40}}
+            for _,idx in ipairs(picks) do
+              g.units[#g.units+1]={slotPos=rt:RallySlot(g,nil,idx)}
+            end
+            g.lastGeometry=nil
+            LOG=function(s) table.insert(capture, tostring(s)) end
+            rt:LogGeometry(g)
+            local line=nil
+            for _,s in ipairs(capture) do if string.find(s,'formation') then line=s end end
+            capture={}
+            LOG=function(s) end
+            local reported=nil
+            if line then reported=tonumber(string.match(line,'gap=(%-?[%d%.]+)')) end
+            local exact=999
+            local n=table.getn(g.units)
+            for i=1,n do
+              for j=i+1,n do
+                local a=g.units[i].slotPos; local b=g.units[j].slotPos
+                local d=math.sqrt((a[1]-b[1])^2+(a[3]-b[3])^2)
+                if d<exact then exact=d end
+              end
+            end
+            checked=checked+1
+            if not reported or math.abs(reported-exact)>0.001 then mismatches=mismatches+1 end
+          end
+        ''')
+        self.assertEqual(self.ev('checked'), 3)
+        self.assertEqual(self.ev('mismatches'), 0,
+                         'gap was not the exact minimum for scattered slots')
+
+    def test_an_oversized_buffer_says_skipped_instead_of_guessing(self):
+        # Beyond the scan bound the line must not print a number that looks
+        # exact. It reports gap=skipped and gap_exact=false.
+        self.runlua('''
+          setup()
+          g.rally={50,0,50}
+          g.units={}
+          capture={}
+          LOG=function(s) table.insert(capture, tostring(s)) end
+          g.template={{blueprint='tank',count=300}}
+          for i=1,300 do
+            g.units[i]={slotPos=rt:RallySlot(g,nil,i)}
+          end
+          g.lastGeometry=nil
+          rt:LogGeometry(g)
+          hit=nil
+          for _,s in ipairs(capture) do if string.find(s,'formation') then hit=s end end
+        ''')
+        line = self.ev('hit')
+        self.assertIn('slots=300', line)
+        self.assertIn('gap=skipped', line)
+        self.assertIn('gap_exact=false', line)

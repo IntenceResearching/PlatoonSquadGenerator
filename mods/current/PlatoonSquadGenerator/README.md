@@ -1,4 +1,4 @@
-# Platoon Squad Generator · 35
+# Platoon Squad Generator · 36
 
 **Автор мода: [MacJoystick](https://github.com/IntenceResearching)** · [Репозиторий](https://github.com/IntenceResearching/PlatoonSquadGenerator) · [MIT](LICENSE)
 
@@ -27,7 +27,7 @@
 Шаг нельзя уменьшать бесконечно: юнит считается «на месте» в пределах 3 м от своего слота, поэтому соседние слоты обязаны быть дальше 6 м. Обе константы — `SLOT_SPACING_M` и `SLOT_TOLERANCE_M` в `lua/runtime.lua` — связаны этим условием, и тест `test_manual_order_safety.py` падает, если поменять одну без другой.
 
 В лог пишется строка геометрии по **фактическим** местам юнитов, ещё до проверки маршрута:
-`formation slots=20 layout=grid cols=5 extent=32x24 radius=22.6 gap=8 grip=8 tol=3`. Если минимальный зазор когда-нибудь дойдёт до `2 * tol`, в строке появится пометка `CONTRACT_VIOLATION`. Без этой строки две версии было не различить: `radius=24` был верным и для 11-метровых колец, и для 8-метровых.
+`formation target=slot slots=20 layout=grid cols=5 extent=32x24 radius=22.6 gap=8 gap_exact=true grip=8 tol=3`. Если минимальный зазор когда-нибудь дойдёт до `2 * tol`, в строке появится пометка `CONTRACT_VIOLATION`. Без этой строки две версии было не различить: `radius=24` был верным и для 11-метровых колец, и для 8-метровых.
 
 Игрок всегда главнее: любой ручной приказ освобождает юнита из сборки. Очередь игрока мод не чистит и не блокирует.
 
