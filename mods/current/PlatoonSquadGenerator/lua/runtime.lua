@@ -38,6 +38,14 @@ local UNMATCHED_GRACE_TICKS = 600
 -- Upper bound on waiting for IsCommandDone. Generous: a real batch of builds can
 -- take minutes, so this only catches a handle the engine never completes.
 local NATIVE_HANDLE_TIMEOUT_TICKS = 30000
+-- Staleness window for UI-side route observations. The UI polls the factory
+-- queue every ~1 second of real time and sends it via SimCallback. The sync
+-- layer adds further delay. The UI sends observedTick=GetGameTick() (the sim
+-- tick at UI frame time), so by the time the sim processes the callback the
+-- tick has advanced by a few ticks. 120 ticks (12 seconds at 10 ticks/s)
+-- covers frame polling + sync + processing latency generously. Observations
+-- older than this are considered stale and not used as a route source.
+local UI_ROUTE_STALE_TICKS = 120
 -- How long an issued build request may hold a deficit closed without any
 -- observed build start. Generous: a queued build behind others can legitimately
 -- take minutes, so this only catches requests the factory never picked up.
@@ -416,37 +424,34 @@ end
 function Methods:Route(g)
     local plan=g.plans[g.planIndex]
     local route = plan and plan.route or g.route
-    -- Editor route (mod's own waypoints): always current. When the player
-    -- clears it via action('clear'), g.route becomes empty and we fall through
-    -- to the native factory route.
+    -- Editor route (mod's own waypoints): always current.
     if route and size(route)>0 then return route end
-    -- Factory's live command queue: zero latency, same tick. PRIMARY source
-    -- for the native route. If the factory has route commands, they reflect
-    -- the current Patrol/Attack -- even if it changed one tick ago.
+    -- Factory's live command queue (sim-side): zero latency. In the real FAF
+    -- engine the factory's sim-side GetCommandQueue() may NOT contain patrol
+    -- commands even when a Patrol is set — FAF stores factory patrol
+    -- differently from unit command queues (game_28270268: sim queue was
+    -- readable but had no route commands, while the UI-side CaptureFactory
+    -- read 13 commands / route=12). So an empty sim queue does NOT prove the
+    -- route was deleted. We use it when it has commands, but we do NOT block
+    -- the fallback when it is empty.
     local factory=self:FactoryRoute(g)
     if factory and size(factory)>0 then
         g.nativeRouteCache=self:Copy(factory)
         return factory
     end
-    -- If the factory queue is READABLE but has no route commands (empty table,
-    -- not nil), the route was deleted. Do NOT fall back to stale sources
-    -- (baseline, old UI observation). The squad waits for a new route.
-    if factory ~= nil then
-        return route
-    end
-    -- Factory queue not readable (nil: factory dead/captured/etc.). Fall back
-    -- to other sources with known staleness.
-    -- UI observation: ~1s latency (frame polling + sync layer). Only if fresh.
+    -- UI observation: the UI reads the factory queue via GetUnitById (UserUnit),
+    -- which CAN see patrol commands the sim-side Unit:GetCommandQueue() does
+    -- not expose. ~1s latency (frame polling + sync). Accepted if the observed
+    -- tick is within the staleness window.
     local obs=g.nativeObservation
     if obs and obs.status=='ok' and size(obs.route)>0
-        and GetGameTick()-obs.observedTick<=30 then
+        and GetGameTick()-obs.observedTick<=UI_ROUTE_STALE_TICKS then
         g.nativeRouteCache=self:Copy(obs.route)
         return obs.route
     end
     -- Inherited unit queue (baseline): a snapshot captured at collection time.
     -- Does NOT reflect factory route changes made after the unit rolled off
-    -- the pad. Last resort -- freshness cannot be guaranteed within one tick.
-    -- The limitation is accepted because no fresher source is available.
+    -- the pad. Last resort.
     for _,e in ipairs(g.units) do
         if self:OwnedQueue(e.baseline) then
             local native, skipped=routeFromQueue(e.baseline, g.rally)
@@ -461,11 +466,31 @@ function Methods:Route(g)
         end
     end
     -- Post-dispatch reporting cache: only when the buffer is empty (all units
-    -- dispatched) and no fresh source has a route. Used by Snapshot/Route to
-    -- report what the dispatched squad was sent along. NEVER overrides fresh
-    -- data -- it is checked last, after every live source.
+    -- dispatched) and no fresh source has a route.
     if size(g.units)==0 and g.nativeRouteCache and size(g.nativeRouteCache)>0 then
         return g.nativeRouteCache
+    end
+    -- Diagnostic: log why no route was found, so a stuck squad is traceable.
+    -- Rate-limited to one line per 300 ticks per group.
+    local tick=GetGameTick()
+    if not g.lastNoRouteLog or tick-g.lastNoRouteLog>=300 then
+        g.lastNoRouteLog=tick
+        local factoryQ='nil'
+        if factory~=nil then factoryQ='readable_empty' end
+        local obsState='none'
+        if obs then
+            obsState=tostring(obs.status) .. '/route=' .. tostring(size(obs.route or {}))
+                .. '/age=' .. tostring(tick-(obs.observedTick or 0))
+        end
+        local baselineCount=0
+        for _,e in ipairs(g.units) do
+            if self:OwnedQueue(e.baseline) then baselineCount=baselineCount+1 end
+        end
+        LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=no_route_source'
+            .. ' factory_queue=' .. factoryQ
+            .. ' ui_observation=' .. obsState
+            .. ' baselines=' .. tostring(baselineCount)
+            .. ' units=' .. tostring(size(g.units)))
     end
     return route
 end

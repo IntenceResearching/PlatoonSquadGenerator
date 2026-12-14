@@ -418,44 +418,40 @@ class FactoryRouteTests(unittest.TestCase):
         self.assertEqual(self.ev('%s[4][1]' % dc), 'aggressiveMove')
         self.assertEqual(self.ev('%s[4][3][1]' % dc), 300)
 
-    # --- Full deletion with old baseline AND old UI observation ---
+    # --- Full deletion: all sources empty ---
 
-    def test_full_deletion_with_old_baseline_and_ui_observation(self):
-        """When the factory route is fully deleted, old baseline AND old UI
-        observation are NOT used. The squad waits for a new route.
+    def test_full_deletion_all_sources_empty_squad_waits(self):
+        """When the factory route is fully deleted AND the UI observation is
+        stale AND baselines have no route commands, the squad waits.
 
-        This is the critical ТЗ requirement: stale sources must not keep an
-        old route alive after deletion. The factory queue being readable but
-        empty is the definitive 'route deleted' signal."""
+        An empty factory sim queue alone does NOT prove deletion (FAF may store
+        patrol outside the sim-side GetCommandQueue). Route deletion is only
+        confirmed when ALL sources are empty: factory sim queue empty, UI
+        observation stale or absent, and unit baselines have no route commands.
+        """
         self.no_editor_route()
         # First batch: factory has route, dispatched normally.
         self.runlua('''
           factoryRoute({{100,0,100},{200,0,200}})
           a=build(root,101); b=build(root,102)
-          a.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
-               {commandType=16,x=200,y=0,z=200}}
-          b.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
-               {commandType=16,x=200,y=0,z=200}}
           now=30; rt:Tick()
         ''')
         self.assertEqual(self.ev('g.sent'), 1)
-        # Set up stale UI observation (old tick).
-        self.runlua('''
-          g.nativeObservation={status='ok',observedTick=0,receivedTick=0,
-            route={{action='patrol',position={100,0,100}}}}
-        ''')
-        # Delete factory route and build next batch with baselines.
+        # Delete factory route. New units have NO patrol in their queue (the
+        # factory no longer issues patrol to built units when it has none).
+        # UI observation is stale (>120 ticks old).
         self.runlua('''
           factoryRouteClear()
+          g.nativeObservation={status='ok',observedTick=0,receivedTick=0,
+            route={{action='patrol',position={100,0,100}}}}
           c=build(root,103); d=build(root,104)
-          c.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
-               {commandType=16,x=200,y=0,z=200}}
-          d.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100},
-               {commandType=16,x=200,y=0,z=200}}
-          now=100; rt:Tick()
+          -- New units have only the move-off command, no patrol tail.
+          c.q={{commandType=2,x=50,y=0,z=50}}
+          d.q={{commandType=2,x=50,y=0,z=50}}
+          now=200; rt:Tick()
         ''')
-        # No new dispatch: factory queue empty (readable), baseline NOT used,
-        # UI observation stale. Squad waits.
+        # No new dispatch: factory sim queue empty, UI observation stale
+        # (age=200 > 120), baselines have no route commands.
         self.assertEqual(self.ev('g.sent'), 1)
         self.assertEqual(self.ev('rt:Snapshot(1).reason'), 'no_route')
 
@@ -486,10 +482,10 @@ class FactoryRouteTests(unittest.TestCase):
 
     # --- UI observation staleness ---
 
-    def test_stale_ui_observation_not_used_when_factory_unreadable(self):
-        """When the factory queue is not readable (nil) and the UI observation
-        is stale (>30 ticks), it is NOT used. The mod falls through to the
-        baseline."""
+    def test_stale_ui_observation_not_used(self):
+        """When the UI observation is stale (>120 ticks), it is NOT used. The
+        mod falls through to the baseline (if the factory queue is unreadable)
+        or waits (if no other source has a route)."""
         self.no_editor_route()
         self.runlua('''
           a=build(root,101); b=build(root,102)
@@ -500,14 +496,75 @@ class FactoryRouteTests(unittest.TestCase):
           g.nativeObservation={status='ok',observedTick=0,receivedTick=0,
             route={{action='patrol',position={999,0,999}}}}
           root.GetCommandQueue=function() return nil end
-          now=100; rt:Tick()
+          now=200; rt:Tick()
         ''')
-        # UI obs stale (tick 0 vs now 100 = 100 > 30). Falls through to baseline.
+        # UI obs stale (tick 0 vs now 200 = 200 > 120). Falls through to baseline.
         self.assertEqual(self.ev('g.sent'), 1)
         dc = 'dispatchCalls()'
         # Route from baseline (patrol at 50, 238), NOT from stale UI obs (999).
         self.assertEqual(self.ev('%s[2][3][1]' % dc), 50)
         self.assertEqual(self.ev('%s[3][3][1]' % dc), 238)
+
+    # --- game_28270268 reproduction: sim queue empty, UI observation has route ---
+
+    def test_sim_queue_empty_but_ui_observation_has_route_dispatches(self):
+        """Reproduces game_28270268: the factory's sim-side GetCommandQueue()
+        is readable but contains NO patrol commands (FAF stores factory patrol
+        outside the sim-side command queue). The UI-side CaptureFactory reads
+        13 commands / route=12 via GetUnitById (UserUnit). The UI observation
+        is accepted (native_route_accepted route=12). Before the fix, the empty
+        sim queue blocked the fallback to the UI observation, causing the squad
+        to stay no_route with 16/16 ready. After the fix, the UI observation
+        provides the route and the squad dispatches."""
+        self.no_editor_route()
+        # Factory sim queue: readable but has only build commands, NO patrol.
+        # This is what the real FAF engine returns for a factory with a Patrol set.
+        self.runlua('''
+          factoryRouteClear()
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        # Squad assembled but no route from any source yet.
+        self.assertEqual(self.ev('g.sent'), 0)
+        self.assertEqual(self.ev('rt:Snapshot(1).reason'), 'no_route')
+        # UI observation arrives with a route (simulating CaptureFactory reading
+        # the factory queue from the UI side, which sees patrol commands the
+        # sim-side GetCommandQueue does not).
+        self.runlua('''
+          g.nativeObservation={status='ok',observedTick=now,receivedTick=now,
+            route={{action='patrol',position={100,0,100}},
+                   {action='patrol',position={200,0,200}}}}
+          rt:Tick()
+        ''')
+        # Now the UI observation provides the route. Squad dispatches.
+        self.assertEqual(self.ev('g.sent'), 1)
+        dc = 'dispatchCalls()'
+        # FormMove to rally + 2 patrol steps from UI observation.
+        self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 100)
+        self.assertEqual(self.ev('%s[3][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[3][3][1]' % dc), 200)
+
+    def test_no_route_source_diagnostic_logged(self):
+        """When no route source has a route, a diagnostic log line is emitted
+        showing the state of each source. This makes a stuck squad traceable."""
+        self.no_editor_route()
+        self.runlua('''
+          factoryRouteClear()
+          a=build(root,101); b=build(root,102)
+          now=30; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('g.sent'), 0)
+        # The diagnostic should appear in logs.
+        log_count = self.ev('table.getn(logs)')
+        has_diag = False
+        for i in range(1, log_count + 1):
+            entry = self.ev('logs[%d]' % i)
+            if entry and 'no_route_source' in str(entry):
+                has_diag = True
+                break
+        self.assertTrue(has_diag, 'no_route_source diagnostic not logged')
 
 
 if __name__ == '__main__':

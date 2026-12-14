@@ -8,7 +8,15 @@ end
 -- Bounded UI-to-sim observation. This does NOT authorize deleting/blocking
 -- commands or activate a dispatch route. Never return engine command objects.
 function D.CaptureFactory(snapshot,army,resolve)
-    local out={entityId=snapshot.entityId,observedTick=snapshot.tick,status='unavailable',commands={}}
+    -- Use GetGameTick() (available on the UI side) for the observed tick, NOT
+    -- snapshot.tick (the last sim→UI sync tick). The sync tick can be many
+    -- seconds old by the time the UI polls, causing bad_tick rejections
+    -- (game_28270268: repeated native_route_rejected reason=bad_tick even
+    -- though the factory queue had 13 commands). GetGameTick() returns the
+    -- current sim tick at UI frame time, which is within a few ticks of the
+    -- sim tick when the SimCallback is processed.
+    local observedTick=GetGameTick and GetGameTick() or snapshot.tick
+    local out={entityId=snapshot.entityId,observedTick=observedTick,status='unavailable',commands={}}
     local ok=pcall(function()
         local u=resolve(snapshot.entityId)
         if not u or u:IsDead() or u:GetArmy()~=army then return end
