@@ -198,8 +198,8 @@ function Create(metadata)
         local c=S.UI.CreateButtonWithDropshadow(parent,'/BUTTON/medium/',T(key))
         Size(c,w or 160,28); Place(c,parent,x,y); c.Depth:Set(depth+4)
         c:EnableHitTest(); c:UseAlphaHitTest(false)
-        c.OnClick=function()
-            local ok,err=pcall(fn)
+        c.OnClick=function(self,modifiers)
+            local ok,err=pcall(fn,modifiers)
             if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
         end
         Help(c,key)
@@ -390,7 +390,7 @@ function Create(metadata)
         if found then
             found.count=found.count+delta
             if found.count<=0 then for i,item in ipairs(Plan().items) do if item==found then table.remove(Plan().items,i); break end end end
-        elseif delta>0 then table.insert(Plan().items,{blueprint=bp,count=1})
+        elseif delta>0 then table.insert(Plan().items,{blueprint=bp,count=delta})
         else return end
         Changed()
     end
@@ -418,9 +418,41 @@ function Create(metadata)
         Help(slot.button,'unit_slot',function() return slot.bp and Name(slot.bp) or T('catalogue_empty') end)
         local previous=slot.button.HandleEvent
         slot.button.HandleEvent=function(self,event)
-            if slot.bp and event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Right then
-                slot.rightDown=true; ChangeUnit(slot.bp,-1); return true
-            elseif slot.rightDown and event.Type=='ButtonRelease' then slot.rightDown=false; return true end
+            local mods=event.Modifiers
+            -- RMB: ALWAYS swallow. The FAF Button (lua/maui/button.lua) creates
+            -- a Dragger on ANY ButtonPress and fires OnClick on ANY release —
+            -- it does not check which button. If RMB reaches 'previous', the
+            -- Dragger fires OnClick(+1) on RMB release. That was the bug: RMB
+            -- sometimes ordered a unit instead of removing one (when slot.bp
+            -- was nil, when Modifiers.Right was not detected, or when a stale
+            -- LMB Dragger intercepted the RMB release).
+            if mods and mods.Right then
+                if event.Type=='ButtonPress' and slot.bp then
+                    ChangeUnit(slot.bp, mods.Shift and -5 or -1)
+                end
+                return true
+            end
+            -- LMB: handle press/release directly WITHOUT creating a Dragger.
+            -- This prevents a stale LMB Dragger from intercepting a subsequent
+            -- RMB release and firing OnClick(+1). The FAF button's texture
+            -- rollover (MouseEnter/MouseExit) still goes through 'previous'.
+            if mods and mods.Left then
+                if event.Type=='ButtonPress' or event.Type=='ButtonDClick' then
+                    self.psgLeftDown=true; return true
+                end
+                if event.Type=='MouseExit' then
+                    self.psgLeftDown=false; return previous(self,event)
+                end
+                if event.Type=='ButtonRelease' then
+                    local wasDown=self.psgLeftDown
+                    self.psgLeftDown=false
+                    if wasDown and slot.bp then
+                        ChangeUnit(slot.bp, mods.Shift and 5 or 1)
+                    end
+                    return true
+                end
+            end
+            -- MouseEnter/MouseExit (no button), WheelRotation, etc.: FAF button
             return previous(self,event)
         end
         S.unitCells[index]=slot

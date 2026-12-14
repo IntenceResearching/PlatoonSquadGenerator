@@ -402,6 +402,93 @@ class PlaytestUITests(unittest.TestCase):
         self.assertEqual(self.ev('sent[1].Args.plans[1].items[1].count'),2)
         self.assertEqual(self.ev('sent[1].Args.plans[1].formation'),'AttackFormation')
 
+    # --- LMB / RMB / Shift mouse button identification (v50 fix) ---
+    #
+    # The FAF Button (lua/maui/button.lua) creates a Dragger on ANY ButtonPress
+    # and fires OnClick on ANY release — it does not check which button. The
+    # old wrapper let RMB fall through to the FAF button when slot.bp was nil
+    # or when Modifiers.Right was not detected, causing RMB to order a unit
+    # (+1) instead of removing one (-1). These tests verify the fix.
+
+    def setup_unit_slot(self):
+        """Open the composition tab, create a draft, leave unit_slot_1 ready."""
+        self.runlua("""Update({army=1,snapshot={id=1,state='running',items={},plans={},catalogue={'tank'},route={}}})
+          click(buttons['Составы']); buttons['+ Сквад']:OnClick()
+        """)
+
+    def slot_event(self, slot_name, event_type, modifiers_table):
+        self.runlua("""local s=buttons['%s']
+          local x,y=s.Left()+s.Width()/2,s.Top()+s.Height()/2
+          dispatch(x,y,{Type='%s',Modifiers=%s})
+        """ % (slot_name, event_type, modifiers_table))
+
+    def save_and_count(self):
+        """Save the draft and return the first item's count, or 0 if no save."""
+        self.runlua("buttons['Сохранить сквады']:OnClick()")
+        n = self.ev('table.getn(sent)')
+        if n == 0:
+            return 0
+        return self.ev('(sent[%d].Args.plans[1].items[1] or {count=0}).count' % n)
+
+    def test_lmb_press_release_increments_by_one(self):
+        self.setup_unit_slot()
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Left=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true}')
+        self.assertEqual(self.save_and_count(), 1)
+
+    def test_rmb_press_decrements_by_one(self):
+        self.setup_unit_slot()
+        for _ in range(3):
+            self.slot_event('unit_slot_1', 'ButtonPress', '{Left=true}')
+            self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true}')
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Right=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Right=true}')
+        self.assertEqual(self.save_and_count(), 2)
+
+    def test_rmb_never_orders_a_unit(self):
+        """RMB on a slot with a unit must NOT order (no +1 from FAF OnClick).
+        This is the core bug: RMB sometimes increased the count."""
+        self.setup_unit_slot()
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Right=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Right=true}')
+        # No item ordered → save blocked (empty plan) → 0
+        self.assertEqual(self.save_and_count(), 0)
+
+    def test_rmb_on_empty_slot_does_not_order(self):
+        """RMB on a slot with no blueprint (empty catalogue slot) must not
+        trigger the FAF button's OnClick."""
+        self.setup_unit_slot()
+        self.slot_event('unit_slot_2', 'ButtonPress', '{Right=true}')
+        self.slot_event('unit_slot_2', 'ButtonRelease', '{Right=true}')
+        self.assertEqual(self.save_and_count(), 0)
+
+    def test_shift_lmb_increments_by_five(self):
+        self.setup_unit_slot()
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Left=true,Shift=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true,Shift=true}')
+        self.assertEqual(self.save_and_count(), 5)
+
+    def test_shift_rmb_decrements_by_five(self):
+        self.setup_unit_slot()
+        # Order 10 via two Shift+LMB clicks
+        for _ in range(2):
+            self.slot_event('unit_slot_1', 'ButtonPress', '{Left=true,Shift=true}')
+            self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true,Shift=true}')
+        # Remove 5 via Shift+RMB
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Right=true,Shift=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Right=true,Shift=true}')
+        self.assertEqual(self.save_and_count(), 5)
+
+    def test_rmb_while_lmb_held_does_not_increment(self):
+        """LMB press then RMB press+release then LMB release: no spurious +1
+        from RMB. The old code let the FAF Dragger fire OnClick on RMB release."""
+        self.setup_unit_slot()
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Left=true}')
+        self.slot_event('unit_slot_1', 'ButtonPress', '{Right=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Right=true}')
+        self.slot_event('unit_slot_1', 'ButtonRelease', '{Left=true}')
+        self.assertEqual(self.save_and_count(), 1)
+
     def test_foreign_payload_not_shown_and_long_route_scroll_stable(self):
         self.runlua("""local route={}
           for i=1,32 do route[i]={action='patrol',position={i,0,i}} end

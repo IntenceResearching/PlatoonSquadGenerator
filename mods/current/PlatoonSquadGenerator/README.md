@@ -1,4 +1,4 @@
-# Platoon Squad Generator · 50
+# Platoon Squad Generator · 51
 
 **Автор мода: [MacJoystick](https://github.com/IntenceResearching)** · [Репозиторий](https://github.com/IntenceResearching/PlatoonSquadGenerator) · [MIT](LICENSE)
 
