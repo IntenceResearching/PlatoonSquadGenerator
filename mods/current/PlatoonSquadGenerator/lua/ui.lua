@@ -403,12 +403,13 @@ function Create(metadata)
     end
     local function UnitCell(index)
         local slot={}
-        slot.button=Button(page,'unit_slot_' .. index,4+math.mod(index-1,6)*54,64+math.floor((index-1)/6)*50,48,function() ChangeUnit(slot.bp,1) end)
+        local catStartY=S.editorWide and 64 or 50
+        slot.button=Button(page,'unit_slot_' .. index,4+math.mod(index-1,6)*54,catStartY+math.floor((index-1)/6)*50,48,function() ChangeUnit(slot.bp,1) end)
         Size(slot.button,48,46)
         slot.button.label:SetText(''); slot.button.label.psgHidden=true
         slot.border=S.Bitmap(slot.button); Size(slot.border,48,46); Place(slot.border,slot.button,0,0); slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
         slot.image=S.Bitmap(slot.button); Size(slot.image,44,42); Place(slot.image,slot.button,2,2); slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.count=Text(slot.button,'',23,28,14); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
+        slot.count=Text(slot.button,'',26,28,15); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
         Help(slot.button,'unit_slot',function() return slot.bp and Name(slot.bp) or T('catalogue_empty') end)
         local previous=slot.button.HandleEvent
         slot.button.HandleEvent=function(self,event)
@@ -420,7 +421,7 @@ function Create(metadata)
         S.unitCells[index]=slot
     end
     for i=1,S.gridSlots do UnitCell(i) end
-    local navY=S.editorWide and 216 or 114
+    local navY=S.editorWide and 216 or 102
     Button(page,'catalogue_previous',4,navY,62,function() S.gridOffset=math.max(0,S.gridOffset-S.gridSlots); S.Render() end)
     Button(page,'catalogue_next',74,navY,62,function()
         if S.gridOffset+S.gridSlots<table.getn(S.filteredCatalogue or {}) then S.gridOffset=S.gridOffset+S.gridSlots end
@@ -431,7 +432,7 @@ function Create(metadata)
     local listX=S.editorWide and 360 or 4
     -- Compact plan selector: one short row per plan (number + repeat + total),
     -- no unit names — the composition icons below show what is in each squad.
-    S.planList=List(page,listX,S.editorWide and 22 or 138,S.editorWide and 284 or 320,S.editorWide and 36 or 22,'plan_list')
+    S.planList=List(page,listX,S.editorWide and 22 or 138,S.editorWide and 284 or 320,S.editorWide and 36 or 40,'plan_list')
     S.planList.OnClick=function(self,row)
         if not S.draft[row+1] then return end
         S.confirmDelete=false; S.planIndex=row+1; S.Render()
@@ -439,11 +440,11 @@ function Create(metadata)
     -- Composition icon strip: shows the selected plan's units as icons with
     -- count badges, wrapping to the next row based on the strip width. This
     -- replaces the long text rows that drove off the side of the panel.
-    S.compLabel=Text(page,T('composition_strip_label'),listX,S.editorWide and 62 or 164,11)
-    local compStripY=S.editorWide and 80 or 182
+    S.compLabel=Text(page,T('composition_strip_label'),listX,S.editorWide and 62 or 184,11)
+    local compStripY=S.editorWide and 80 or 200
     local compStripW=S.editorWide and 284 or 320
-    local compStripH=S.editorWide and 168 or 66
-    local compCellW,compCellH=40,38
+    local compStripH=S.editorWide and 168 or 88
+    local compCellW,compCellH=46,44
     S.compCols=math.floor(compStripW/compCellW)
     S.compRows=math.floor(compStripH/compCellH)
     S.compSlots=S.compCols*S.compRows
@@ -452,19 +453,19 @@ function Create(metadata)
         local slot={}
         local col=math.mod(index-1,S.compCols)
         local row=math.floor((index-1)/S.compCols)
-        slot.button=S.Bitmap(page); Size(slot.button,36,34)
+        slot.button=S.Bitmap(page); Size(slot.button,44,40)
         Place(slot.button,page,listX+col*compCellW,compStripY+row*compCellH)
         slot.button.Depth:Set(depth+4); slot.button:DisableHitTest()
-        slot.border=S.Bitmap(slot.button); Size(slot.border,36,34); Place(slot.border,slot.button,0,0)
+        slot.border=S.Bitmap(slot.button); Size(slot.border,44,40); Place(slot.border,slot.button,0,0)
         slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
-        slot.image=S.Bitmap(slot.button); Size(slot.image,32,30); Place(slot.image,slot.button,2,2)
+        slot.image=S.Bitmap(slot.button); Size(slot.image,40,36); Place(slot.image,slot.button,2,2)
         slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.count=Text(slot.button,'',2,18,11); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
+        slot.count=Text(slot.button,'',8,24,14); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest()
         S.compositionCells[index]=slot
     end
     for i=1,S.compSlots do CompCell(i) end
-    local actionY=S.editorWide and 250 or 252
-    Button(page,'add_plan',listX,actionY,106,function()
+    local actionY=S.editorWide and 250 or 292
+    Button(page,'add_plan',listX,actionY,S.editorWide and 106 or 80,function()
         if not S.snapshot.id or S.snapshot.state=='off' then S.addAfterEnable=true; Send('power'); return end
         if table.getn(S.draft)>=16 then return end
         table.insert(S.draft,{items={},repeats=1,formation='GrowthFormation'}); S.planIndex=table.getn(S.draft); Changed()
@@ -476,7 +477,7 @@ function Create(metadata)
         image:SetTexture(metadata.location .. '/textures/' .. texture .. '.dds')
         return c
     end
-    IconButton('delete_squad_icon',listX+114,actionY,'delete-skull',function()
+    IconButton('delete_squad_icon',listX+(S.editorWide and 114 or 84),actionY,'delete-skull',function()
         if not Plan() then return end
         if S.pendingSave then S.notice:SetText(T('save_waiting')); return end
         if not S.confirmDelete then S.confirmDelete=true; S.notice:SetText(T('delete_warning')); return end
@@ -485,25 +486,25 @@ function Create(metadata)
         for _,plan in ipairs(S.draft) do if table.getn(plan.items)==0 then valid=false end end
         if valid then Send('plans_delete',nil,{plans=Copy(S.draft),groupId=S.snapshot.id,expectedRevision=S.draftRevision}) end
     end)
-    Button(page,'up',listX+168,actionY,48,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
-    Button(page,'down',listX+222,actionY,48,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
-    IconButton('save_squad_icon',S.editorWide and listX+222 or 288,S.editorWide and 289 or actionY,'save-disk',function()
+    Button(page,'up',listX+(S.editorWide and 168 or 132),actionY,44,function() if S.planIndex>1 then S.draft[S.planIndex],S.draft[S.planIndex-1]=S.draft[S.planIndex-1],S.draft[S.planIndex]; S.planIndex=S.planIndex-1; Changed() end end)
+    Button(page,'down',listX+(S.editorWide and 222 or 180),actionY,44,function() if S.planIndex<table.getn(S.draft) then S.draft[S.planIndex],S.draft[S.planIndex+1]=S.draft[S.planIndex+1],S.draft[S.planIndex]; S.planIndex=S.planIndex+1; Changed() end end)
+    IconButton('save_squad_icon',S.editorWide and listX+222 or 228,S.editorWide and 289 or actionY,'save-disk',function()
         if not S.dirty then return end
         Send('plans_save',nil,{plans=Copy(S.draft),groupId=S.snapshot.id,expectedRevision=S.draftRevision})
     end)
-    Button(page,'discard_editor',S.editorWide and listX or 236,289,S.editorWide and 204 or 96,function()
+    Button(page,'discard_editor',S.editorWide and listX or 276,S.editorWide and 289 or actionY,S.editorWide and 204 or 44,function()
         if S.pendingSave then S.notice:SetText(T('save_waiting')); return end
         if S.dirty and not S.confirmDiscard then S.confirmDiscard=true; S.notice:SetText(T('discard_warning')); return end
         S.confirmDiscard=false; S.dirty=false; S.draft=Copy(S.snapshot.plans or {}); S.draftRevision=S.snapshot.revision
         S.planIndex=math.max(1,math.min(S.planIndex,table.getn(S.draft))); S.Render()
     end)
-    S.repeatText=Text(page,'',4,S.editorWide and 258 or 294,11)
-    local repeatY=S.editorWide and 250 or 289
-    Button(page,'repeat_less',116,repeatY,48,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
-    Button(page,'repeat_more',170,repeatY,48,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
-    local formationY=S.editorWide and 289 or 324
-    Button(page,'wide',4,formationY,156,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
-    Button(page,'column',168,formationY,156,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
+    S.repeatText=Text(page,'',4,S.editorWide and 258 or 324,11)
+    local repeatY=S.editorWide and 250 or 322
+    Button(page,'repeat_less',S.editorWide and 116 or 72,repeatY,S.editorWide and 48 or 36,function() if Plan() then Plan().repeats=math.max(1,Plan().repeats-1); Changed() end end)
+    Button(page,'repeat_more',S.editorWide and 170 or 112,repeatY,S.editorWide and 48 or 36,function() if Plan() then Plan().repeats=math.min(99,Plan().repeats+1); Changed() end end)
+    local formationY=S.editorWide and 289 or 322
+    Button(page,'wide',S.editorWide and 4 or 160,formationY,S.editorWide and 156 or 84,function() if Plan() then Plan().formation='AttackFormation'; Changed() end end)
+    Button(page,'column',S.editorWide and 168 or 248,formationY,S.editorWide and 156 or 84,function() if Plan() then Plan().formation='GrowthFormation'; Changed() end end)
     S.formationText=Text(page,'',4,S.editorWide and 325 or 354,11)
     if not S.editorWide then S.formationText.psgHidden=true end
     S.IconPath=function(bp)
