@@ -409,7 +409,12 @@ function Create(metadata)
         slot.button.label:SetText(''); slot.button.label.psgHidden=true
         slot.border=S.Bitmap(slot.button); Size(slot.border,48,46); Place(slot.border,slot.button,0,0); slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
         slot.image=S.Bitmap(slot.button); Size(slot.image,44,42); Place(slot.image,slot.button,2,2); slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.count=Text(slot.button,'',26,28,15); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest(); slot.count:SetColor('ff000000')
+        -- Semi-transparent badge behind the count so the number is readable on
+        -- ANY icon: light UEF, dark Cybran, modded units. The badge gives a
+        -- known background; white text is always high-contrast on it.
+        slot.countBg=S.Bitmap(slot.button); Size(slot.countBg,18,16); Place(slot.countBg,slot.button,28,28)
+        slot.countBg.Depth:Set(depth+7); slot.countBg:DisableHitTest(); slot.countBg:SetSolidColor('cc0a0e14')
+        slot.count=Text(slot.button,'',29,29,15); slot.count.Depth:Set(depth+8); slot.count:DisableHitTest(); slot.count:SetColor('fff0f0f0')
         Help(slot.button,'unit_slot',function() return slot.bp and Name(slot.bp) or T('catalogue_empty') end)
         local previous=slot.button.HandleEvent
         slot.button.HandleEvent=function(self,event)
@@ -460,7 +465,9 @@ function Create(metadata)
         slot.border.Depth:Set(depth+5); slot.border:DisableHitTest()
         slot.image=S.Bitmap(slot.button); Size(slot.image,40,36); Place(slot.image,slot.button,2,2)
         slot.image.Depth:Set(depth+6); slot.image:DisableHitTest()
-        slot.count=Text(slot.button,'',8,24,14); slot.count.Depth:Set(depth+7); slot.count:DisableHitTest(); slot.count:SetColor('ff000000')
+        slot.countBg=S.Bitmap(slot.button); Size(slot.countBg,16,14); Place(slot.countBg,slot.button,26,22)
+        slot.countBg.Depth:Set(depth+7); slot.countBg:DisableHitTest(); slot.countBg:SetSolidColor('cc0a0e14')
+        slot.count=Text(slot.button,'',27,23,14); slot.count.Depth:Set(depth+8); slot.count:DisableHitTest(); slot.count:SetColor('fff0f0f0')
         S.compositionCells[index]=slot
     end
     for i=1,S.compSlots do CompCell(i) end
@@ -543,9 +550,11 @@ function Create(metadata)
                 if slot.path~=path then slot.image:SetTexture(path); slot.path=path end
                 local n=counts[slot.bp] or 0
                 slot.count:SetText(n>0 and tostring(n) or '')
+                if slot.countBg then slot.countBg:SetHidden(n==0) end
                 slot.border:SetSolidColor(n>0 and 'ff469eae' or 'ff273342')
                 slot.button:EnableHitTest()
-            else slot.button:DisableHitTest(); slot.count:SetText('') end
+            else slot.button:DisableHitTest(); slot.count:SetText('')
+                if slot.countBg then slot.countBg:SetHidden(true) end end
         end
         for tier,c in pairs(S.tierButtons) do c.label:SetColor(tier==S.catalogueTier and 'ff5de2ff' or 'ffcbd6dc') end
         S.catalogueStatus:SetText(table.getn(list)==0 and T('catalogue_empty') or T('catalogue_page',{math.floor(S.gridOffset/S.gridSlots)+1,math.max(1,math.ceil(table.getn(list)/S.gridSlots))}))
@@ -722,9 +731,11 @@ function Create(metadata)
                 local path=S.IconPath(item.blueprint)
                 if path~=slot.path then slot.image:SetTexture(path); slot.path=path end
                 slot.count:SetText(tostring(item.count))
+                if slot.countBg then slot.countBg:SetHidden(false) end
                 slot.border:SetSolidColor('ff469eae')
             else
                 slot.count:SetText('')
+                if slot.countBg then slot.countBg:SetHidden(true) end
             end
         end
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))

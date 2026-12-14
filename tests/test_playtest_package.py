@@ -41,8 +41,8 @@ class PlaytestPackageTests(unittest.TestCase):
         metadata = lua.globals()
         self.assertEqual(metadata.name, 'Platoon Squad Generator')
         self.assertEqual(metadata.author, 'MacJoystick')
-        self.assertEqual(metadata.version, 46)
-        self.assertEqual(metadata.uid, "platoon_squad_generator_46")
+        self.assertEqual(metadata.version, 47)
+        self.assertEqual(metadata.uid, "platoon_squad_generator_47")
         self.assertEqual(metadata.github, 'https://github.com/IntenceResearching/PlatoonSquadGenerator')
         for section in ('Move or Patrol', 'AI disclosure:', 'Attribution:', 'Compatibility:'):
             self.assertIn(section, metadata.description)

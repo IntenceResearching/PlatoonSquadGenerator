@@ -186,6 +186,7 @@ class PlaytestUITests(unittest.TestCase):
             function c:SetSolidColor(v) self.color=v end
             function c:Hide() self.hidden=true end
             function c:Show() self.hidden=false end
+            function c:SetHidden(v) self.hidden=v and true or false end
             function c:SetNewClipToWidth(v) assert(type(v)=='boolean') end
             table.insert(controls,c)
             return c
