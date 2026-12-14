@@ -761,6 +761,10 @@ function Methods:TickGroup(g)
         .. ' units=' .. tostring(size(chosen)) .. ' template=' .. tostring(g.planIndex))
     self:Advance(g)
 end
+-- How long an issued build request may hold a deficit closed without any
+-- observed build start. Generous: a queued build behind others can legitimately
+-- take minutes, so this only catches requests the factory never picked up.
+local ISSUE_EXPIRY_TICKS = 18000
 -- Production has one global work slot per service tick, regardless of groups.
 -- Ledger reservations survive uncertain calls: no timer-based re-issuance.
 function Methods:StartProduction(g,nativeRepeat,resolveLock)
@@ -802,16 +806,56 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
         end
     end
     for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
-    g.production={enabled=true,issued={},active=setmetatable({}, {__mode='k'}),
+    g.production={enabled=true,issued={},issuedAt={},active=setmetatable({}, {__mode='k'}),
         nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1
     return Msg('production_started')
+end
+-- A 'blocked' verdict is a LATCH: it stops issuing so an ambiguous native
+-- result is never re-ordered blindly. But most causes describe a transient
+-- condition (a player order, a rally edit, a guard scan), and once the condition
+-- is gone the latch must clear - otherwise one event freezes production for the
+-- rest of the match. That is exactly what game_28266541 showed: the group sat at
+-- 'missing_blueprint=url0107' and never refilled.
+--
+-- Causes that must stay latched are the ones where re-issuing could duplicate a
+-- native order of unknown fate: they need an explicit user decision.
+local STICKY = { unknown_result=true, unattributed_build=true, build_cancelled=true }
+function Methods:ClearProductionBlock(g, cause)
+    local p = g.production
+    if not p or not p.blocked then return false end
+    if p.blocked ~= cause then return false end
+    if STICKY[cause] then return false end
+    p.blocked = nil; p.status = 'ready'
+    self:Trace(g, 'production_unblocked', g.root)
+    return true
 end
 function Methods:ProductionTick(g)
     local p=g.production
     if not p or not p.enabled then return end
     if g.root.PSGNativeRepeat~=nil then p.nativeRepeat=g.root.PSGNativeRepeat end
     if not p.blocked and p.nativeRepeat~=false then p.blocked='native_repeat' end
+    -- Re-evaluate transient latches every tick instead of freezing until the
+    -- player disables and re-enables production (game_28266541).
+    if p.blocked=='native_repeat' and p.nativeRepeat==false then
+        self:ClearProductionBlock(g,'native_repeat')
+    elseif p.blocked=='group_fault' and g.enabled and not g.fault and own(g.root,g.army) then
+        self:ClearProductionBlock(g,'group_fault')
+    elseif p.blocked=='build_lost' then
+        p.blocked=nil; p.status='ready'   -- handled as a deficit below
+    elseif p.blocked=='blueprint_unavailable' then
+        local can=true
+        for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then can=false end end
+        if can then self:ClearProductionBlock(g,'blueprint_unavailable') end
+    elseif p.blocked=='queue_conflict' or p.blocked=='queue_unknown' or p.blocked=='queue_budget' then
+        -- The queue may simply have drained; the check below re-runs safely.
+        p.blocked=nil; p.status='ready'
+    end
+    -- Deliberately NOT auto-cleared: 'rally_changed', 'plan_changed',
+    -- 'guard_changed'. Those fire when a disruption released buffered units, and
+    -- their whole purpose is to stop a BLIND refill of what was just lost. They
+    -- are escapable by the player (disable/enable, or the explicit unlock) but
+    -- never by the mod itself.
     if p.blocked then p.status=p.blocked; return end
     if g.root.GetGuards and g.discoveryStatus~='ready' then
         if g.discoveryStatus=='conflict' or g.discoveryStatus=='unavailable' then p.blocked='guard_unknown'; p.status=p.blocked
@@ -834,11 +878,30 @@ function Methods:ProductionTick(g)
     end
     local counts={}
     for _,e in ipairs(g.units) do counts[e.blueprint]=(counts[e.blueprint] or 0)+1 end
+    -- A build that finished but the player never delivered is still a deficit:
+    -- 'active' only holds units whose build has not completed yet. Dropping a
+    -- dead/lost object here must not be an error either - it is a deficit.
     for u,bp in pairs(p.active) do
-        if not own(u,g.army) then p.blocked='build_lost'; p.status=p.blocked; return end
-        counts[bp]=(counts[bp] or 0)+1
+        if own(u,g.army) then counts[bp]=(counts[bp] or 0)+1
+        else p.active[u]=nil; p.lost=(p.lost or 0)+1 end
     end
-    for bp,n in pairs(p.issued) do counts[bp]=(counts[bp] or 0)+n end
+    -- Ordered != arrived. Keep counting an issued request only until it is
+    -- attributed to a real build start (then it moves to 'active'), and give it
+    -- a bounded window: if the factory never starts it, the deficit reopens
+    -- instead of staying silently closed.
+    local stale=false
+    for bp,n in pairs(p.issued) do
+        if n>0 then
+            local since=p.issuedAt and p.issuedAt[bp] or 0
+            if since>0 and GetGameTick()-since>ISSUE_EXPIRY_TICKS then
+                self:Trace(g,'production_issue_expired',g.root)
+                p.issued[bp]=0; stale=true
+            else
+                counts[bp]=(counts[bp] or 0)+n
+            end
+        end
+    end
+    if stale then p.status='ready' end
     local required={}
     -- Preflight the WHOLE composition before issuing any part of it.
     for _,item in ipairs(g.template) do
@@ -862,6 +925,7 @@ function Methods:ProductionTick(g)
         if n>0 then
             n=math.min(n,64) -- bounded native batch; no unbounded list prefetch
             p.issued[item.blueprint]=(p.issued[item.blueprint] or 0)+n
+            p.issuedAt=p.issuedAt or {}; p.issuedAt[item.blueprint]=GetGameTick()
             p.issuedCalls=p.issuedCalls+1
             self.productionLocks[g.root]=p
             p.status='issuing'
@@ -1306,7 +1370,12 @@ function Methods:Metrics(g)
         metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
         local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
         metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        if e.phase=='rally' and g.rally and e.arrived and queueClean(e.baseline,e.object) then metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1 end
+        -- The squad drives the unit itself now, so its queue holds OUR slot
+        -- move, not the inherited baseline. Requiring queueClean here made the
+        -- counter stick at 0/N forever (the exact v24 symptom).
+        if e.phase=='rally' and g.rally and e.arrived then
+            metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1
+        end
     end
     metrics.missing={}; metrics.items={}
     for _,t in ipairs(g.template) do

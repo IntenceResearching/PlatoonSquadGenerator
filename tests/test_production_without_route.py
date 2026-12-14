@@ -159,3 +159,58 @@ class ProductionReadinessTests(unittest.TestCase):
           local result=request('production_enable',{nativeRepeat=false})
           assert(result.key=='production_queue_busy' and table.getn(orders)==0)
         ''')
+
+    def test_lost_units_reopen_the_deficit_instead_of_closing_it_forever(self):
+        # game_28266541: 10 units were ordered, all left for the patrol and none
+        # arrived. The ledger must not treat "ordered" as "delivered" - it has to
+        # open the deficit again so a new squad can be produced.
+        self.no_route()
+        self.runlua('''
+          rt:Tick()
+          g.production.waiting=nil      -- the native request is done
+          g.production.issued.tank=0    -- ...and it was fully attributed
+          local before=table.getn(orders)
+          for i=1,3 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)>before, 'deficit must reopen')
+        ''')
+
+    def test_an_order_the_factory_never_started_expires(self):
+        # If a request is never picked up, the deficit must reopen after a
+        # bounded window instead of staying closed for the rest of the match.
+        self.no_route()
+        self.runlua('''
+          rt:Tick()
+          g.production.waiting=nil
+          g.production.issued.tank=3
+          g.production.issuedAt.tank=GetGameTick()
+          local before=table.getn(orders)
+          for i=1,1900 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)>before, 'expired order must be reissued')
+          assert(not g.fault)
+        ''')
+
+    def test_transient_repeat_latch_clears_by_itself(self):
+        # 'native_repeat' describes a live setting, not an unknown native result:
+        # once the player turns repeat off production must resume on its own.
+        self.no_route()
+        self.runlua('''
+          rt:Tick()
+          g.production.blocked='native_repeat'
+          g.production.nativeRepeat=true
+          root.PSGNativeRepeat=false
+          for i=1,3 do now=now+10; rt:Tick() end
+          assert(g.production.blocked==nil, 'repeat latch must clear')
+        ''')
+
+    def test_ambiguous_result_latches_are_never_auto_cleared(self):
+        # These guard against re-ordering a native request of unknown fate.
+        self.no_route()
+        self.runlua('''
+          rt:Tick()
+          for _,cause in ipairs({'unknown_result','unattributed_build','build_cancelled',
+                                 'rally_changed','plan_changed','guard_changed'}) do
+            g.production.blocked=cause; g.production.status=cause
+            for i=1,50 do now=now+10; rt:Tick() end
+            assert(g.production.blocked==cause, 'must stay latched: '..cause)
+          end
+        ''')
