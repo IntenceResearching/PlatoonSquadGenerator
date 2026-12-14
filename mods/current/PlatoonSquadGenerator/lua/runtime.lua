@@ -715,7 +715,7 @@ function Methods:TickGroup(g)
                         -- stacking every unit on the rally point.
                         local ok, id = pcall(function() return u:GetEntityId() end)
                         if ok and type(id) == 'number' and id == id then
-                            slot = self:RallySlot(g, u, 2 + math.floor(id) % 11)
+                            slot = self:RallySlot(g, u, 2 + math.mod(math.floor(id), 11))
                         end
                     end
                     e.slotPos = slot
