@@ -18,10 +18,9 @@ local function queue(u)
     if type(q) ~= 'table' then error('queue_unavailable') end
     return q
 end
--- Block-window hold (user-approved, existing engine only): freeze the unit
--- on rally approach so the inherited Patrol tail cannot start, release
--- immediately on any manual intervention. Manual orders during the block
--- are delayed by at most one service tick until the diff releases the unit.
+-- Snapshot of a unit's command queue at the moment the squad first sees it.
+-- Used to detect player overrides (baseline comparison) and to recover the
+-- native factory route from inherited patrol commands.
 local function captureBaseline(u)
     local q = queue(u)
     local out = {}
@@ -33,57 +32,6 @@ local function captureBaseline(u)
     end
     return out
 end
--- A unit counts as "in position" only within this many metres of its slot.
--- distance() returns SQUARED distance, so the value is squared below.
---
--- TRACKING CONTRACT (do not change one of these two numbers alone):
---   a unit latches as arrived when it is within SLOT_TOLERANCE_M of its slot,
---   so two neighbouring slots only stay distinguishable while the spacing
---   between them is greater than 2 * SLOT_TOLERANCE_M. At 11 m spacing (the
---   v25-v31 value) the margin over 2 * 5 = 10 m was a single metre, while a
---   real vehicle is 1-2 m long: the squad read as a wide ring around a point
---   the player never picked. Both numbers are therefore lowered together below,
---   keeping SLOT_SPACING_M / SLOT_TOLERANCE_M >= 2.5.
-local SLOT_TOLERANCE_M = 3
-local SLOT_TOLERANCE = SLOT_TOLERANCE_M * SLOT_TOLERANCE_M
--- Distance between neighbouring slots on the same ring, equally the gap between
--- rings. Rings hold 6 * ring slots, so on the first ring each neighbour is
--- 2 * 8 * sin(pi/6) = 8 m away - the whole point of the pairing above is that
--- this stays well above 2 * SLOT_TOLERANCE_M = 6 m, so no two units can both
--- latch as "in position" on a slot they do not own.
--- A six-unit squad is one unit on the rally plus five on the first ring, i.e.
--- 16 m across instead of 22 m; sixteen units spans 32 m instead of 49 m.
--- The engine's own GrowthFormation grid is 5.5 m for a T1/T2 tank but it
--- positions the whole squad with one IssueFormMove and never tests arrival per
--- unit; the mod does, which is why it cannot go quite that tight.
-local SLOT_SPACING_M = 8
-
-local SLOT_GRID_COLS = 5
--- Width is fixed so that a slot's coordinate never depends on the squad size;
--- that is what makes a placed unit stay where it was told to go. The cost is
--- that a very large squad becomes a long column (80 units span 32 x 120 m)
--- instead of a square. Five columns keeps the common 12-24 unit squads close to
--- square and is the compromise chosen here.
-
--- Offset from the centre of a row/column block, in cells: 0,+1,-1,+2,-2,...
--- Written without a lookup table so it stays Lua 5.0 friendly.
-local function centreOffset(index)
-    local k = math.floor((index + 1) / 2)
-    if math.mod(index, 2) == 1 then return k end
-    return -k
-end
-
--- Re-issue cadence for a unit that stopped short of its slot. Without a cooldown
--- the three allowed retries burned in three consecutive ticks and the unit was
--- accepted while still driving.
--- Upper bound on the number of slots LogGeometry will scan pairwise. 256 units
--- is already far beyond any squad the factory produces; the bound exists so an
--- abnormal buffer cannot stall a tick, and when it is hit the log says
--- gap=skipped rather than printing a number that is not the real minimum.
-local LOG_GEOMETRY_MAX_UNITS = 256
-
-local REISSUE_COOLDOWN_TICKS = 40
-local MAX_REISSUES = 6
 -- How long an unmatched build start may take to show up after its native
 -- handle completes before the result is treated as genuinely unknown.
 local UNMATCHED_GRACE_TICKS = 600
@@ -136,11 +84,9 @@ end
 -- in the baseline. A player order introduces at least one command the baseline
 -- never had (a Stop, a Move elsewhere, an Attack, a shift-queued extra), so the
 -- test is: every live command must match a distinct baseline command.
--- An empty queue is the engine finishing the route, not a player order.
--- The squad drives units itself, so "our" command is the single move to the
--- unit's own rally slot. Anything else in the queue - or an empty queue - means
--- the unit either finished (which is fine, the slot is where it stops) or the
--- player intervened.
+-- After takeover the squad holds a unit by clearing its queue (empty = ours).
+-- Any non-empty queue after takeover means the player issued a new order, so
+-- the unit is released. Before takeover the baseline comparison decides.
 local function queueIsOurMove(q, slotPos)
     if size(q) == 0 then return true end
     if size(q) ~= 1 then return false end
@@ -302,19 +248,13 @@ function Methods:Install(g, f, automatic)
         local bp = u:GetBlueprint().BlueprintId
         if not self:Wanted(g,bp) then return end
         if size(g.units) >= 512 then error('buffer_budget_512') end
-        -- A slot is assigned ONCE, here, so the unit keeps the same destination
-        -- for its whole stay in the buffer. Two earlier bugs shaped this:
-        --   * re-deriving the index every tick made a unit taken over while the
-        --     buffer was small land on index 1 - the rally itself - which put a
-        --     whole squad on one coordinate (game_28266722);
-        --   * a plain monotonic counter never gave indices back, so both the
-        --     radius AND the "occupied places" grew for the whole match: by the
-        --     eighth batch the ring was ~160 m wide (game_28266928).
-        -- So: take the smallest index that is actually free RIGHT NOW. A slot
-        -- is released the moment its unit leaves the buffer (dispatched, lost,
-        -- released), and the next batch starts from slot 1 again.
+        -- The unit enters the buffer in 'exit' phase. The engine's own move-off
+        -- is left untouched until the unit clears the pad; then the squad holds
+        -- it (clears the inherited queue) and waits for the rest of the template.
+        -- No individual slot or position is assigned -- the engine's formation
+        -- handles layout at dispatch time.
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
-            phase='exit', tick=GetGameTick(), slot=self:FreeSlot(g)})
+            phase='exit', tick=GetGameTick()})
         self:Trace(g,'collected_waiting_exit',u)
     end), categories.ALLUNITS)
     local invalidate = safe(function(source)
@@ -434,12 +374,19 @@ function Methods:Route(g)
     local plan=g.plans[g.planIndex]
     local route = plan and plan.route or g.route
     if route and size(route)>0 then return route end
+    -- Cached native route recovered from an inherited queue. The cache
+    -- survives dispatch (which empties g.units), so a Snapshot or Route
+    -- call after dispatch still reports the route the squad used.
+    if g.nativeRouteCache and size(g.nativeRouteCache)>0 then return g.nativeRouteCache end
     -- Fall back to the native factory route, read from an inherited queue of a
     -- tracked unit (preferred: always fresh) or from the last UI observation.
     for _,e in ipairs(g.units) do
         if self:OwnedQueue(e.baseline) then
             local native=routeFromQueue(e.baseline, g.rally)
-            if size(native)>0 then return native end
+            if size(native)>0 then
+                g.nativeRouteCache = native
+                return native
+            end
         end
     end
     local obs=g.nativeObservation
@@ -599,231 +546,11 @@ function Methods:Configure(army, f)
     if not ok then g.enabled=false; return why end
     return Msg('m05')
 end
--- A rally move is the only command this layer owns before dispatch. A different
--- observed queue releases the candidate instead of clearing player orders.
-local function rallyQueue(u, p)
-    local q = queue(u)
-    if size(q) == 0 then return true end
-    if size(q) ~= 1 then return false end
-    local c = q[1]
-    return type(c.x) == 'number' and type(c.z) == 'number'
-        and math.abs(c.x-p[1]) < 0.5 and math.abs(c.z-p[3]) < 0.5
-        and (c.commandType == 2 or c.commandType == 4)
-end
 function Methods:Radius(g)
-    -- Report the radius the squad actually forms at, so the player-facing
-    -- "Assembly radius" line cannot drift from the slots the units are driven
-    -- to. The old formula (10 + sqrt(n) * 3, clamped to 24..48) was written for
-    -- the size-dependent spacing that RallySlot no longer uses: it promised up
-    -- to 48 m while the formation was 16-32 m across.
-    local n = self:GridCapacity(g)
-    -- No special case for n == 1: with the grid filling from the centre, slot 1
-    -- IS the rally, so the loop below correctly reports 0. Returning early used
-    -- to be needed when slot 1 sat at the edge of the row; now it would be the
-    -- bug, because it would hide a non-zero radius if the layout ever changed.
-    if n < 1 then return 0 end
-    -- Furthest slot from the rally, taken from the slot geometry itself rather
-    -- than from an assumed grid shape. A reviewed bug showed why: the reported
-    -- extent used to be derived from a capacity-based shape that did not match
-    -- where units were actually sent, so the line described a grid that might
-    -- not exist. RallySlot is called without a rally point here (offsets are
-    -- what matter), so this works before a rally has been placed.
-    local cols = SLOT_GRID_COLS
-    local worst = 0
-    for i = 1, n do
-        local idx = i - 1
-        local row = math.floor(idx / cols)
-        local col = math.mod(idx, cols)
-        local x = centreOffset(col) * SLOT_SPACING_M
-        local z = centreOffset(row) * SLOT_SPACING_M
-        local d = math.sqrt(x * x + z * z)
-        if d > worst then worst = d end
-    end
-    return worst
-end
--- Rally assembly slots. Units are driven to the rally point by the mod itself,
--- so they must NOT all receive the same coordinate: the engine then stacks them
--- on one spot and the formation is lost. Each candidate gets its own offset on a
--- deterministic spiral around the rally point, ordered by entity id so a unit
--- keeps a stable slot for as long as it stays in the buffer.
--- Smallest slot index not held by any unit currently in the buffer.
---
--- Slots are addresses on rings around the rally, so their numeric value IS the
--- distance: index 1 is the rally point, and every extra index pushes the unit
--- further out. Reusing freed indices is therefore not cosmetic - it is what
--- keeps the assembly area (and the list of taken places) bounded instead of
--- growing for the whole match.
-function Methods:FreeSlot(g, skip)
-    local taken = {}
-    for _, e in ipairs(g.units) do
-        if type(e.slot) == 'number' and e ~= skip then taken[e.slot] = true end
-    end
-    local index = 1
-    while taken[index] do index = index + 1 end
-    return index
-end
--- Square grid around the rally point, filled row by row from the top-left.
---
--- Rings were tried first and rejected on measurement: the tier sizes 6/12/18
--- mean the 20th unit needs a third tier at twice the radius, so a 20-unit squad
--- spanned 48 m while a 12-unit one spanned 32 m - the formation jumped a whole
--- step at 20 for no reason the player could see. A grid has no tiers: 20 units
--- fill 5x4 and cover 32x24 m, which is 1.5x more compact and grows smoothly.
---
--- The grid is centred on the rally, so its middle sits on the rally point.
---
--- TRACKING CONTRACT (unchanged): a unit latches as arrived within
--- SLOT_TOLERANCE_M of its own slot, so neighbours must stay more than
--- 2 * SLOT_TOLERANCE_M apart. Grid neighbours are exactly SLOT_SPACING_M
--- apart horizontally and vertically, and diagonal neighbours are
--- SLOT_SPACING_M * sqrt(2) apart - both above 2 * 3 = 6 m.
--- Grid geometry for a slot index.
---
--- CRITICAL PROPERTY: the coordinate of slot index i must depend on i and on
--- SLOT_GRID_COLS ONLY - never on how many slots the grid currently holds, and
--- never on the squad size, the template, or the buffer length.
---
--- v33 got this wrong and a review caught it. The grid was rebuilt around a
--- centre for whatever capacity happened to be current, so a slot assigned
--- early (capacity 2: slot 1 at the left of a 2x1 grid) and a slot assigned
--- later (capacity 3: slot 3 at the left of a 2x2 grid) landed 4 m apart while
--- each arrival tolerance is 3 m - overlapping arrival zones, which breaks the
--- tracking contract outright.
---
--- Filling row-major over a fixed column count and growing the grid outwards
--- from the middle row makes every index's coordinate permanent:
---   index 1..COLS  -> row 0 (centre), columns left to right
---   the next COLS  -> row +1, the next -> row -1, then +2, -2, ...
--- so earlier slots never move when the squad grows, and consecutive indices
--- stay exactly one cell apart. Minimum neighbour distance is therefore always
--- SLOT_SPACING_M, whatever the final size.
-function Methods:GridColumns()
-    return SLOT_GRID_COLS
-end
--- Number of cells the current squad needs, for reporting only. This must never
--- feed back into slot coordinates.
-function Methods:GridCapacity(g)
-    local n = 0
-    for _, entry in ipairs(g.template) do n = n + (entry.count or 0) end
-    if size(g.units) > n then n = size(g.units) end
-    for _, e in ipairs(g.units) do
-        if type(e.slot) == 'number' and e.slot > n then n = e.slot end
-    end
-    if n < 1 then n = 1 end
-    return n
-end
-function Methods:RallySlot(g, u, index)
-    -- Both axes grow OUTWARDS FROM THE CENTRE: 0, +1, -1, +2, -2, ...
-    --
-    -- Row-major left-to-right filling was tried first and a review caught the
-    -- consequence: slot 1 landed 16 m to the left of the rally (the left edge of
-    -- a five-wide row), so a one-unit squad, or the first units of any squad,
-    -- visibly stood off to one side of the point the player had placed. Growing
-    -- from the centre puts slot 1 exactly ON the rally, which also makes the
-    -- radius for a single unit 0 rather than a false 16 m.
-    --
-    -- The coordinate still depends on the index alone, so nothing moves when the
-    -- squad grows, and every neighbour stays exactly SLOT_SPACING_M away.
-    local cols = SLOT_GRID_COLS
-    local i = index - 1
-    if i < 0 then i = 0 end
-    local row = math.floor(i / cols)
-    local pos = math.mod(i, cols)
-    local spacing = SLOT_SPACING_M
-    local x = centreOffset(pos) * spacing
-    local z = centreOffset(row) * spacing
-    return {g.rally[1] + x, g.rally[2], g.rally[3] + z}
-end
--- Report the formation as it actually is, not as a formula says it should be.
---
--- A review of v33 pointed out two separate problems with the old line:
---   1. cells/extent were derived from the CURRENT capacity, so after the buffer
---      grew the line described a grid that some units were not standing in;
---   2. the line sat behind the paused/no-rally/no-route early return, so it was
---      missing exactly when a stuck squad needed diagnosing.
--- Every number below is measured from the slotPos values actually issued to the
--- units in the buffer, so it cannot disagree with them.
-function Methods:LogGeometry(g)
-    if g.lastGeometry and GetGameTick() - g.lastGeometry < 100 then return end
-    g.lastGeometry = GetGameTick()
-    local n = 0
-    local minX, maxX, minZ, maxZ = nil, nil, nil, nil
-    local worst = 0
-    for _, e in ipairs(g.units) do
-        local p = e.slotPos
-        if type(p) == 'table' and type(p[1]) == 'number' and type(p[3]) == 'number' then
-            n = n + 1
-            if not minX or p[1] < minX then minX = p[1] end
-            if not maxX or p[1] > maxX then maxX = p[1] end
-            if not minZ or p[3] < minZ then minZ = p[3] end
-            if not maxZ or p[3] > maxZ then maxZ = p[3] end
-            if g.rally then
-                local dx, dz = p[1] - g.rally[1], p[3] - g.rally[3]
-                local d = math.sqrt(dx * dx + dz * dz)
-                if d > worst then worst = d end
-            end
-        end
-    end
-    -- Closest gap between two issued slots: the number the tracking contract is
-    -- actually about.
-    --
-    -- This is an EXACT pairwise minimum, not an approximation. A bucketed
-    -- neighbour scan was tried first because a review measured 130 816
-    -- comparisons for a 512-unit buffer, but the same review then found the
-    -- hole in it: a sparse buffer (two slots 16 m apart, the rest dispatched)
-    -- has no neighbouring pair, so the scan reported gap=-1 while the real
-    -- minimum was 16. A diagnostic that silently reports "unknown" is worse than
-    -- a slow one, and claiming it was exact was overreach.
-    --
-    -- Measured on the mock: 18 ms for 512 units, 0.1 ms for 20. LogGeometry is
-    -- rate-limited to one sample per 100 ticks per group, so the realistic cost
-    -- is negligible; see LOG_GEOMETRY_MAX_UNITS for the bound that keeps a
-    -- pathological buffer from stalling a tick.
-    local gap = -1
-    local gapExact = true
-    local total = 0
-    for _, e in ipairs(g.units) do
-        local p = e.slotPos
-        if type(p) == 'table' and type(p[1]) == 'number' and type(p[3]) == 'number' then
-            total = total + 1
-        end
-    end
-    if total > LOG_GEOMETRY_MAX_UNITS then
-        -- Report the search as skipped instead of an approximate number that
-        -- looks exact. The contract flag stays clear because nothing was found.
-        gapExact = false
-    else
-        for i = 1, size(g.units) do
-            local a = g.units[i].slotPos
-            if type(a) == 'table' and type(a[1]) == 'number' then
-                for j = i + 1, size(g.units) do
-                    local b = g.units[j].slotPos
-                    if type(b) == 'table' and type(b[1]) == 'number' then
-                        local dx, dz = a[1] - b[1], a[3] - b[3]
-                        local d = math.sqrt(dx * dx + dz * dz)
-                        if gap < 0 or d < gap then gap = d end
-                    end
-                end
-            end
-        end
-    end
-    local extentW, extentH = 0, 0
-    if n > 1 then extentW = maxX - minX; extentH = maxZ - minZ end
-    -- "target=" is not decoration. Every number here describes the coordinates
-    -- units were SENT to, not where they physically stand: gap=8 proves the
-    -- intended places are one cell apart, it does not prove the squad is not
-    -- bunched up in game. Stating that in the line stops the next reader from
-    -- treating it as a measurement of the actual formation.
-    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id)
-        .. ' formation target=slot slots=' .. tostring(n)
-        .. ' layout=grid cols=' .. tostring(SLOT_GRID_COLS)
-        .. ' extent=' .. tostring(extentW) .. 'x' .. tostring(extentH)
-        .. ' radius=' .. tostring(worst)
-        .. ' gap=' .. (gapExact and tostring(gap) or 'skipped')
-        .. ' gap_exact=' .. tostring(gapExact)
-        .. ' grip=' .. tostring(SLOT_SPACING_M)
-        .. ' tol=' .. tostring(SLOT_TOLERANCE_M)
-        .. (gap >= 0 and gap <= 2 * SLOT_TOLERANCE_M and ' CONTRACT_VIOLATION' or ''))
+    -- The mod no longer assigns individual slot positions; the engine's
+    -- GrowthFormation handles formation layout at dispatch time. There is no
+    -- mod-assigned assembly radius to measure, so report 0.
+    return 0
 end
 function Methods:TickGroup(g)
     if not g.enabled or g.fault then return end
@@ -854,29 +581,22 @@ function Methods:TickGroup(g)
         end
     else g.nativeCandidate=nil; g.nativeSamples=0 end
 
-    -- HOW ASSEMBLY WORKS (v25 hybrid)
+    -- HOW ASSEMBLY WORKS (native formation dispatch)
     --
-    -- The factory rally and Patrol the player sets are METADATA for the mod: the
-    -- rally marks where the squad gathers, the patrol tail marks where it goes.
-    -- The mod does not wait for the engine to walk units through those points -
-    -- that was pure guesswork ("when will they arrive?"). Instead it takes the
-    -- units over as soon as they leave the pad and drives them to their own slot
-    -- around the rally point.
+    -- The factory rally and Patrol the player sets are METADATA for the mod:
+    -- the rally marks where the squad gathers, the patrol tail marks where it
+    -- goes. The mod does not position units individually or wait for them to
+    -- walk to assigned slots. Instead:
     --
-    -- Two hard rules come from earlier failures:
-    --   1. Never freeze the queue (game_28266423: the block swallowed the
-    --      engine's own IssueToUnitMoveOffFactory and units never left the pad).
-    --   2. Never send every unit to the same coordinate (units stack, the
-    --      formation is destroyed and the squad arrives as a blob).
-    -- So each unit gets its own slot from RallySlot, and the slot is re-issued
-    -- only when the unit has actually stopped and drifted away from it.
-
-    -- Slots are assigned at collection time. A record that somehow lacks one
-    -- (a group carried over from an earlier run) takes the smallest free index
-    -- here, never a shared 1 and never an unbounded global counter.
-    for _, e in ipairs(g.units) do
-        if type(e.slot) ~= 'number' then e.slot = self:FreeSlot(g) end
-    end
+    --   1. Each unit rolls off the pad on the engine's own move-off (untouched).
+    --   2. Once clear, the squad HOLDS it: clears the inherited queue so the
+    --      unit does not start patrolling alone, and waits for the template.
+    --   3. When complete, ONE group IssueFormMove sends the whole squad to the
+    --      rally point in formation, then the factory route as group Patrol.
+    --
+    -- The engine handles formation layout, pathfinding, straggler waiting and
+    -- patrol. The mod never freezes the queue (game_28266423 lesson), never
+    -- sends units to individual positions, and never tracks per-unit arrival.
 
     local kept = {}
     for _, e in ipairs(g.units) do
@@ -910,12 +630,13 @@ function Methods:TickGroup(g)
             end
 
             -- A real player order always wins and is checked BEFORE any
-            -- assembly work: otherwise a Stop would be "repaired" by a slot
-            -- re-issue and the player's command would be overwritten.
+            -- assembly work: otherwise a Stop would be "repaired" and the
+            -- player's command would be overwritten.
             -- Before takeover the unit still carries the engine's own route, so
-            -- the baseline comparison decides; after takeover our single slot
-            -- move is the only legitimate entry.
-            local foreign = e.commanded and not queueIsOurMove(q, e.slotPos)
+            -- the baseline comparison decides; after takeover our cleared
+            -- (empty) queue is the only legitimate state -- any non-empty
+            -- queue means the player issued a new order.
+            local foreign = e.commanded and not queueIsOurMove(q, nil)
                 or (not e.commanded and playerOverride(e.baseline, u))
             if foreign then
                 keep = false; g.released = g.released + 1
@@ -924,86 +645,33 @@ function Methods:TickGroup(g)
             end
 
             if keep and e.departed then
-                -- From now on the mod OWNS the movement. Everything the engine
-                -- left in the queue (rally approach + patrol tail) is replaced
-                -- by a single move to this unit's slot. The patrol is
-                -- deliberately cancelled here: the squad must gather first and
-                -- only then be sent along the route as one formation.
+                -- Take over once: clear the inherited queue (rally approach +
+                -- patrol tail) so the unit does not start patrolling alone.
+                -- No individual move is issued -- the unit simply holds here
+                -- until the squad is complete, then receives one group
+                -- IssueFormMove to the rally point.
                 if not e.commanded then
-                    local slot = self:RallySlot(g, u, e.slot or 1)
-                    if not e.slot then
-                        -- Defensive: assignment above always sets a slot. If it
-                        -- somehow did not, spread by entity id instead of
-                        -- stacking every unit on the rally point.
-                        local ok, id = pcall(function() return u:GetEntityId() end)
-                        if ok and type(id) == 'number' and id == id then
-                            slot = self:RallySlot(g, u, 2 + math.mod(math.floor(id), 11))
-                        end
-                    end
-                    e.slotPos = slot
                     IssueClearCommands({u})
-                    IssueFormMove({u}, slot, g.formation, 0)
                     e.commanded = true
-                    e.takenOver = true
-                    e.lastIssue = GetGameTick()
-                    -- Re-read: the queue was sampled before we issued the move,
-                    -- so without this the takeover would look like a foreign
-                    -- order on the very same tick.
                     q = queue(u)
                     self:Trace(g,'squad_taken_over',u)
-
-                else
-                    -- Arrival is a POSITION test against this unit's own slot,
-                    -- not a "did the engine happen to pass the rally" guess.
-                    -- 100 = 10 m squared, generous enough for unit footprints.
-                    -- The slot is unique per unit, so units cannot stack and the
-                    -- formation survives the trip.
-                    local here = e.slotPos and distance(position(u), e.slotPos) or 0
-                    if not e.arrived and e.slotPos and here <= SLOT_TOLERANCE then
-                        e.arrived = true
-                        self:Trace(g,'squad_unit_in_position',u)
-                    end
-                    -- Stopped somewhere else (shoved by traffic, or the move ended
-                    -- early): re-issue, but never more often than the cooldown.
-                    -- Without the cooldown the retry budget burned in three ticks
-                    -- and the unit was accepted while still metres off its slot.
-                    local stopped = (size(q) == 0) or (type(q[1]) == 'table' and q[1].commandType == 1)
-                    if not e.arrived and stopped and e.slotPos
-                        and GetGameTick() - (e.lastIssue or 0) >= REISSUE_COOLDOWN_TICKS then
-                        e.reissues = (e.reissues or 0) + 1
-                        e.lastIssue = GetGameTick()
-                        if e.reissues <= MAX_REISSUES then
-                            IssueFormMove({u}, e.slotPos, g.formation, 0)
-                            self:Trace(g,'squad_slot_reissued',u)
-                        else
-                            -- Accept after the full budget: a permanently stuck
-                            -- unit must never deadlock the whole batch. Reported
-                            -- separately so a real traffic problem stays visible.
-                            e.arrived = true
-                            self:Trace(g,'squad_slot_accepted',u)
-                        end
-                    end
                 end
-                if e.arrived then e.phase = 'rally' end
+                e.phase = 'held'
             end
 
         end
         if keep then table.insert(kept, e) end
     end
     g.units = kept
-    -- Geometry is reported BEFORE the early returns below, so the line still
-    -- appears when the squad is paused, has no rally or has no route yet. A
-    -- review pointed out that the previous version only logged once everything
-    -- else was already in place, which is exactly when nobody needs it.
-    self:LogGeometry(g)
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then return end
     local counts, chosen, selected = {}, {}, {}
     for _, e in ipairs(g.units) do
-        -- The squad owns these units' movement, so the baseline suffix test no
-        -- longer applies: what matters is that the unit reached its slot and has
-        -- not been taken by the player (checked in the keep loop above).
-        if e.phase == 'rally' and e.arrived
+        -- A unit is ready for dispatch when it is held (departed and cleared).
+        -- No per-unit position test: the engine handles formation and movement
+        -- after the group IssueFormMove. The keep loop above already released
+        -- any unit whose queue was not ours or was overridden by the player.
+        if e.phase == 'held'
             and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
             if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
@@ -1025,8 +693,12 @@ function Methods:TickGroup(g)
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     g.units=kept
-    -- Chosen queues verified inherited-only (baseline suffix). Clear safe.
+    -- Dispatch: ONE group IssueFormMove to the rally point (assembly), then
+    -- the factory route as group Patrol/Move. The engine builds the formation,
+    -- paths the group, waits for stragglers and runs the patrol. The mod does
+    -- not track per-unit arrival or re-issue individual moves.
     IssueClearCommands(chosen)
+    IssueFormMove(chosen, g.rally, g.formation, 0)
     for _, step in ipairs(route) do
         if step.action == 'patrol' then IssueFormPatrol(chosen,step.position,g.formation,0)
         else IssueFormMove(chosen,step.position,g.formation,0) end
@@ -1747,10 +1419,10 @@ function Methods:Metrics(g)
         metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
         local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
         metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        -- The squad drives the unit itself now, so its queue holds OUR slot
-        -- move, not the inherited baseline. Requiring queueClean here made the
-        -- counter stick at 0/N forever (the exact v24 symptom).
-        if e.phase=='rally' and g.rally and e.arrived then
+        -- A held unit (departed and cleared) counts toward the arrived total.
+        -- No per-unit position test: the engine handles formation after the
+        -- group IssueFormMove.
+        if e.phase=='held' and g.rally then
             metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1
         end
     end

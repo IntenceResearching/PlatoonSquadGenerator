@@ -46,7 +46,7 @@ class AutoScanTests(unittest.TestCase):
         self.runlua('''
           original=units[1].q; rootQueue=root.q; oldRevision=g.revision
           scan(0); before=scanLines()
-          units[1].q={{commandType=16,x=100,y=0,z=120}}; changed=units[1].q; g.units[1].phase='rally'
+          units[1].q={{commandType=16,x=100,y=0,z=120}}; changed=units[1].q; g.units[1].phase='held'
           scan(10); found=false
           for _,s in ipairs(logs) do if string.find(s,'entity=101',1,true) and string.find(s,'type=16',1,true) then found=true end end
           assert(found and scanLines()>before and units[1].q==changed and root.q==rootQueue and g.revision==oldRevision)
@@ -124,7 +124,7 @@ class AutoScanTests(unittest.TestCase):
         # read the queue first, so the retirement is logged from fresh data.
         self.prepare(1)
         self.runlua('''
-          g.units[1].phase='rally'; g.units[1].rally={50,0,50}
+          g.units[1].phase='held'; g.units[1].rally={50,0,50}
           units[1].q={{commandType=16,x=120,y=0,z=120}}
           now=30; rt:Tick(); assert(reads[101] and table.getn(g.units)==1)
           local old=reads[101]

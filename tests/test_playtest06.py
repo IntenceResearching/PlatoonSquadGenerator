@@ -16,20 +16,23 @@ class NativeRallyTests(unittest.TestCase):
         self.assertTrue(self.ev('assistant.guard==root'))
         self.assertEqual(self.ev('table.getn(calls)'),0)
 
-    def test_congested_units_are_sent_to_different_slots(self):
-        # Two units leaving a congested pad must never share a destination:
-        # that is what stacks a squad into one blob and destroys the formation.
+    def test_congested_units_are_held_not_individually_moved(self):
+        # Two units leaving a congested pad are HELD (cleared), not sent to
+        # individual slot positions. The engine handles formation at dispatch.
+        # Since holding is immediate and the squad is complete in one tick,
+        # dispatch fires in the same tick -- verify the dispatch is a single
+        # group IssueFormMove, not per-unit moves.
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
-          a.pos={34,0,50}; b.pos={50,0,68}; now=30; rt:Tick()''')
-        s1 = (self.ev('g.units[1].slotPos[1]'), self.ev('g.units[1].slotPos[3]'))
-        s2 = (self.ev('g.units[2].slotPos[1]'), self.ev('g.units[2].slotPos[3]'))
-        self.assertNotEqual(s1, s2)
-        # Two separate assembly moves, one per unit - not one shared coordinate.
-        self.assertEqual(self.ev('table.getn(calls)'),2)
-        self.assertEqual(self.ev('calls[1][2][1].id'),101)
-        self.assertEqual(self.ev('calls[2][2][1].id'),102)
-        self.runlua('arrive(a); arrive(b); rt:Tick()')
+          a.pos={50,0,50}; b.pos={60,0,60}; now=30; rt:Tick()''')
+        # Squad complete -> dispatched in this tick.
         self.assertEqual(self.ev('g.sent'),1)
+        # Dispatch calls: one group move to rally + route steps.
+        # No per-unit assembly moves -- the first call is a GROUP move with
+        # both units, to the rally point.
+        self.assertEqual(self.ev('dispatchCalls()[1][1]'),'move')
+        self.assertEqual(self.ev('table.getn(dispatchCalls()[1][2])'),2)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'),50)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][3]'),50)
 
     def test_external_order_before_first_tick_never_overwritten(self):
         # The player took 'a' before the first tick: it must be dropped from the

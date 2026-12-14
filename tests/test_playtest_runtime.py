@@ -104,18 +104,18 @@ class PlaytestRuntimeTests(unittest.TestCase):
             end
           end
           function arrive(u)
-            for _=1,3 do
-              local e
-              for _,x in ipairs(g.units) do if x.object==u then e=x end end
-              if not e then e = findEntry(u) end
-              if not e then return end
-              if e.slotPos then
-                u.pos={e.slotPos[1],e.slotPos[2],e.slotPos[3]}; u.q={}
-                return
-              end
-              now=now+10; rt:Tick()
+            local e
+            for _,x in ipairs(g.units) do if x.object==u then e=x end end
+            if not e then e = findEntry(u) end
+            if not e then return end
+            -- Simulate the engine moving the unit off the pad: teleport to
+            -- the rally point (well clear of the factory). The next rt:Tick()
+            -- will detect departure and hold the unit. No tick here: ticking
+            -- inside arrive would also dispatch batches prematurely.
+            if e.phase=='exit' and g.rally then
+              u.pos={g.rally[1],g.rally[2],g.rally[3]}
             end
-            u.pos={50,0,50}; u.q={}
+            u.q={}
           end
           -- Calls issued by the squad DISPATCH (route steps) as opposed to the
           -- per-unit assembly move that brings a unit to its rally slot.
@@ -128,7 +128,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
           end
           function arriveAll()
             for _,e in ipairs(g.units) do
-              if e.slotPos then e.object.pos={e.slotPos[1],e.slotPos[2],e.slotPos[3]} end
+              if g.rally then e.object.pos={g.rally[1],g.rally[2],g.rally[3]} end
               e.object.q={}
             end
           end
@@ -150,12 +150,12 @@ class PlaytestRuntimeTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.sent'), 2)
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
-        # Every unit gets one assembly move to its own slot; each batch then
-        # gets the route (1 move to the first point + 1 patrol).
-        self.assertEqual(self.ev('table.getn(dispatchCalls())'), 4)
+        # Each batch dispatches: 1 group FormMove to rally + route steps
+        # (1 move + 1 patrol) = 3 calls per batch, 6 total.
+        self.assertEqual(self.ev('table.getn(dispatchCalls())'), 6)
         self.assertEqual(self.ev('dispatchCalls()[1][1]'), 'move')
-        self.assertEqual(self.ev('dispatchCalls()[2][1]'), 'patrol')
-        self.assertEqual(self.ev('dispatchCalls()[3][2][1].id'), 103)
+        self.assertEqual(self.ev('dispatchCalls()[3][1]'), 'patrol')
+        self.assertEqual(self.ev('dispatchCalls()[4][2][1].id'), 103)
         self.assertEqual(self.ev('table.getn(root.q)'), 2)
         self.assertTrue(self.ev('root.paused'))
 
@@ -173,18 +173,19 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.runlua('a.attached=false; a.pos=root.pos; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
-        # Once it is clear of the pad, the squad takes the unit over with ONE
-        # move to its own slot - never to the shared rally coordinate.
+        # Once it is clear of the pad, the squad holds the unit: clears the
+        # inherited queue (IssueClearCommands) but does NOT issue an individual
+        # IssueFormMove. The engine handles formation at dispatch time.
         self.runlua('a.pos={30,0,20}; a.q={{commandType=16}}; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 1)
-        self.assertEqual(self.ev('calls[1][1]'), 'move')
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
         self.assertEqual(self.ev('table.getn(cleared)'), 1)
 
     def test_release_and_replacement_without_stopping_factory(self):
         self.runlua('''
-          setup(); a=build(root,101); b=build(root,102); now=30; rt:Tick()
-          action('release',{a}); arrive(a); arrive(b); rt:Tick()
-          c=build(root,103); now=60; rt:Tick(); arrive(c); rt:Tick()
+          setup(); a=build(root,101); now=30; rt:Tick()
+          action('release',{a})
+          b=build(root,102); now=60; rt:Tick(); arrive(b); rt:Tick()
+          c=build(root,103); now=90; rt:Tick(); arrive(c); rt:Tick()
         ''')
         self.assertEqual(self.ev('g.sent'), 1)
         self.assertEqual(self.ev('dispatchCalls()[1][2][1].id'), 102)
@@ -239,16 +240,15 @@ class PlaytestRuntimeTests(unittest.TestCase):
 
     def test_native_partial_error_never_retried(self):
         self.runlua('''
-          setup(); a=build(root,101); b=build(root,102); now=30; rt:Tick()
-          arrive(a); arrive(b)
+          setup(); a=build(root,101); b=build(root,102)
           IssueFormPatrol=function() error('native_failure') end
-          rt:Tick(); rt:Tick()
+          now=30; rt:Tick()
         ''')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertIn('native_failure', self.ev('g.fault'))
-        # Two assembly moves plus the one aborted dispatch attempt. The route is
-        # never retried after a native failure.
-        self.assertEqual(self.ev('table.getn(calls)'), 3)
+        # Group FormMove to rally + move to first route point. The patrol
+        # errors (native_failure) and is never retried.
+        self.assertEqual(self.ev('table.getn(calls)'), 2)
 
     def test_external_orders_during_rally_release_not_overwritten(self):
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); a.q={{commandType=10,x=99,z=99}}; rt:Tick()')
@@ -344,19 +344,17 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('rt:Snapshot(1).step'),'step_running')
 
     def test_existing_rally_relocation_preserves_old_unit_orders(self):
-        # The point is that the unit's own order is not rewritten when the rally
-        # moves, not that the order keeps one particular x. The exact coordinate
-        # now depends on the slot layout: the squad forms a grid centred on the
-        # rally, so slot 1 is offset from the centre instead of sitting on it.
+        # When rally moves, held units are released from the squad. Their
+        # queue must NOT be rewritten to the new rally coordinate -- the
+        # mod does not re-issue individual moves.
         self.runlua("setup(); a=build(root,101); now=30; rt:Tick()")
-        issued = self.ev('a.q[1].x')
-        self.assertIsNotNone(issued, 'the unit must have been given an order')
+        # Unit is held: queue cleared (empty), no individual move issued.
+        self.assertEqual(self.ev('table.getn(a.q)'), 0)
         self.runlua("action('rally',{}, {80,0,80})")
         self.assertEqual(self.ev('g.rally[1]'),80)
-        # Same order as before the relocation: nothing was re-issued to x=80.
-        self.assertEqual(self.ev('a.q[1].x'), issued)
-        self.assertNotEqual(self.ev('a.q[1].x'), 80)
+        # Unit released from squad; its queue was NOT set to x=80.
         self.assertEqual(self.ev('table.getn(g.units)'),0)
+        self.assertEqual(self.ev('table.getn(a.q)'), 0)
 
     def test_bind_root_and_assistant_then_repeat_is_idempotent(self):
         self.runlua("a=make(11,true); a.guard=root; action('bind',{root,a}); action('bind',{a})")

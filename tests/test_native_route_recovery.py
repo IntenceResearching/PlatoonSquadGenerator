@@ -54,13 +54,15 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
-        self.runlua('now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()')
+        self.runlua('now=30; rt:Tick()')
         self.assertEqual(self.ev('g.sent'), 1)
         # Route comes from the inherited Patrol tail, not from a mod-drawn route.
+        # Dispatch: 1 group FormMove to rally + 2 patrol steps from inherited route.
         dc = 'dispatchCalls()'
-        self.assertEqual(self.ev('table.getn(%s)' % dc), 2)
-        self.assertEqual(self.ev('%s[1][1]' % dc), 'patrol')
-        self.assertEqual(self.ev('%s[1][3][1]' % dc), 238)
+        self.assertEqual(self.ev('table.getn(%s)' % dc), 3)
+        self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
+        self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[2][3][1]' % dc), 238)
 
     def test_command_queue_is_never_blocked_during_assembly(self):
         # game_28266423: a block applied before the engine issues the move-off
