@@ -35,8 +35,28 @@ local function captureBaseline(u)
 end
 -- A unit counts as "in position" only within this many metres of its slot.
 -- distance() returns SQUARED distance, so the value is squared below.
-local SLOT_TOLERANCE_M = 5
+--
+-- TRACKING CONTRACT (do not change one of these two numbers alone):
+--   a unit latches as arrived when it is within SLOT_TOLERANCE_M of its slot,
+--   so two neighbouring slots only stay distinguishable while the spacing
+--   between them is greater than 2 * SLOT_TOLERANCE_M. At 11 m spacing (the
+--   v25-v31 value) the margin over 2 * 5 = 10 m was a single metre, while a
+--   real vehicle is 1-2 m long: the squad read as a wide ring around a point
+--   the player never picked. Both numbers are therefore lowered together below,
+--   keeping SLOT_SPACING_M / SLOT_TOLERANCE_M >= 2.5.
+local SLOT_TOLERANCE_M = 3
 local SLOT_TOLERANCE = SLOT_TOLERANCE_M * SLOT_TOLERANCE_M
+-- Distance between neighbouring slots on the same ring, equally the gap between
+-- rings. Rings hold 6 * ring slots, so on the first ring each neighbour is
+-- 2 * 8 * sin(pi/6) = 8 m away - the whole point of the pairing above is that
+-- this stays well above 2 * SLOT_TOLERANCE_M = 6 m, so no two units can both
+-- latch as "in position" on a slot they do not own.
+-- A six-unit squad is one unit on the rally plus five on the first ring, i.e.
+-- 16 m across instead of 22 m; sixteen units spans 32 m instead of 49 m.
+-- The engine's own GrowthFormation grid is 5.5 m for a T1/T2 tank but it
+-- positions the whole squad with one IssueFormMove and never tests arrival per
+-- unit; the mod does, which is why it cannot go quite that tight.
+local SLOT_SPACING_M = 8
 -- Re-issue cadence for a unit that stopped short of its slot. Without a cooldown
 -- the three allowed retries burned in three consecutive ticks and the unit was
 -- accepted while still driving.
@@ -570,9 +590,20 @@ local function rallyQueue(u, p)
         and (c.commandType == 2 or c.commandType == 4)
 end
 function Methods:Radius(g)
-    local n=0
-    for _,entry in ipairs(g.template) do n=n+entry.count end
-    return math.min(48,math.max(24,10+math.sqrt(n)*3))
+    -- Report the radius the squad actually forms at, so the player-facing
+    -- "Assembly radius" line cannot drift from the slots the units are driven
+    -- to. The old formula (10 + sqrt(n) * 3, clamped to 24..48) was written for
+    -- the size-dependent spacing that RallySlot no longer uses: it promised up
+    -- to 48 m while the formation was 16-32 m across.
+    local n = 0
+    for _, entry in ipairs(g.template) do n = n + entry.count end
+    if n <= 1 then return 0 end
+    local left, ring = n - 1, 1
+    while left > 0 do
+        left = left - 6 * ring
+        if left > 0 then ring = ring + 1 end
+    end
+    return SLOT_SPACING_M * ring
 end
 -- Rally assembly slots. Units are driven to the rally point by the mod itself,
 -- so they must NOT all receive the same coordinate: the engine then stacks them
@@ -602,19 +633,12 @@ function Methods:RallySlot(g, u, index)
     -- a small squad stands tight and a large one does not overlap.
     local n = 0
     for _, entry in ipairs(g.template) do n = n + entry.count end
-    -- Spacing must comfortably exceed the arrival tolerance (SLOT_TOLERANCE),
-    -- otherwise two different units can both be "in position" while standing on
-    -- top of each other - which is exactly how the squad ended up as a blob in
-    -- game_28266675 (12 units inside an 11 m box).
-    -- Spacing must comfortably exceed the arrival tolerance (SLOT_TOLERANCE,
-    -- 5 m) so two units can never both be "in position" while overlapping - the
-    -- bug that produced an 11 m blob in game_28266675.
-    --
-    -- It must NOT be generous: at 14-24 m a 16-unit squad straddled 60 m of
-    -- ground, which the player reads as "they parked miles apart". Real vehicle
-    -- footprints here are 2-4 m, so 9-15 m is already several unit widths of
-    -- clearance while keeping the assembly tight around the rally.
-    local spacing = math.max(11, math.min(15, 7.5 + math.sqrt(math.max(n, 1)) * 1.2))
+    -- Spacing is the fixed SLOT_SPACING_M, not a function of the squad size.
+    -- It used to grow with sqrt(n) up to 15 m, which stretched a large squad
+    -- far beyond the native formation the player sees when units simply roll
+    -- up to a rally point. The pairwise minimum-distance guarantee below is
+    -- measured with the same constant the slots are built from.
+    local spacing = SLOT_SPACING_M
     local remaining = index - 1
     local ring = 1
     while true do
@@ -656,7 +680,7 @@ function Methods:TickGroup(g)
             end
         end
     else g.nativeCandidate=nil; g.nativeSamples=0 end
-    local radius=self:Radius(g)
+
     -- HOW ASSEMBLY WORKS (v25 hybrid)
     --
     -- The factory rally and Patrol the player sets are METADATA for the mod: the

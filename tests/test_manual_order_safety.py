@@ -118,8 +118,14 @@ class ManualOrderSafetyTests(unittest.TestCase):
         s1 = (self.ev('g.units[1].slotPos[1]'), self.ev('g.units[1].slotPos[3]'))
         s2 = (self.ev('g.units[2].slotPos[1]'), self.ev('g.units[2].slotPos[3]'))
         gap = ((float(s1[0])-float(s2[0]))**2 + (float(s1[1])-float(s2[1]))**2) ** 0.5
-        # Tolerance is 5 m, so neighbours must be clearly further apart than 2x it.
-        self.assertGreater(gap, 10.0)
+        # The contract, not a magic number: a unit latches as arrived within the
+        # tolerance of its own slot, so neighbours must be further apart than
+        # twice the tolerance. The tolerance is 3 m (runtime SLOT_TOLERANCE_M),
+        # making the hard floor 6 m and the actual 8 m spacing a 2.67x margin.
+        self.assertGreater(gap, 6.0)
+        # Tighter than the v31 ring (11 m) but still a whole vehicle length of
+        # clearance, so the squad reads as a formation and not as a blob.
+        self.assertLess(gap, 11.0)
 
     def test_a_whole_squad_is_spread_out_not_stacked(self):
         # The same check for a realistic squad: no two slots may coincide.
@@ -206,7 +212,7 @@ class ManualOrderSafetyTests(unittest.TestCase):
 
     def test_a_squad_forms_a_far_tighter_circle_than_before(self):
         # Tighter spacing must not re-open the stacking bug: neighbours still
-        # have to clear the 5 m arrival tolerance by a wide margin.
+        # have to clear the arrival tolerance by a wide margin.
         self.runlua("""
           setup()
           for i=1,16 do
@@ -220,15 +226,17 @@ class ManualOrderSafetyTests(unittest.TestCase):
         for i in range(1, 17):
             xs.append(self.ev('g.units[%d].slotPos[1]' % i))
             zs.append(self.ev('g.units[%d].slotPos[3]' % i))
-        # 16 units used to straddle ~76 m; a tight but non-overlapping ring is
-        # about 50 m across. Guard both bounds.
-        self.assertLess(max(xs) - min(xs), 60.0, 'assembly must not sprawl')
-        self.assertLess(max(zs) - min(zs), 60.0, 'assembly must not sprawl')
+        # 16 units used to straddle ~49 m. At 8 m spacing they occupy two rings
+        # and span 32 m; the old <= 60 m bound never would have caught that the
+        # squad was still twice the size of the engine's own formation.
+        self.assertLess(max(xs) - min(xs), 36.0, 'assembly must not sprawl')
+        self.assertLess(max(zs) - min(zs), 36.0, 'assembly must not sprawl')
         nearest = min(
             ((xs[i]-xs[j])**2 + (zs[i]-zs[j])**2) ** 0.5
             for i in range(16) for j in range(i+1, 16)
         )
-        self.assertGreater(nearest, 10.0, 'neighbours must still clear the tolerance')
+        # Same contract as above: strictly more than twice the 3 m tolerance.
+        self.assertGreater(nearest, 6.0, 'neighbours must still clear the tolerance')
 
     def test_a_unit_off_its_slot_is_not_accepted_immediately(self):
         # A unit stopped metres away must be re-issued, not counted as arrived.
@@ -237,3 +245,41 @@ class ManualOrderSafetyTests(unittest.TestCase):
         self.runlua('a.pos={80,0,80}; a.q={}; now=now+50; rt:Tick()')
         self.assertIsNone(self.ev('g.units[1].arrived'))
         self.assertGreaterEqual(self.ev('g.units[1].reissues or 0'), 1)
+
+
+class SlotSpacingContractTests(unittest.TestCase):
+    """The tracking contract as a property, independent of the chosen numbers.
+
+    A unit latches as arrived when it is within SLOT_TOLERANCE_M of its own
+    slot. Two slots are therefore only distinguishable while the distance
+    between them exceeds 2 * SLOT_TOLERANCE_M. These tests read the constants
+    straight out of runtime.lua so that changing one without the other fails
+    here rather than silently re-opening the stacking bug in game.
+    """
+
+    RUNTIME = MOD / 'lua/runtime.lua'
+
+    def _constant(self, name):
+        import re
+        text = self.RUNTIME.read_text(encoding='utf-8')
+        match = re.search(r'^local %s = ([\d.]+)$' % name, text, re.M)
+        self.assertIsNotNone(match, 'constant %s not found in runtime.lua' % name)
+        return float(match.group(1))
+
+    def test_spacing_stays_well_above_twice_the_tolerance(self):
+        tolerance = self._constant('SLOT_TOLERANCE_M')
+        spacing = self._constant('SLOT_SPACING_M')
+        self.assertGreater(spacing, 2 * tolerance,
+                           'neighbouring slots would overlap the arrival band')
+        self.assertGreaterEqual(spacing / tolerance, 2.5,
+                                'margin shrank back to the v25-v31 one-metre case')
+
+    def test_spacing_is_tighter_than_the_native_formation_it_replaces(self):
+        # The engine's own GrowthFormation grid for a T1/T2 tank (Footprint
+        # SizeMax 2) is max(2*2.75, 2+2) = 5.5 m; the v31 mod used 11 m, which
+        # is what the player saw as a ring twice the size of a normal rally.
+        self.assertLess(self._constant('SLOT_SPACING_M'), 11.0,
+                        'spacing was not actually tightened')
+        self.assertGreaterEqual(self._constant('SLOT_SPACING_M'), 5.5,
+                                'going below the engine grid would tighten the '
+                                'arrival band past what a vehicle body allows')
