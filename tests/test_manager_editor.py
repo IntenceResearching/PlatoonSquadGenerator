@@ -135,8 +135,8 @@ class IconEditorTests(unittest.TestCase):
         runtime.runlua('''
           Request(Runtime,1,'configure',{root})
           Request(Runtime,1,'plans_save',{},nil,{requestId=71,plans={{items={{blueprint='tank',count=1}}}}})
-          assert(Sync.SquadAssemblyPlaytest.requestId==71)
-          assert(Sync.SquadAssemblyPlaytest.message.key=='plans_saved')
+          assert(Sync.SquadAssemblyPlaytest.armies[1].requestId==71)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].message.key=='plans_saved')
         ''')
 
     def test_late_ack_after_timeout_does_not_switch_back_to_old_group(self):

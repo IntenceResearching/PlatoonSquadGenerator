@@ -30,8 +30,8 @@ class PlaytestIntegrationTests(unittest.TestCase):
           end
         ''')
         # The service runs its own runtime; results are observed via Sync.
-        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.snapshot'))
-        self.assertIn(self.ev('Sync.SquadAssemblyPlaytest.snapshot.reason'),
+        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.armies[1].snapshot'))
+        self.assertIn(self.ev('Sync.SquadAssemblyPlaytest.armies[1].snapshot.reason'),
                       ('waiting_units', 'dispatch_ready', 'no_route'))
 
     def test_manual_release_move_retires_before_clear_and_order(self):
@@ -67,7 +67,7 @@ class PlaytestIntegrationTests(unittest.TestCase):
           Request(Runtime,1,'release_move',{a},{100,0,100})
           Request(Runtime,1,'release_move',{a},{100,0,100})
         ''')
-        self.assertIn('остановлен', self.ev("L.Message(Sync.SquadAssemblyPlaytest.message,'ru')"))
+        self.assertIn('остановлен', self.ev("L.Message(Sync.SquadAssemblyPlaytest.armies[1].message,'ru')"))
 
     def test_sim_hook_uses_secure_selection_and_command_source_not_ui_fields(self):
         self.lua.globals().runtimeSource = (MOD / 'lua/runtime.lua').read_text()
@@ -93,9 +93,9 @@ class PlaytestIntegrationTests(unittest.TestCase):
         self.lua.execute((MOD / 'hook/lua/SimCallbacks.lua').read_text())
         self.runlua("Callbacks.SquadAssemblyPlaytest({action='configure',army=2},{make(99,true,2)})")
         self.assertEqual(self.ev('secureCalls'), 1)
-        self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.army'), 1)
-        self.runlua("source=2; Sync={}; Callbacks.SquadAssemblyPlaytest({action='configure',army=1},{root})")
-        self.assertIsNone(self.ev('Sync.SquadAssemblyPlaytest'))
+        self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.armies[1].army'), 1)
+        self.runlua("ArmyBrains[2].Human=true; source=2; Sync={}; Callbacks.SquadAssemblyPlaytest({action=\x27configure\x27,army=1},{root})")
+        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.armies[2]'))
 
     def test_all_hooks_find_future_uid_and_use_supplied_location(self):
         from lupa.lua51 import LuaRuntime

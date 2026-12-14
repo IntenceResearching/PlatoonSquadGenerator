@@ -120,13 +120,13 @@ class DurableSaveReplyTests(unittest.TestCase):
         p=Path(__file__).resolve().parents[1]/'mods/current/PlatoonSquadGenerator/lua/service.lua'
         self.lua.execute(p.read_text())
         self.runlua('''
-          Request(Runtime,1,'configure',{root}); snap=Sync.SquadAssemblyPlaytest.snapshot
+          Request(Runtime,1,'configure',{root}); snap=Sync.SquadAssemblyPlaytest.armies[1].snapshot
           Request(Runtime,1,'plans_save',{},nil,{groupId=snap.id,expectedRevision=snap.revision,requestId=7,plans={{items={{blueprint='tank',count=3}},repeats=1}}})
           Request(Runtime,1,'native_route_observe',{},nil,{groupId=snap.id,expectedRevision=0})
-          assert(not Sync.SquadAssemblyPlaytest.message)
-          assert(Sync.SquadAssemblyPlaytest.replies[1].requestId==7)
-          assert(Sync.SquadAssemblyPlaytest.replies[1].message.key=='plans_saved')
+          assert(not Sync.SquadAssemblyPlaytest.armies[1].message)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].replies[1].requestId==7)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].replies[1].message.key=='plans_saved')
           now=10; Sync={}; Request(Runtime,1,'focus',{root})
-          assert(table.getn(Sync.SquadAssemblyPlaytest.replies)==1)
-          assert(Sync.SquadAssemblyPlaytest.replies[1].requestId==7)
+          assert(table.getn(Sync.SquadAssemblyPlaytest.armies[1].replies)==1)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].replies[1].requestId==7)
         ''')

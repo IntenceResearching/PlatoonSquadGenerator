@@ -204,14 +204,14 @@ class AddressedSnapshotTests(unittest.TestCase):
         from pathlib import Path
         self.lua.execute((Path(__file__).resolve().parents[1]/'mods/current/PlatoonSquadGenerator/lua/service.lua').read_text())
         self.runlua('''
-          Request(Runtime,1,'configure',{root}); first=Sync.SquadAssemblyPlaytest.snapshot
-          other=make(30,true); Request(Runtime,1,'configure',{other}); second=Sync.SquadAssemblyPlaytest.snapshot
+          Request(Runtime,1,'configure',{root}); first=Sync.SquadAssemblyPlaytest.armies[1].snapshot
+          other=make(30,true); Request(Runtime,1,'configure',{other}); second=Sync.SquadAssemblyPlaytest.armies[1].snapshot
           Request(Runtime,1,'plans_save',{},nil,{groupId=first.id,expectedRevision=first.revision,requestId=91,
             plans={{items={{blueprint='tank',count=3}},repeats=2}}})
-          assert(Sync.SquadAssemblyPlaytest.requestId==91 and Sync.SquadAssemblyPlaytest.snapshot.id==first.id)
-          assert(Sync.SquadAssemblyPlaytest.message.key=='plans_saved')
+          assert(Sync.SquadAssemblyPlaytest.armies[1].requestId==91 and Sync.SquadAssemblyPlaytest.armies[1].snapshot.id==first.id)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].message.key=='plans_saved')
           Request(Runtime,1,'focus',{other})
-          assert(Sync.SquadAssemblyPlaytest.snapshot.id==second.id)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].snapshot.id==second.id)
         ''')
 
     def test_addressed_snapshot_does_not_expose_foreign_or_missing_groups(self):

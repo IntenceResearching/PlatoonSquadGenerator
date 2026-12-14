@@ -445,16 +445,35 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute((MOD / 'lua/service.lua').read_text())
         self.runlua("Request(Runtime,2,'configure',{root}); Request(Runtime,-1,'configure',{root})")
         self.assertEqual(self.ev('table.getn(threads)'), 0)
-        # Survival/coop modes mark additional armies as Human even with one
-        # real player (game_28270754: 118 rejections, button dead). The runtime
-        # now binds to the first Human source regardless of how many Human
-        # armies exist; a later request from a DIFFERENT army is ignored.
+        # Multiplayer: each Human army gets its own runtime. Army 2 is Human
+        # (survival/coop or a real ally); its request creates a second runtime.
         self.runlua("ArmyBrains[2].Human=true; Request(Runtime,1,'configure',{root})")
         self.assertEqual(self.ev('table.getn(threads)'), 1)
-        self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.army'), 1)
+        self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.armies[1].army'), 1)
         self.runlua("Request(Runtime,2,'configure',{root})")
         self.assertEqual(self.ev('table.getn(threads)'), 1)
+        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.armies[2]'))
         self.runlua("ArmyBrains[2].Human=false; Request(Runtime,1,'configure',{root})")
+        self.assertEqual(self.ev('table.getn(threads)'), 1)
+
+    def test_two_human_armies_each_get_independent_runtime(self):
+        # Multiplayer: two real players each configure a factory and get
+        # independent runtimes. Their data is published in separate Sync slots
+        # keyed by army. Each player's UI reads only its own slot.
+        self.lua.execute((MOD / 'lua/service.lua').read_text())
+        self.runlua('''
+          ArmyBrains[2].Human=true
+          root2=make(20,true,2); template(root2)
+          Request(Runtime,1,'configure',{root})
+          Request(Runtime,2,'configure',{root2})
+        ''')
+        self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.armies[1].army'), 1)
+        self.assertEqual(self.ev('Sync.SquadAssemblyPlaytest.armies[2].army'), 2)
+        # Each army has a snapshot with a valid group (independent runtimes
+        # each assign their own IDs starting from 1).
+        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.armies[1].snapshot.id'))
+        self.assertIsNotNone(self.ev('Sync.SquadAssemblyPlaytest.armies[2].snapshot.id'))
+        # Both runtimes are tracked independently — one tick thread drives all.
         self.assertEqual(self.ev('table.getn(threads)'), 1)
 
     def test_lua50_style_environment_exports(self):

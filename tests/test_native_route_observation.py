@@ -179,20 +179,20 @@ class NativeObservationTests(unittest.TestCase):
         self.runlua('''
           Request(Runtime,1,'configure',{root}); before=table.getn(logs)
           Request(Runtime,1,'native_route_observe',{},nil,{groupId=999,expectedRevision=1})
-          assert(not Sync.SquadAssemblyPlaytest.message and table.getn(logs)==before)
+          assert(not Sync.SquadAssemblyPlaytest.armies[1].message and table.getn(logs)==before)
         ''')
 
     def test_observation_failure_does_not_fault_or_pause_gameplay(self):
         self.lua.execute((MOD/'lua/service.lua').read_text())
         self.runlua('''
-          Request(Runtime,1,'configure',{root}); first=Sync.SquadAssemblyPlaytest.snapshot
+          Request(Runtime,1,'configure',{root}); first=Sync.SquadAssemblyPlaytest.armies[1].snapshot
           local original=Runtime.New
           -- Runtime methods are shared; only this passive path fails.
           local methods=getmetatable(rt)
           function methods:ObserveNativeRoute() error('read failed') end
           Request(Runtime,1,'native_route_observe',{},nil,{groupId=first.id,expectedRevision=first.revision})
-          assert(not Sync.SquadAssemblyPlaytest.message)
-          assert(Sync.SquadAssemblyPlaytest.snapshot.state=='running')
+          assert(not Sync.SquadAssemblyPlaytest.armies[1].message)
+          assert(Sync.SquadAssemblyPlaytest.armies[1].snapshot.state=='running')
         ''')
 
 
