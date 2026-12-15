@@ -272,7 +272,7 @@ function Create(metadata)
     S.Dragger=import('/lua/maui/dragger.lua').Dragger
     S.markers=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(S.UI,S.L,S.language)
     S.counters=import(metadata.location .. '/lua/factory_counters.lua').GetFactoryCounters().New(S.UI)
-    local frame=GetFrame(0); local depth=frame:GetTopmostDepth()+10
+    local frame=GetFrame(0); local depth=math.min(frame:GetTopmostDepth()+10,90)
     local function Size(c,w,h) S.Layout.SetDimensions(c,w,h) end
     local function Place(c,parent,x,y) S.Layout.AtLeftTopIn(c,parent,x,y) end
     local function Text(parent,text,x,y,size)
@@ -288,7 +288,7 @@ function Create(metadata)
         c.OnClick=function(self,modifiers)
             -- A double click must not simultaneously arm and confirm a
             -- destructive action. Counting unit/repeat clicks remains immediate.
-            if key=='delete_squad_icon' or key=='squads_clear' or key=='remove_group' or key=='discard_editor' then
+            if key=='delete_squad_icon' or key=='squads_clear' or key=='remove_group' or key=='discard_editor' or key=='export_template' then
                 local now=S.uiClock or 0
                 if self.psgLastClick and now-self.psgLastClick<0.4 then return end
                 self.psgLastClick=now
@@ -329,7 +329,7 @@ function Create(metadata)
     end
     S.panel=S.Group(frame); Size(S.panel,360,500)
     if not S.buttonPos then
-        local bw=S.Layout.ScaleNumber(120)
+        local bw=S.Layout.ScaleNumber(156)
         S.buttonPos={x=frame.Width()-bw-S.Layout.ScaleNumber(16), y=frame.Top()+S.Layout.ScaleNumber(6)}
     end
     S.panel.Depth:Set(depth); S.panel:EnableHitTest()
@@ -341,7 +341,7 @@ function Create(metadata)
     bg:UseAlphaHitTest(false); bg:EnableHitTest(); bg.HandleEvent=Swallow
     local stripe=S.Bitmap(S.panel); stripe.psgFactionAccent=true; Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2); stripe.Width:Set(S.panel.Width)
     S.title=Text(S.panel,'Squad Manager',12,10,14)
-    local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); S.Render() else TreeVisible(S.panel,false) end end)
+    local visibility=Button(frame,'auto_panel',0,0,156,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); S.Render() else TreeVisible(S.panel,false) end end)
     local visPrev=visibility.HandleEvent
     -- Maui positions are cached LazyVars. Plain Lua table mutations are not
     -- tracked dependencies; write the control properties directly while dragging.
@@ -816,6 +816,7 @@ function Create(metadata)
     S.templateList=List(S.pages.templates,4,22,320,110,'import_template')
     S.templatePreview=List(S.pages.templates,4,140,320,112,'import_template')
     S.SelectTemplate=function(index)
+        S.exportPending=nil
         local t=S.templates and S.templates[index]
         S.templatePlan=nil; S.templateIndex=nil
         if not t then Rows(S.templatePreview,{}); return end
@@ -841,7 +842,9 @@ function Create(metadata)
             local norm=import(metadata.location .. '/lua/template_import.lua').GetTemplateImport()
             return native.GetTemplates(),norm
         end)
-        if not ok or type(templates)~='table' or table.getn(templates)==0 then S.notice:SetText(T('template_empty')); return end
+        if not ok then S.notice:SetText(T('template_empty')); return end
+        if templates==nil then templates={} end
+        if type(templates)~='table' then S.notice:SetText(T('template_invalid')); return end
         if table.getn(templates)>256 then S.notice:SetText(T('template_too_large')); return end
         S.templates=templates; S.templateNormalizer=normalizer; S.templatePlan=nil; S.templateIndex=nil
         S.templateGroup=S.snapshot.id; S.templateRevision=S.snapshot.revision; S.templateEditVersion=S.editVersion or 0
@@ -850,6 +853,8 @@ function Create(metadata)
             local label=type(t)=='table' and type(t.name)=='string' and string.sub(t.name,1,80) or '?'
             table.insert(rows,label)
         end
+        S.exportPending=nil
+        if table.getn(rows)==0 then table.insert(rows,T('template_empty')) end
         Rows(S.templateList,rows); Rows(S.templatePreview,{})
         ShowTab('templates')
     end
@@ -866,6 +871,33 @@ function Create(metadata)
         table.insert(S.draft,Copy(current)); S.planIndex=table.getn(S.draft)
         S.planOffset=math.max(0,S.planIndex-(S.planCardCount or 1))
         Changed(); ShowTab('squads'); S.notice:SetText(T('template_ready'))
+    end)
+    Button(S.pages.templates,'export_template',4,310,320,function()
+        local plan=Plan()
+        if not plan or type(plan.items)~='table' or table.getn(plan.items)==0 then S.notice:SetText(T('empty_plan')); return end
+        if S.pendingSave or S.openingGroup or S.snapshot.id~=S.draftGroup then S.notice:SetText(T('template_context')); return end
+        Name('')
+        local nativeData={}
+        for _,item in ipairs(plan.items) do table.insert(nativeData,{id=item.blueprint,count=item.count}) end
+        local norm=import(metadata.location .. '/lua/template_import.lua').GetTemplateImport()
+        local validated,why,arg=norm.Normalize({templateData=nativeData},S.snapshot.catalogue or {},S.nameIndex or {})
+        if not validated then S.notice:SetText(T(why,arg and {arg} or nil)); return end
+        if not S.exportPending then
+            S.templatePlan=nil; S.templateIndex=nil
+            S.exportPending={plan=Copy(plan),group=S.snapshot.id,revision=S.snapshot.revision,index=S.planIndex,edit=S.editVersion or 0}
+            local rows={T('export_preview')}
+            for _,item in ipairs(validated.items) do table.insert(rows,Name(item.blueprint)..' ['..item.blueprint..'] x'..tostring(item.count)) end
+            Rows(S.templatePreview,rows); S.notice:SetText(T('export_confirm')); return
+        end
+        local pending=S.exportPending; S.exportPending=nil
+        if pending.group~=S.snapshot.id or pending.revision~=S.snapshot.revision or pending.index~=S.planIndex
+            or pending.edit~=(S.editVersion or 0) or not Equal(pending.plan,plan) then
+            S.notice:SetText(T('template_context')); return
+        end
+        -- Native profile save only. Never call a build command or mutate the draft.
+        -- A failure after prefs are written is ambiguous; do not auto-retry.
+        local ok=pcall(function() import('/lua/ui/templates_factory.lua').CreateBuildTemplate(nativeData) end)
+        if ok then S.notice:SetText(T('export_done')) else S.notice:SetText(T('export_unknown')) end
     end)
     S.Render=function()
         local s=S.snapshot
@@ -1010,11 +1042,11 @@ function Create(metadata)
         Rows(S.pointList,rows)
         PagesVisible()
     end
-    ShowTab('groups'); S.notice:SetText(T('step_configure'))
+    ShowTab('groups'); S.notice:SetText(T('step_configure')); TreeVisible(S.panel,false)
     -- Follow explicitly selected registered factories, without enrolling others,
     -- changing selection, scanning the world, or appropriating control groups.
     local elapsed=0; local lastSelection=false; local lastVisualSelection=false
-    S.panel:SetNeedsFrameUpdate(true)
+    -- Drive synchronization from the visible toggle even while the panel is hidden.
     S.panel.OnFrame=function(self,delta)
         S.uiClock=(S.uiClock or 0)+(delta or 0)
         if S.togglePending then S.toggleWait=(S.toggleWait or 0)+(delta or 0); if S.toggleWait>=5 then S.togglePending=false end end
@@ -1026,7 +1058,7 @@ function Create(metadata)
         if S.nativeReadElapsed>=1 then
             S.nativeReadElapsed=0
             local s=S.snapshot
-            if not S.panel:IsHidden() and not S.dirty and not S.pendingSave and not S.openingGroup and not S.armed
+            if not S.dirty and not S.pendingSave and not S.openingGroup and not S.armed
                 and s.id and s.tick and s.entityId and s.revision and s.state~='off' and s.state~='fault' and table.getn(s.plans or {})>0 then
                 local sample=S.routeDiagnostics.CaptureFactory(s,GetFocusArmy(),GetUnitById)
                 sample.action='native_route_observe'; sample.groupId=s.id; sample.expectedRevision=s.revision
@@ -1046,6 +1078,8 @@ function Create(metadata)
         if id~=lastSelection and not S.dirty and not S.pendingSave and not S.openingGroup then lastSelection=id; if id then Send('focus') end end
         if id~=lastVisualSelection then lastVisualSelection=id; S.Render() end
     end
+    visibility:SetNeedsFrameUpdate(true)
+    visibility.OnFrame=function(_,delta) if S.panel then S.panel:OnFrame(delta) end end
     for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do
         if view._cameraName~='MiniMap' then
             local previous=view.HandleEvent

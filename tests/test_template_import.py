@@ -50,6 +50,45 @@ class TemplateEditorTests(unittest.TestCase):
           assert(table.getn(sent)==1 and sent[1].Args.plans[1].items[1].blueprint=='tank')
         """)
 
+    def test_export_preview_then_explicit_save_preserves_draft_and_orders(self):
+        self.lua.globals().templateModule=self.lua.execute((MOD/'lua/template_import.lua').read_text())
+        self.runlua("""
+          origImport=import; exported={}
+          function import(path)
+            if path=='/lua/ui/templates_factory.lua' then return {
+              GetTemplates=function() return nil end,
+              CreateBuildTemplate=function(data) table.insert(exported,data) end} end
+            if path=='/mod/lua/template_import.lua' then return {GetTemplateImport=function() return templateModule end} end
+            return origImport(path)
+          end
+          __blueprints={tank={BlueprintId='tank',CategoriesHash={MOBILE=true,TECH1=true}}}
+          Update({army=1,snapshot={id=1,entityId=10,revision=1,state='running',catalogue={'tank'},route={},items={},
+            plans={{items={{blueprint='tank',count=3}},repeats=4,formation='AttackFormation'}}}})
+          buttons['Составы']:OnClick(); buttons['Внести шаблон']:OnClick()
+          buttons['Экспорт в шаблон FAF']:OnClick(); assert(table.getn(exported)==0 and table.getn(sent)==0)
+          overlay:OnFrame(.5); buttons['Экспорт в шаблон FAF']:OnClick(); assert(table.getn(exported)==1 and table.getn(sent)==0)
+          assert(exported[1][1].id=='tank' and exported[1][1].count==3 and exported[1][1].repeats==nil)
+          buttons['Назад']:OnClick(); buttons['Повтор +']:OnClick(); buttons['Сохранить сквады']:OnClick()
+          assert(sent[1].Args.plans[1].repeats==5 and sent[1].Args.plans[1].formation=='AttackFormation')
+        """)
+
+    def test_export_after_group_revision_changes_does_not_save(self):
+        self.lua.globals().templateModule=self.lua.execute((MOD/'lua/template_import.lua').read_text())
+        self.runlua("""
+          origImport=import; count=0
+          function import(path)
+            if path=='/lua/ui/templates_factory.lua' then return {GetTemplates=function() return {} end,CreateBuildTemplate=function() count=count+1 end} end
+            if path=='/mod/lua/template_import.lua' then return {GetTemplateImport=function() return templateModule end} end
+            return origImport(path)
+          end
+          __blueprints={tank={BlueprintId='tank',CategoriesHash={MOBILE=true,TECH1=true}}}
+          snap={id=1,entityId=10,revision=1,state='running',catalogue={'tank'},route={},items={},
+            plans={{items={{blueprint='tank',count=3}},repeats=1,formation='GrowthFormation'}}}
+          Update({army=1,snapshot=snap}); buttons['Составы']:OnClick(); buttons['Внести шаблон']:OnClick()
+          buttons['Экспорт в шаблон FAF']:OnClick(); snap.revision=2; Update({army=1,snapshot=snap}); overlay:OnFrame(.5)
+          buttons['Экспорт в шаблон FAF']:OnClick(); assert(count==0 and table.getn(sent)==0)
+        """)
+
     def test_import_creates_one_draft_without_sending_factory_orders(self):
         self.lua.globals().templateModule=self.lua.execute((MOD/'lua/template_import.lua').read_text())
         self.runlua('''
@@ -71,3 +110,21 @@ class TemplateEditorTests(unittest.TestCase):
           assert(sent[1].Args.plans[1].items[1].count==1)
           local p=sent[1].Args.plans[2]; assert(table.getn(p.items)==2 and p.items[1].count==7 and p.items[2].count==2)
         ''')
+
+class StartupPanelTests(unittest.TestCase):
+    fixture_initial_hidden=True
+    setUp=fixture.PlaytestUITests.setUp
+    runlua=fixture.PlaytestUITests.runlua
+    def test_panel_starts_hidden_button_stays_active_and_below_menu(self):
+        self.runlua("""
+          local button=buttons['Squad Manager']
+          assert(overlay.hidden and not button.hidden and button.needsFrame)
+          assert(button.Depth()<100 and overlay.Depth()<100)
+          button:OnClick(); assert(not overlay.hidden)
+          button:OnClick(); assert(overlay.hidden)
+        """)
+    def test_hidden_panel_still_follows_factory(self):
+        self.runlua("""
+          selected={selectionFactory(10)}; buttons['Squad Manager']:OnFrame(.4)
+          assert(table.getn(sent)>0 and sent[1].Args.action=='focus')
+        """)

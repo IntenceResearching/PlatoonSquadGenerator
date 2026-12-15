@@ -21,7 +21,7 @@ local function position(u)
     local p = u:GetPosition()
     return {p[1], p[2], p[3]}
 end
-local function distance(a, b) return (a[1]-b[1])^2 + (a[3]-b[3])^2 end
+local function distance(a,b) local dx=a[1]-b[1]; local dz=a[3]-b[3]; return dx*dx+dz*dz end
 local function queue(u)
     local q = u:GetCommandQueue()
     if type(q) ~= 'table' then error('queue_unavailable') end
@@ -259,11 +259,18 @@ local PATH_CERTIFICATE_TICKS=900
 local function pathProbe(self,g,units,point,kind,candidate)
     local state=g.pathChecks and g.pathChecks[kind]
     local tick=GetGameTick()
-    local same=state and state.candidate==candidate and size(state.units)==size(units)
-        and distance(state.point,point)<0.01 and tick-state.started<=PATH_CERTIFICATE_TICKS
+    local same=state~=nil
+    local restartReason='none'
+    if same and state.candidate~=candidate then same=false; restartReason='candidate' end
+    if same and size(state.units)~=size(units) then same=false; restartReason='count' end
+    if same and (math.abs(state.point[1]-point[1])>=0.5 or math.abs(state.point[3]-point[3])>=0.5) then
+        same=false; restartReason='point'
+    end
+    if same and tick-state.started>PATH_CERTIFICATE_TICKS then same=false; restartReason='age' end
     if same then
         for i,u in ipairs(units) do
-            if not rawequal(state.units[i],u) or not own(u,g.army) then same=false; break end
+            if not rawequal(state.units[i],u) then same=false; restartReason='identity_'..i; break end
+            if not own(u,g.army) then same=false; restartReason='owner_'..i; break end
         end
     end
     if not same then
@@ -272,9 +279,11 @@ local function pathProbe(self,g,units,point,kind,candidate)
             LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=path_check_restart kind='..kind
                 ..' old_candidate='..tostring(state.candidate)..' candidate='..tostring(candidate)
                 ..' old_count='..tostring(size(state.units))..' count='..tostring(size(units))
-                ..' age='..tostring(tick-state.started))
+                ..' age='..tostring(tick-state.started)..' reason='..restartReason
+                ..' old_x='..tostring(state.point[1])..' old_z='..tostring(state.point[3])
+                ..' x='..tostring(point[1])..' z='..tostring(point[3]))
         end
-        state={candidate=candidate,point=point,units={},positions={},checked={},started=tick}
+        state={candidate=candidate,point={point[1],point[2],point[3]},units={},positions={},checked={},started=tick}
         for i,u in ipairs(units) do state.units[i]=u end
         g.pathChecks=g.pathChecks or {}; g.pathChecks[kind]=state
     end
@@ -302,7 +311,8 @@ local function pathProbe(self,g,units,point,kind,candidate)
                     return nil,'path_pending'
                 end
                 self.pathBudget=self.pathBudget-1
-                local ok,result=pcall(function() return u:CanPathTo(point) end)
+                local probePoint={point[1],point[2],point[3]}
+                local ok,result=pcall(function() return u:CanPathTo(probePoint) end)
                 if not ok or type(result)~='boolean' then
                     g.pathChecks[kind]=nil; return false,'path_unavailable'
                 end
@@ -342,7 +352,7 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
         if not valid then rejected.bounds=rejected.bounds+1 end
         if valid and origin and not includeCenter then
             for _,u in ipairs(units) do
-                if distance(position(u),{x,0,z})<=(radius+3)^2 then
+                if distance(position(u),{x,0,z})<=((radius+3)*(radius+3)) then
                     valid=false; rejected.too_close=rejected.too_close+1; break
                 end
             end
@@ -355,7 +365,8 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
                         if e.stagingArea==r and not (ignored and ignored[e.object]) then relevant=true; break end
                     end
                 end
-                if relevant and (x-r.x)^2+(z-r.z)^2<(radius+r.radius+2)^2 then valid=false; rejected.reserved=rejected.reserved+1; break end
+                local dx,dz=x-r.x,z-r.z; local separation=radius+r.radius+2
+                if relevant and dx*dx+dz*dz<separation*separation then valid=false; rejected.reserved=rejected.reserved+1; break end
             end
         end
         if valid then
@@ -414,11 +425,11 @@ function Methods:StageFactoryExit(g)
     for _,e in ipairs(g.units) do
         if e.phase=='held' and not e.staged and rawequal(e.producer,rec.object) then
             held=held+1
-            if distance(position(e.object),fp)<=STAGE_EXIT_RADIUS^2 then near=near+1 end
+            if distance(position(e.object),fp)<=(STAGE_EXIT_RADIUS*STAGE_EXIT_RADIUS) then near=near+1 end
         end
         if e.phase=='held' and not e.staged and rawequal(e.producer,rec.object)
             and e.heldTick and tick-e.heldTick>=STAGE_DELAY
-            and distance(position(e.object),fp)<=STAGE_EXIT_RADIUS^2
+            and distance(position(e.object),fp)<=(STAGE_EXIT_RADIUS*STAGE_EXIT_RADIUS)
             and g.required[e.blueprint]
             and EntityCategoryContains(categories.LAND,e.object)
             and size(queue(e.object))==0 then
@@ -1182,7 +1193,7 @@ function Methods:TickGroup(g)
 
             if keep and e.stage then
                 if size(q)==0 then
-                    if distance(position(u),e.stage.target)<=(e.stage.radius+3)^2 then
+                    if distance(position(u),e.stage.target)<=((e.stage.radius+3)*(e.stage.radius+3)) then
                         e.phase='held'; e.staged=true; e.stage=nil
                         self:Trace(g,'stage_arrived',u)
                     else
@@ -1562,7 +1573,7 @@ function Methods:AutoScanObject(g,object,phase,producer,role)
     local lines={}; local signature='read_failed'
     local ok=pcall(function()
         local q=queue(object); local pos=position(object)
-        local near=g.rally and distance(pos,g.rally)<=self:Radius(g)^2 or false
+        local near=g.rally and distance(pos,g.rally)<=(self:Radius(g)*self:Radius(g)) or false
         local attached=object:IsUnitState('Attached')==true
         signature=phase .. ':' .. tostring(near) .. ':' .. tostring(attached) .. ':' .. size(q)
         local rallyInfo = ''
@@ -1576,7 +1587,7 @@ function Methods:AutoScanObject(g,object,phase,producer,role)
             -- "factory drove off" without guessing.
             local okRP, rp = pcall(function() return object:GetRallyPoint() end)
             if okRP and type(rp) == 'table' and type(rp[1]) == 'number' and type(rp[3]) == 'number' then
-                local drp = math.sqrt((rp[1]-pos[1])^2 + (rp[3]-pos[3])^2)
+                local drp = math.sqrt(distance(rp,pos))
                 rallyInfo = ' rally_x=' .. scanScalar(rp[1]) .. ' rally_z=' .. scanScalar(rp[3])
                     .. ' rally_to_factory=' .. scanScalar(drp)
             else

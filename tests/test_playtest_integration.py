@@ -211,7 +211,7 @@ class PlaytestUITests(unittest.TestCase):
           function LOG(s) table.insert(messages,s) end
           function WARN(s) table.insert(messages,s) end
           function SimCallback(data,selection) assert(selection==true); table.insert(sent,data) end
-          view=control(frame); view.Width:Set(1568); view.Height:Set(882); view.Depth:Set(100)
+          view=control(frame); view.Width:Set(1568); view.Height:Set(882); view.Depth:Set(80)
           function view:Project(p) return {x=p[1],y=p[3]} end
           view.HandleEvent=function(self,event) stockEvents=stockEvents+1; return 'stock' end
           function hidden(c)
@@ -311,6 +311,8 @@ class PlaytestUITests(unittest.TestCase):
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
         self.lua.execute('frame.Width:Set(%s); __testScale=%s' % (getattr(self,'fixture_width',1568),getattr(self,'fixture_scale',0.8)))
         self.lua.execute("Create({name='Platoon Squad Generator',version=8,location='/mod'})")
+        if not getattr(self, 'fixture_initial_hidden', False):
+            self.lua.execute("buttons['Squad Manager']:OnClick()")
 
     def ev(self, text): return self.lua.eval(text)
     def runlua(self, text): return self.lua.execute(text)
@@ -641,7 +643,7 @@ class PlaytestUITests(unittest.TestCase):
 
     def test_visibility_button_has_one_horizontal_anchor_and_small_hitbox(self):
         self.runlua("""local c=buttons['Squad Manager']
-          assert(c.Right()-c.Left()==c.Width() and c.Width()<=120)
+          assert(c.Right()-c.Left()==c.Width() and c.Width()<=160)
           assert(c.Left()>=0 and c.Right()<=frame.Width())
           dispatch(100,c.Top()+3,{Type='ButtonPress',Modifiers={Left=true}})
         """)
@@ -828,7 +830,7 @@ class PlaytestUITests(unittest.TestCase):
           assert(numerator.parent==frame and numerator.renderPass==8 and numerator.noHit)
           local drivers=0
           for _,c in ipairs(controls) do
-            if c.needsFrame and c~=overlay and not c.destroyed then
+            if c.needsFrame and c~=overlay and c~=buttons['Squad Manager'] and not c.destroyed then
               drivers=drivers+1; assert(c.parent==frame and c.Width()==1 and c.Height()==1)
               assert(c.text==nil) -- Group driver, not empty/zero-width Text
             end

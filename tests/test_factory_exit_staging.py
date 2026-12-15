@@ -156,6 +156,16 @@ class FactoryExitStagingTests(unittest.TestCase):
           now=50; rt:Tick(); assert(g.sent==1 and pathCalls==21)
         """)
 
+    def test_native_path_probe_cannot_mutate_saved_or_issued_destination(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=20}},repeats=1}},true)
+          function GetUnitsInRect() return nil end
+          for i=1,20 do local u=build(root,1000+i)
+            function u:CanPathTo(p) p[1]=999; p[3]=999; return true end
+          end
+          for i=1,5 do now=20+i*10; rt:Tick(); if g.sent>0 then break end end
+          assert(g.sent==1 and calls[1][3][1]<100 and calls[1][3][3]<100)
+        """)
+
     def test_full_squad_waits_if_destination_occupied(self):
         self.runlua("""setup(); blocker=make(900,false); blocker.bp='engineer'; count=0
           function GetUnitsInRect() count=count+1; return {blocker} end

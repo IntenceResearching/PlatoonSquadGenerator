@@ -541,6 +541,18 @@ L.ru.tip_template_confirm='Добавить выбранный состав ка
 L.en.tip_template_confirm='Add the selected template as a draft; save separately.'
 L.ru.tip_template_back='Вернуться без импорта.'
 L.en.tip_template_back='Return without importing.'
+L.ru.export_template='Экспорт в шаблон FAF'
+L.en.export_template='Export to FAF template'
+L.ru.export_preview='Состав сквада: повторы и строй не экспортируются.'
+L.en.export_preview='Squad composition: repeats and formation are not exported.'
+L.ru.export_confirm='Проверьте состав и нажмите экспорт ещё раз. Заказов не будет.'
+L.en.export_confirm='Review composition and press export again. No orders will be issued.'
+L.ru.export_done='Шаблон сохранён в профиль FAF. Черновик сквада не изменён.'
+L.en.export_done='Template saved to FAF profile. Squad draft unchanged.'
+L.ru.export_unknown='Сохранение не подтверждено. Проверьте шаблоны FAF перед повтором.'
+L.en.export_unknown='Save not confirmed. Check FAF templates before retrying.'
+L.ru.tip_export_template='Сохранить состав выбранного сквада в шаблон FAF без заказа. Повторы и строй не переносятся.'
+L.en.tip_export_template='Save the selected squad composition as an FAF template without ordering. Repeats and formation are excluded.'
 local productionText={
     ru={production_toggle='Автопроизводство',production_on='Автопроизводство: ВКЛ',production_off='Автопроизводство: ВЫКЛ',
         production_started='Автопроизводство включено. Проверяем недобор.',production_stopped='Новые заказы остановлены; очередь сохранена.',
