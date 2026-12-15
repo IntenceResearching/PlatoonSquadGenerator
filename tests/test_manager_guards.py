@@ -85,6 +85,46 @@ class ManagerGuardTests(unittest.TestCase):
           assert(table.getn(calls)==0 and table.getn(cleared)==0)
         """)
 
+    def test_simultaneous_root_and_helper_upgrades_transfer_root_first(self):
+        self.prepare()
+        self.runlua("""
+          oldhelper=helper(11); rt:Tick(); oldroot=root
+          newroot=make(44,true); newhelper=make(45,true)
+          function oldroot:IsUnitState(s) return s=='Upgrading' end
+          function oldhelper:IsUnitState(s) return s=='Upgrading' end
+          oldroot:Event('start',newroot); oldhelper:Event('start',newhelper)
+          oldhelper.guard=nil; newhelper.guard=newroot
+          oldhelper:Event('built',newhelper); oldhelper.Dead=true
+          now=now+10; rt:Tick()
+          assert(g.root==oldroot and rt.bindings[oldhelper].upgradeWaiting and not g.fault)
+          oldroot:Event('built',newroot); oldroot.Dead=true
+          now=now+10; rt:Tick(); assert(g.root==newroot and not g.fault)
+          now=now+10; rt:Tick(); assert(rt.bindings[newhelper] and not g.fault)
+          assert(table.getn(calls)==0 and table.getn(cleared)==0)
+        """)
+
+    def test_helper_completion_after_guard_lost_does_not_fault_group(self):
+        self.prepare()
+        self.runlua("""
+          old=helper(11); rt:Tick(); successor=make(44,true)
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old.guard=nil
+          old:Event('built',successor); old.Dead=true; now=now+10; rt:Tick()
+          assert(not g.fault and not rt.bindings[old] and not rt.bindings[successor])
+          assert(table.getn(calls)==0 and table.getn(cleared)==0)
+        """)
+
+    def test_automatic_helper_successor_still_obeys_drone_filter(self):
+        self.prepare()
+        self.runlua("""
+          old=helper(11); rt:Tick(); successor=make(44,true); successor.guard=root
+          successor.mobile=true; successor.structure=false
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; now=now+10; rt:Tick()
+          assert(not g.fault and not rt.bindings[successor] and not rt.bindings[old])
+        """)
+
     def test_guard_successor_without_guard_is_not_attached(self):
         self.prepare()
         self.runlua("""

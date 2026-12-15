@@ -562,7 +562,12 @@ function Create(metadata)
         slot.countBg=S.Bitmap(slot.button); Size(slot.countBg,18,16); Place(slot.countBg,slot.button,28,28)
         slot.countBg.Depth:Set(depth+7); slot.countBg:DisableHitTest(); slot.countBg:SetSolidColor('cc0a0e14')
         slot.count=Text(slot.button,'',29,29,15); slot.count.Depth:Set(depth+8); slot.count:DisableHitTest(); slot.count:SetColor('fff0f0f0')
-        Help(slot.button,'unit_slot',function() return slot.bp and Name(slot.bp) or T('catalogue_empty') end)
+        Help(slot.button,'unit_slot',function()
+            if not slot.bp then return T('catalogue_empty') end
+            local hash=((S.nameIndex or {})[slot.bp] or {}).CategoriesHash or {}
+            local tier=hash.EXPERIMENTAL and 'EXP' or hash.TECH3 and 'T3' or hash.TECH2 and 'T2' or hash.TECH1 and 'T1' or '?'
+            return Name(slot.bp) .. ' [' .. slot.bp .. '] ' .. tier
+        end)
         local previous=slot.button.HandleEvent
         slot.button.HandleEvent=function(self,event)
             local mods=event.Modifiers
@@ -693,9 +698,9 @@ function Create(metadata)
         local path=S.iconPaths[bp]
         if not path then
             Name(bp)
-            local definition=(S.nameIndex or {})[bp] or {}
-            local icon=(definition.Display or {}).IconName or bp
-            path=S.UI.UIFile('/icons/units/' .. icon .. '_icon.dds',true)
+            -- Match FAF construction.lua: the unit's canonical blueprint ID,
+            -- not an unrelated Display.IconName, selects its build icon.
+            path=S.UI.UIFile('/icons/units/' .. bp .. '_icon.dds',true)
             if DiskGetFileInfo and not DiskGetFileInfo(path) then path=S.UI.UIFile('/icons/units/default_icon.dds',true) end
             S.iconPaths[bp]=path
         end

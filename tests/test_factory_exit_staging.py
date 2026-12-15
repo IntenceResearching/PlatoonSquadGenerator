@@ -136,6 +136,22 @@ class FactoryExitStagingTests(unittest.TestCase):
           assert(table.getn(calls)==1 and table.getn(a.q)==1)
         """)
 
+    def test_staging_timeout_blocks_automatic_replacement(self):
+        self.prepare()
+        self.runlua("""g.production={enabled=true,issued={},active={},status='ready'}
+          now=700; rt:Tick()
+          assert(g.released==2 and g.production.blocked=='candidate_timeout')
+          assert(table.getn(calls)==1)
+        """)
+
+    def test_stopped_away_from_stage_blocks_automatic_replacement(self):
+        self.prepare()
+        self.runlua("""g.production={enabled=true,issued={},active={},status='ready'}
+          a.q={}; now=70; rt:Tick()
+          assert(g.released==1 and g.production.blocked=='candidate_released')
+          assert(table.getn(calls)==1)
+        """)
+
     def test_stage_queue_identity_change_is_player_override(self):
         self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
           oldIssue=IssueFormMove

@@ -30,7 +30,7 @@ class FabricManagerTests(unittest.TestCase):
           assert(string.find(lists[3].rows[1],'3',1,true) and string.find(lists[3].rows[1],'2',1,true))
           local icon=false; local experimental=false; local disconnected=false
           for _,c in ipairs(controls) do
-            if c.parent==row('factory_slot_1') and c.texture=='/icons/units/override_icon.dds' then icon=c end
+            if c.parent==row('factory_slot_1') and c.texture=='/icons/units/factory_icon.dds' then icon=c end
             if c.text and string.find(c.text,'expfactory',1,true) then experimental=c end
             if c.text and string.find(c.text,'!',1,true) then disconnected=c end
           end

@@ -432,7 +432,12 @@ function Methods:Install(g, f, automatic)
     end))
     f:AddOnUnitBuiltCallback(safe(function(source, u)
         local g=rec.group
-        if not rawequal(source, f) or not self:GuardValid(rec) then error('factory_changed') end
+        if not rawequal(source,f) then error('factory_changed') end
+        -- FAF can change the Guard relationship as part of an upgrade. The
+        -- paired factory result still needs validation below; do not discard
+        -- its completion just because Guard has changed in the meantime.
+        if not rec.upgradePending and not self:GuardValid(rec) then error('factory_changed') end
+        if rec.upgradePending and not own(f,g.army) then error('factory_changed') end
         -- An in-progress build at enrollment was never observed: do not claim it.
         if not rec.pending then g.skipped = g.skipped + 1; return end
         if not rawequal(rec.pending, u) then error('build_pair_mismatch') end
@@ -886,10 +891,22 @@ end
 -- Transfer only the exact successor observed in the native upgrade callback.
 function Methods:FinishFactoryUpgrade(g)
     local upgrades=g.pendingFactoryUpgrades
-    local upgrade=upgrades and upgrades[1]
-    if not upgrade or GetGameTick()<=upgrade.at then return false end
+    if not upgrades or size(upgrades)==0 then return false end
+    -- Complete a root replacement before helpers so they are checked against
+    -- the successor, not a destroyed predecessor. If a root upgrade is still
+    -- underway, defer helper transfers until its result or cancellation.
+    local index=1
+    for i,candidate in ipairs(upgrades) do
+        if rawequal(candidate.old,g.root) then index=i; break end
+    end
+    local upgrade=upgrades[index]
+    if not rawequal(upgrade.old,g.root) then
+        local rootRec=self.bindings[g.root]
+        if rootRec and (rootRec.upgradePending or rootRec.upgradeWaiting) then return false end
+    end
+    if GetGameTick()<=upgrade.at then return false end
     local old,new,rec=upgrade.old,upgrade.new,upgrade.rec
-    table.remove(upgrades,1); rec.upgradeWaiting=nil
+    table.remove(upgrades,index); rec.upgradeWaiting=nil
     if not own(new,g.army) or not factory(new) or new:GetFractionComplete()~=1 then
         self:Fail(g,'factory_lifecycle_changed'); return true
     end
@@ -905,7 +922,8 @@ function Methods:FinishFactoryUpgrade(g)
             self.productionLocks[old]=nil
         end
     end
-    local canAttach=isRoot or rawequal(new:GetGuardedUnit(),g.root)
+    local canAttach=isRoot or (rawequal(new:GetGuardedUnit(),g.root)
+        and (not wasAutomatic or automaticProducer(new)))
     if canAttach then
         local ok=self:Install(g,new,wasAutomatic)
         if not ok then self:Fail(g,'factory_or_guard_changed'); return true end
@@ -1046,7 +1064,7 @@ function Methods:TickGroup(g)
             local foreign = e.commanded and not (e.stage and queueClean(e.stage.baseline,u) or (not e.stage and queueIsOurMove(q, nil)))
                 or (not e.commanded and playerOverride(e.baseline, u)
                     and not isOurNudgeMove(q, e.exitNudge and e.exitNudge.pos))
-            if foreign then
+            if keep and foreign then
                 keep = false; g.released = g.released + 1
                 if g.production and g.production.enabled then g.production.blocked = 'candidate_released' end
                 self:Trace(g,'external_queue_released',u)
@@ -1074,10 +1092,12 @@ function Methods:TickGroup(g)
                         -- Empty queue away from the destination could be Stop or
                         -- failed pathing. Never reissue or take over this unit.
                         keep=false; g.released=g.released+1
+                        if g.production and g.production.enabled then g.production.blocked='candidate_released' end
                         self:Trace(g,'stage_stopped_released',u)
                     end
                 elseif GetGameTick()-e.stage.started>STAGE_TIMEOUT then
                     keep=false; g.released=g.released+1
+                    if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
                     self:Trace(g,'stage_timeout_released',u)
                 end
             end

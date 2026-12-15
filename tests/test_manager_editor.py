@@ -34,6 +34,18 @@ class IconEditorTests(unittest.TestCase):
           assert(sent[1].Args.plans[1].items[1].blueprint=='tank' and sent[1].Args.plans[1].items[1].count==1)
         ''')
 
+    def test_unit_icon_uses_blueprint_id_not_display_icon_alias(self):
+        self.runlua("""
+          __blueprints={t3={BlueprintId='t3',CategoriesHash={TECH3=true},Display={IconName='t2'}}}
+          Update({army=1,snapshot={id=1,revision=1,state='running',plans={},items={},catalogue={'t3'},route={}}})
+          buttons['Составы']:OnClick(); buttons['T3']:OnClick()
+          local found=false
+          for _,c in ipairs(controls) do
+            if c.parent==buttons['unit_slot_1'] and c.texture=='/icons/units/t3_icon.dds' then found=true end
+          end
+          assert(found)
+        """)
+
     def test_tier_filter_changes_bound_slot_and_persists_other_counts(self):
         self.prepare()
         self.runlua('''
