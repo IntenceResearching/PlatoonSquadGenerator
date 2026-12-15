@@ -199,6 +199,32 @@ class IconEditorTests(unittest.TestCase):
           assert(sent[1].Args.plans[2].repeats==3)
         """)
 
+    def test_reused_plan_slots_clear_old_icons_and_preserve_draft(self):
+        self.runlua("""
+          Update({army=1,snapshot={id=1,revision=1,state='running',catalogue={'tank','scout'},route={},items={},plans={
+            {items={{blueprint='tank',count=20},{blueprint='scout',count=6}},repeats=1,formation='GrowthFormation'}}}})
+          buttons['Составы']:OnClick()
+          local card=row('plan_card_1'); oldIcon=false; oldCount=false
+          for _,base in ipairs(controls) do if base.parent==card then
+            for _,c in ipairs(controls) do if c.parent==base then
+              if c.texture=='/icons/units/scout_icon.dds' then oldIcon=c end
+              if c.text=='6' then oldCount=c end
+            end end
+          end end
+          assert(oldIcon and oldCount)
+          -- Remove the second type; its pooled controls retain no old data.
+          buttons['unit_slot_2']:HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
+          buttons['unit_slot_2']:HandleEvent({Type='ButtonRelease',Modifiers={Right=true}})
+          for i=1,5 do
+            buttons['unit_slot_2']:HandleEvent({Type='ButtonPress',Modifiers={Right=true}})
+            buttons['unit_slot_2']:HandleEvent({Type='ButtonRelease',Modifiers={Right=true}})
+          end
+          assert(oldIcon.color=='00000000' and oldCount.text=='' and oldIcon.hidden and oldCount.hidden)
+          buttons['Сохранить сквады']:OnClick()
+          assert(table.getn(sent[1].Args.plans[1].items)==1)
+          assert(sent[1].Args.plans[1].items[1].blueprint=='tank' and sent[1].Args.plans[1].items[1].count==20)
+        """)
+
     def test_repeated_production_click_sends_only_one_request_until_reply(self):
         self.runlua("""
           selected={selectionFactory(10)}

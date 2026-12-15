@@ -911,10 +911,24 @@ function Create(metadata)
                     if item then
                         local path=S.IconPath(item.blueprint)
                         if path~=icon.path then icon.image:SetTexture(path); icon.path=path end
+                        icon.bg:SetSolidColor('cc0a0e14')
                         icon.count:SetText(tostring(item.count))
+                    else
+                        -- Controls are pooled between plans/factories. Do not
+                        -- retain old visual data even if Maui fails to hide a
+                        -- descendant when the page is re-shown.
+                        icon.image:SetSolidColor('00000000'); icon.bg:SetSolidColor('00000000'); icon.path=nil
+                        icon.count:SetText('')
                     end
                 end
-            else card.button:DisableHitTest() end
+            else
+                card.button:DisableHitTest()
+                for _,icon in ipairs(card.icons) do
+                    icon.base:ApplyFunction(function(c) c.psgHidden=true end)
+                    icon.image:SetSolidColor('00000000'); icon.bg:SetSolidColor('00000000'); icon.path=nil
+                    icon.count:SetText('')
+                end
+            end
         end
         S.repeatText:SetText(T('repeat_label',{Plan() and Plan().repeats or 1}))
         S.formationText:SetText(Plan() and T(Plan().formation) or T('empty_plan'))

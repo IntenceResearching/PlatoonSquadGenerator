@@ -206,6 +206,15 @@ local function checkedPoint(point)
     if point[1]<0 or point[3]<0 or point[1]>bounds[1] or point[3]>bounds[2] then return nil end
     return {point[1],math.max(GetTerrainHeight(point[1],point[3]),GetSurfaceHeight(point[1],point[3])),point[3]}
 end
+-- Native queue positions may have meaningful height (including zero). Preserve
+-- it when available; otherwise use the terrain/surface fallback in checkedPoint.
+local function nativeRoutePoint(point)
+    local p=checkedPoint(point)
+    if not p then return nil end
+    local y=point[2]
+    if type(y)=='number' and y==y and math.abs(y)<8192 then p[2]=y end
+    return p
+end
 -- Shared by all per-army runtimes imported in this sim, not by the UI.
 -- Reservations hold only staging records; released/sent records disappear.
 local stagingReservations={}
@@ -558,14 +567,17 @@ local function routeFromQueue(q, rally)
             if c.target then
                 skipped=skipped+1
             elseif type(c.x)=='number' and type(c.z)=='number' then
-                if kind==16 or kind==18 then
-                    table.insert(route,{action='patrol',position={c.x,0,c.z}})
-                elseif kind==10 or kind==11 then
-                    table.insert(route,{action='attack',position={c.x,0,c.z}})
-                elseif kind==35 or kind==36 then
-                    table.insert(route,{action='aggressiveMove',position={c.x,0,c.z}})
-                elseif kind==2 or kind==4 then
-                    table.insert(route,{action='move',position={c.x,0,c.z}})
+                local point=nativeRoutePoint({c.x,c.y,c.z})
+                if point then
+                    if kind==16 or kind==18 then
+                        table.insert(route,{action='patrol',position=point})
+                    elseif kind==10 or kind==11 then
+                        table.insert(route,{action='attack',position=point})
+                    elseif kind==35 or kind==36 then
+                        table.insert(route,{action='aggressiveMove',position=point})
+                    elseif kind==2 or kind==4 then
+                        table.insert(route,{action='move',position=point})
+                    end
                 end
             end
         end
@@ -1531,7 +1543,7 @@ function Methods:ObserveNativeRoute(g,data)
             end
             if started then
                 if type(c.ID)~='number' or c.ID~=c.ID or c.ID<0 or c.ID>2147483647 or c.ID~=math.floor(c.ID) or ids[c.ID] then return nil end
-                local point=checkedPoint(c.position)
+                local point=nativeRoutePoint(c.position)
                 if not point then return nil end
                 ids[c.ID]=true
                 table.insert(route,{action=action,position=point,commandId=c.ID,nativeType=ctype})
