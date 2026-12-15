@@ -31,6 +31,30 @@ class ManagerGuardTests(unittest.TestCase):
         self.assertTrue(self.ev('rt.bindings[a].automatic'))
         self.assertEqual(self.ev('table.getn(factoryCalls)'), 2)  # setup only
 
+    def test_ambiguous_guards_are_not_registered_or_given_callbacks(self):
+        self.prepare()
+        self.runlua("""
+          drone=helper(11); drone.engineer=true; drone.mobile=true; drone.structure=false
+          pod=helper(12); pod.pod=true
+          mobileFactory=helper(13); mobileFactory.mobile=true; mobileFactory.structure=false
+          unclear=helper(14); unclear.structure=false
+          normal=helper(15); rt:Tick()
+        """)
+        self.assertEqual(self.ev('table.getn(g.factories)'), 2)
+        self.assertTrue(self.ev('rt.bindings[drone]==nil and rt.bindings[pod]==nil'))
+        self.assertTrue(self.ev('rt.bindings[mobileFactory]==nil and rt.bindings[unclear]==nil'))
+        self.assertTrue(self.ev('rt.bindings[normal]~=nil'))
+        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev('g.guardRejectedCount'), 4)
+
+    def test_explicit_mobile_factory_remains_supported(self):
+        self.prepare()
+        self.runlua("""
+          f=make(22,true); f.mobile=true; f.structure=false
+          rt:Configure(1,f); mobileGroup=rt.current[1]
+        """)
+        self.assertTrue(self.ev('mobileGroup.root==f'))
+
     def test_removal_releases_only_that_factory_buffer_without_orders(self):
         self.prepare()
         self.runlua('''

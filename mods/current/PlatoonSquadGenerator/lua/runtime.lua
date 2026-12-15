@@ -7,6 +7,15 @@ Methods.__index = Methods
 local function size(t) return table.getn(t) end
 local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
 local function factory(u) return EntityCategoryContains(categories.FACTORY, u) end
+-- Automatic Guard enrollment is conservative: do not infer that a mobile or
+-- non-structure unit independently produces units merely from a FACTORY tag.
+-- Explicit configuration/binding still supports unambiguous mobile factories.
+local function automaticProducer(u)
+    if EntityCategoryContains(categories.ENGINEER,u) or EntityCategoryContains(categories.POD,u) then return false,'engineer_or_pod' end
+    if EntityCategoryContains(categories.MOBILE,u) then return false,'mobile_factory_ambiguous' end
+    if not EntityCategoryContains(categories.STRUCTURE,u) then return false,'nonstructure_factory_ambiguous' end
+    return true
+end
 local function mobile(u) return EntityCategoryContains(categories.MOBILE, u) and not factory(u) end
 local function position(u)
     local p = u:GetPosition()
@@ -347,6 +356,7 @@ end
 function Methods:GuardValid(rec)
     local g, f = rec.group, rec.object
     if rec.retired or not g.enabled or not own(g.root, g.army) or not own(f, g.army) then return false end
+    if rec.automatic and not automaticProducer(f) then return false end
     if g.root:GetGuardedUnit() ~= nil then return false end
     return rawequal(f, g.root) or rawequal(f:GetGuardedUnit(), g.root)
 end
@@ -470,14 +480,25 @@ function Methods:DiscoverHelpers(g)
     while count<16 and g.guardCursor<=size(g.guardSnapshot) do
         local f=g.guardSnapshot[g.guardCursor]; g.guardCursor=g.guardCursor+1; count=count+1
         if own(f,g.army) and factory(f) and not rawequal(f,g.root) and rawequal(f:GetGuardedUnit(),g.root) then
-            local prior=self.bindings[f]
-            if not prior or prior.retired or not prior.group.enabled then
-                local ok=self:Install(g,f,true)
-                if ok then
-                    g.revision=(g.revision or 0)+1
-                    if g.production and g.production.enabled then g.production.blocked='guard_changed' end
-                else g.guardConflict=true end
-            elseif prior.group~=g then g.guardConflict=true end
+            local accepted,reason=automaticProducer(f)
+            if accepted then
+                local prior=self.bindings[f]
+                if not prior or prior.retired or not prior.group.enabled then
+                    local ok=self:Install(g,f,true)
+                    if ok then
+                        g.revision=(g.revision or 0)+1
+                        if g.production and g.production.enabled then g.production.blocked='guard_changed' end
+                    else g.guardConflict=true end
+                elseif prior.group~=g then g.guardConflict=true end
+            else
+                -- Bounded per-group diagnostics; no orders, IDs are not rules.
+                g.guardRejected=g.guardRejected or {}
+                if not g.guardRejected[f] and (g.guardRejectedCount or 0)<128 then
+                    g.guardRejected[f]=true; g.guardRejectedCount=(g.guardRejectedCount or 0)+1
+                    LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=guard_producer_skipped'
+                        ..' entity='..tostring(f:GetEntityId())..' reason='..tostring(reason))
+                end
+            end
         end
     end
     if g.guardCursor>size(g.guardSnapshot) then

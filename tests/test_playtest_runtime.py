@@ -15,7 +15,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute('''
           now=0; calls={}; logs={}; Sync={}; threads={}
           __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
-          categories={FACTORY='factory',MOBILE='mobile',LAND='land',ALLUNITS='all'}
+          categories={FACTORY='factory',MOBILE='mobile',LAND='land',STRUCTURE='structure',ENGINEER='engineer',POD='pod',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
           ScenarioInfo={size={512,512}}
           function EntityCategoryContains(cat,u) return cat=='all' or u[cat]==true end
@@ -29,7 +29,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
           function WaitTicks(n) coroutine.yield(n) end
           function make(id,isfactory,army)
             local u={id=id,army=army or 1,factory=isfactory or false,mobile=not isfactory,
-              land=not isfactory,pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
+              land=not isfactory,structure=isfactory or false,pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
               q={},fraction=1}
             function u:CanBuild(bp) return bp=='tank' or bp=='scout' or bp=='engineer' end
             function u:GetArmy() return self.army end
