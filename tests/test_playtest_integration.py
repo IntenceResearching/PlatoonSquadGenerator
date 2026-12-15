@@ -309,7 +309,7 @@ class PlaytestUITests(unittest.TestCase):
           end
         ''')
         self.lua.execute((MOD / 'lua/ui.lua').read_text())
-        self.lua.execute('frame.Width:Set(%s); __testScale=%s' % (getattr(self,'fixture_width',1568),getattr(self,'fixture_scale',0.8)))
+        self.lua.execute('frame.Width:Set(%s); frame.Height:Set(%s); __testScale=%s' % (getattr(self,'fixture_width',1568),getattr(self,'fixture_height',882),getattr(self,'fixture_scale',0.8)))
         self.lua.execute("Create({name='Platoon Squad Generator',version=8,location='/mod'})")
         if not getattr(self, 'fixture_initial_hidden', False):
             self.lua.execute("buttons['Squad Manager']:OnClick()")
@@ -648,6 +648,12 @@ class PlaytestUITests(unittest.TestCase):
           dispatch(100,c.Top()+3,{Type='ButtonPress',Modifiers={Left=true}})
         """)
         self.assertEqual(self.ev('stockEvents'),1)
+
+    def test_default_button_uses_scaled_hud_offsets(self):
+        self.runlua("""local c=buttons['Squad Manager']
+          assert(frame.Right()-c.Right()==math.floor(120*__testScale))
+          assert(c.Top()-frame.Top()==math.floor(286*__testScale))
+        """)
 
     def test_dragging_button_moves_panel_and_panel_opens_away_from_edge(self):
         # The visibility button is draggable. Dragging it to the left half of

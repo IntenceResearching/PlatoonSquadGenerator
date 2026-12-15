@@ -128,3 +128,30 @@ class StartupPanelTests(unittest.TestCase):
           selected={selectionFactory(10)}; buttons['Squad Manager']:OnFrame(.4)
           assert(table.getn(sent)>0 and sent[1].Args.action=='focus')
         """)
+
+class ButtonPositionResolutionTests(unittest.TestCase):
+    fixture_initial_hidden=True
+    setUp=fixture.PlaytestUITests.setUp
+    runlua=fixture.PlaytestUITests.runlua
+    def test_position_is_inside_frame_and_uses_ui_scale(self):
+        self.runlua("""local c=buttons['Squad Manager']
+          assert(c.Left()>=frame.Left() and c.Right()<=frame.Right())
+          assert(c.Top()>=frame.Top() and c.Bottom()<=frame.Bottom())
+          assert(frame.Right()-c.Right()==math.floor(120*__testScale))
+          assert(c.Top()-frame.Top()==math.floor(286*__testScale))
+        """)
+
+class ButtonPosition4KTests(ButtonPositionResolutionTests):
+    fixture_width=3840
+    fixture_height=2160
+    fixture_scale=1.5
+
+class ButtonPositionSmallTests(ButtonPositionResolutionTests):
+    fixture_width=1024
+    fixture_height=768
+    fixture_scale=0.75
+
+class ButtonPositionUltrawideTests(ButtonPositionResolutionTests):
+    fixture_width=2560
+    fixture_height=1080
+    fixture_scale=1

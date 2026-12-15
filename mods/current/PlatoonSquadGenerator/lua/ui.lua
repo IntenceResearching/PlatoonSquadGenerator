@@ -329,8 +329,13 @@ function Create(metadata)
     end
     S.panel=S.Group(frame); Size(S.panel,360,500)
     if not S.buttonPos then
-        local bw=S.Layout.ScaleNumber(156)
-        S.buttonPos={x=frame.Width()-bw-S.Layout.ScaleNumber(16), y=frame.Top()+S.Layout.ScaleNumber(6)}
+        -- Reference position: near the upper-right HUD, left of its side bar.
+        -- Keep offsets in FAF's scaled UI units; never alter the engine scale.
+        local bw,bh=S.Layout.ScaleNumber(156),S.Layout.ScaleNumber(26)
+        S.buttonPos={
+            x=math.max(frame.Left(),frame.Right()-bw-S.Layout.ScaleNumber(120)),
+            y=math.max(frame.Top(),math.min(frame.Top()+S.Layout.ScaleNumber(286),frame.Bottom()-bh)),
+        }
     end
     S.panel.Depth:Set(depth); S.panel:EnableHitTest()
     local function Swallow(self,event)
