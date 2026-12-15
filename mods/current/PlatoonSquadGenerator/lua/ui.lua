@@ -294,20 +294,6 @@ function Create(metadata)
         local bw=S.Layout.ScaleNumber(120)
         S.buttonPos={x=frame.Width()-bw-S.Layout.ScaleNumber(16), y=frame.Top()+S.Layout.ScaleNumber(6)}
     end
-    local panelLeft=function()
-        local bw=S.Layout.ScaleNumber(120)
-        local bx=S.buttonPos.x
-        if bx+bw*0.5<frame.Width()*0.5 then
-            return bx+bw+S.Layout.ScaleNumber(4)
-        end
-        return bx-S.panel.Width()-S.Layout.ScaleNumber(4)
-    end
-    local panelTop=function()
-        return math.max(frame.Top()+S.Layout.ScaleNumber(8),
-            math.min(S.buttonPos.y, frame.Height()-S.panel.Height()-S.Layout.ScaleNumber(8)))
-    end
-    S.panel.Left:Set(panelLeft)
-    S.panel.Top:Set(panelTop)
     S.panel.Depth:Set(depth); S.panel:EnableHitTest()
     local function Swallow(self,event)
         return event.Type=='ButtonPress' or event.Type=='ButtonRelease' or event.Type=='ButtonDClick' or event.Type=='WheelRotation' or event.Type=='MouseMotion'
@@ -319,14 +305,27 @@ function Create(metadata)
     S.title=Text(S.panel,'Squad Manager',12,10,14)
     local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); S.Render() else TreeVisible(S.panel,false) end end)
     local visPrev=visibility.HandleEvent
-    visibility.Left:Set(function() return S.buttonPos.x end)
-    visibility.Top:Set(function() return S.buttonPos.y end)
+    -- Maui positions are cached LazyVars. Plain Lua table mutations are not
+    -- tracked dependencies; write the control properties directly while dragging.
+    visibility.Left:Set(S.buttonPos.x)
+    visibility.Top:Set(S.buttonPos.y)
+    S.panel.Left:Set(function()
+        local bx=visibility.Left()
+        if bx+visibility.Width()*0.5<frame.Left()+frame.Width()*0.5 then
+            return visibility.Right()+S.Layout.ScaleNumber(4)
+        end
+        return bx-S.panel.Width()-S.Layout.ScaleNumber(4)
+    end)
+    S.panel.Top:Set(function()
+        return math.max(frame.Top()+S.Layout.ScaleNumber(8),
+            math.min(visibility.Top(),frame.Bottom()-S.panel.Height()-S.Layout.ScaleNumber(8)))
+    end)
     visibility.HandleEvent=function(self,event)
         local mods=event.Modifiers
         if mods and mods.Right then return true end
         if event.Type=='ButtonPress' and mods and mods.Left then
             local mx,my=event.MouseX or 0,event.MouseY or 0
-            local origX,origY=S.buttonPos.x,S.buttonPos.y
+            local origX,origY=self.Left(),self.Top()
             local moved=false
             local threshold=S.Layout.ScaleNumber(4)
             local drag=S.Dragger()
@@ -334,9 +333,10 @@ function Create(metadata)
                 local nx=origX+(x-mx)
                 local ny=origY+(y-my)
                 local bw=self.Width()
-                nx=math.max(frame.Left(),math.min(nx,frame.Width()-bw))
-                ny=math.max(frame.Top(),math.min(ny,frame.Height()-self.Height()))
+                nx=math.max(frame.Left(),math.min(nx,frame.Right()-bw))
+                ny=math.max(frame.Top(),math.min(ny,frame.Bottom()-self.Height()))
                 if math.abs(nx-origX)>threshold or math.abs(ny-origY)>threshold then moved=true end
+                self.Left:Set(nx); self.Top:Set(ny)
                 S.buttonPos.x=nx; S.buttonPos.y=ny
             end
             drag.OnRelease=function(d,x,y)

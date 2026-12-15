@@ -586,6 +586,35 @@ class PlaytestUITests(unittest.TestCase):
           assert(overlay.Left()>=c.Right())
         """)
 
+    def test_drag_invalidates_cached_coordinates_and_panel_follows(self):
+        # Model LazyVar caching: changing a plain Lua table does not invalidate
+        # a cached coordinate; property :Set() does. The real FAF engine also
+        # tracks dependencies between LazyVars.
+        self.runlua("""
+          local epoch=0
+          local function cached(value)
+            local p={value=value, epoch=-1}
+            function p:Set(v) self.value=v; epoch=epoch+1 end
+            return setmetatable(p,{__call=function(self)
+              if self.epoch~=epoch then
+                self.result=type(self.value)=='function' and self.value() or self.value
+                self.epoch=epoch
+              end
+              return self.result
+            end})
+          end
+          local c=buttons['Squad Manager']
+          c.Left=cached(c.Left()); c.Top=cached(c.Top())
+          overlay.Left=cached(overlay.Left.value); overlay.Top=cached(overlay.Top.value)
+          local x,y=c.Left(),c.Top(); local originalPanel=overlay.Left()
+          c:HandleEvent({Type='ButtonPress',Modifiers={Left=true},MouseX=x,MouseY=y})
+          postedDragger:OnMove(100,200)
+          assert(c.Left()==100 and c.Top()==200)
+          assert(overlay.Left()~=originalPanel and overlay.Left()>=c.Right())
+          postedDragger:OnRelease(100,200)
+          assert(c.Left()==100 and c.Top()==200)
+        """)
+
     def test_inactive_tabs_hide_every_descendant_including_labels_and_scrollbars(self):
         self.runlua("""assert(lists[1].hidden and lists[1].bar.hidden and lists[1].arrow.hidden)
           assert(buttons['+ Сквад'].hidden and buttons['+ Сквад'].label.hidden)
