@@ -142,8 +142,18 @@ class FactoryExitStagingTests(unittest.TestCase):
             function u:CanPathTo(p) pathCalls=pathCalls+1; return true end end
           now=30; rt:Tick(); assert(g.sent==0 and pathCalls==8)
           agents[1].pos={34,0,20} -- moved beyond the probe tolerance
-          now=40; rt:Tick(); assert(g.sent==0 and pathCalls==16)
-          now=50; rt:Tick(); assert(g.sent==1 and pathCalls==20)
+          now=40; rt:Tick(); assert(g.sent==1 and pathCalls==13)
+        """)
+
+    def test_twenty_units_progress_when_one_checked_unit_is_pushed_aside(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=20}},repeats=1}},true)
+          function GetUnitsInRect() return nil end
+          agents={}; pathCalls=0
+          for i=1,20 do local u=build(root,1000+i); agents[i]=u
+            function u:CanPathTo(p) pathCalls=pathCalls+1; return true end end
+          now=30; rt:Tick(); assert(g.sent==0 and pathCalls==8)
+          agents[1].pos={34,0,20}; now=40; rt:Tick(); assert(g.sent==0 and pathCalls==16)
+          now=50; rt:Tick(); assert(g.sent==1 and pathCalls==21)
         """)
 
     def test_full_squad_waits_if_destination_occupied(self):

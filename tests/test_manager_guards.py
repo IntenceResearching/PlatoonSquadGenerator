@@ -73,6 +73,34 @@ class ManagerGuardTests(unittest.TestCase):
           successor.guard=nil; unit=build(successor,101); assert(table.getn(g.units)==1)
         """)
 
+    def test_native_upgrade_flag_transfers_without_native_state_flag(self):
+        self.prepare()
+        self.runlua("""
+          old=root; successor=make(44,true); successor.fraction=0.1
+          old:Event('start',successor); successor.IsUpgrade=true
+          now=now+10; rt:Tick(); successor.fraction=1
+          old:Event('built',successor); old.Dead=true
+          now=now+10; rt:Tick()
+          assert(g.root==successor and rt.bindings[successor] and not g.fault)
+        """)
+
+    def test_observed_upgrade_order_handles_support_without_isupgrade(self):
+        self.prepare()
+        self.runlua("""
+          old=root; successor=make(44,true); old.PSGNativeUpgradeTarget=successor
+          old:Event('start',successor); old:Event('built',successor); old.Dead=true
+          now=now+10; rt:Tick()
+          assert(g.root==successor and rt.bindings[successor] and not g.fault)
+        """)
+
+    def test_unrelated_factory_is_not_accepted_by_stale_upgrade_target(self):
+        self.prepare()
+        self.runlua("""
+          successor=make(44,true); root.PSGNativeUpgradeTarget=make(45,true)
+          root:Event('start',successor); root:Event('built',successor)
+          now=now+10; rt:Tick(); assert(g.root==root and not rt.bindings[successor])
+        """)
+
     def test_guard_factory_upgrade_transfers_only_if_guard_preserved(self):
         self.prepare()
         self.runlua("""

@@ -153,6 +153,18 @@ class ManagerProductionTests(unittest.TestCase):
         self.assertFalse(self.ev('root.PSGNativeRepeat'))
         self.assertEqual(self.ev('root.stops'), 1)
 
+    def test_upgrade_order_hook_observes_identity_before_delegated_callback(self):
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / 'mods/current/PlatoonSquadGenerator/hook/lua/sim/Unit.lua'
+        self.runlua("""Unit={OnStartBuild=function(self,built,order)
+          seen=self.PSGNativeUpgradeTarget; observedOrder=order; return 'native-result' end}""")
+        self.lua.execute(path.read_text())
+        self.runlua("""candidate=make(44,true); other=make(45,true)
+          result=Unit.OnStartBuild(root,candidate,'Upgrade')
+          assert(seen==candidate and observedOrder=='Upgrade' and result=='native-result')
+          Unit.OnStartBuild(root,other,'MobileBuild'); assert(seen==nil and root.PSGNativeUpgradeTarget==nil)
+        """)
+
     def test_unsupported_part_preflight_prevents_partial_order(self):
         self.prepare()
         self.runlua("function root:CanBuild(bp) return bp=='tank' end; rt:Tick()")

@@ -12,3 +12,16 @@ do
         if stopRepeat then return stopRepeat(self) end
     end
 end
+
+-- OnStartBuild's order is known before native callbacks, whereas the
+-- Upgrading state and built.IsUpgrade may only be set after those callbacks.
+-- Record only identity of the active native upgrade, never issue commands.
+do
+    local previous=Unit.OnStartBuild
+    if previous then
+        Unit.OnStartBuild=function(self,built,order)
+            self.PSGNativeUpgradeTarget=order=='Upgrade' and built or nil
+            return previous(self,built,order)
+        end
+    end
+end

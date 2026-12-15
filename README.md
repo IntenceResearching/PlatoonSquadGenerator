@@ -4,7 +4,7 @@
 
 Мод для Forged Alliance Forever, который собирает выпускаемых фабриками юнитов в отряды заданного состава и последовательно отправляет готовые комплекты по маршруту игрока.
 
-**[Скачать PlatoonSquadGenerator-70.zip](releases/PlatoonSquadGenerator-70.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
+**[Скачать PlatoonSquadGenerator-71.zip](releases/PlatoonSquadGenerator-71.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
 ## Навигация по репозиторию
 
@@ -15,7 +15,7 @@
 - [Исторические прототипы](mods/legacy/) · `tests/` · `tools/`.
 - **[Правила структуры и хранения](docs/development/REPOSITORY.md)**.
 
-**v70 — экспериментальная сборка**, не проверенная в игре. Подробности изменений, ограничения и импорт шаблонов описаны в инструкции; выявление причины T3/T2 и проверка авиации остаются открытыми. [Проверка штатной достижимости](docs/research/FAF-NATIVE-REACHABILITY-V70.md) · [анализ координат игрового лога](docs/evidence/game-28272493.md) · [исследование и план проверки](docs/research/FAF-V68-SAFETY-REVIEW.md).
+**v71 — экспериментальная сборка**, не проверенная в игре. Подробности изменений, ограничения и импорт шаблонов описаны в инструкции; выявление причины T3/T2 и проверка авиации остаются открытыми. [Разбор лога улучшения и отправки](docs/evidence/game-28272607.md) · [проверка штатной достижимости](docs/research/FAF-NATIVE-REACHABILITY-V70.md) · [анализ координат игрового лога](docs/evidence/game-28272493.md) · [исследование и план проверки](docs/research/FAF-V68-SAFETY-REVIEW.md).
 
 ## Что делает мод
 

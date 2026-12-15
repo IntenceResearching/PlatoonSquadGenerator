@@ -263,41 +263,55 @@ local function pathProbe(self,g,units,point,kind,candidate)
         and distance(state.point,point)<0.01 and tick-state.started<=PATH_CERTIFICATE_TICKS
     if same then
         for i,u in ipairs(units) do
-            if not rawequal(state.units[i],u) or not own(u,g.army)
-                or distance(position(u),state.positions[i])>4 then same=false; break end
+            if not rawequal(state.units[i],u) or not own(u,g.army) then same=false; break end
         end
     end
     if not same then
-        state={candidate=candidate,point=point,units={},positions={},next=1,started=tick}
-        for i,u in ipairs(units) do state.units[i]=u; state.positions[i]=position(u) end
+        if state and (not g.lastPathRestart or tick-g.lastPathRestart>=100) then
+            g.lastPathRestart=tick
+            LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=path_check_restart kind='..kind
+                ..' old_candidate='..tostring(state.candidate)..' candidate='..tostring(candidate)
+                ..' old_count='..tostring(size(state.units))..' count='..tostring(size(units))
+                ..' age='..tostring(tick-state.started))
+        end
+        state={candidate=candidate,point=point,units={},positions={},checked={},started=tick}
+        for i,u in ipairs(units) do state.units[i]=u end
         g.pathChecks=g.pathChecks or {}; g.pathChecks[kind]=state
     end
-    while state.next<=size(units) do
-        local u=units[state.next]
-        -- Pure aircraft do not rely on terrain pathing. Do not infer this for
-        -- mixed/hybrid units; those use their own native unit path query.
-        local pureAir=EntityCategoryContains(categories.AIR,u)
-            and not EntityCategoryContains(categories.LAND,u)
-            and not EntityCategoryContains(categories.NAVAL,u)
-        if not pureAir then
-            if (self.pathBudget or 0)<=0 then
-                if not state.lastLog or tick-state.lastLog>=100 then
-                    state.lastLog=tick
-                    LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=path_check_pending kind='..kind
-                        ..' checked='..tostring(state.next-1)..' total='..tostring(size(units)))
-                end
-                return nil,'path_pending'
-            end
-            self.pathBudget=self.pathBudget-1
-            local ok,result=pcall(function() return u:CanPathTo(point) end)
-            if not ok or type(result)~='boolean' then
-                g.pathChecks[kind]=nil; return false,'path_unavailable'
-            end
-            if not result then
-                g.pathChecks[kind]=nil; return false,'path_unreachable'
-            end
+    -- Pushed-aside units invalidate only their own result, rather than
+    -- throwing away every other unit's successfully completed check.
+    for i,u in ipairs(units) do
+        if state.checked[i] and distance(position(u),state.positions[i])>4 then
+            state.checked[i]=nil; state.positions[i]=nil
         end
-        state.next=state.next+1
+    end
+    for i,u in ipairs(units) do
+        if not state.checked[i] then
+            local pureAir=EntityCategoryContains(categories.AIR,u)
+                and not EntityCategoryContains(categories.LAND,u)
+                and not EntityCategoryContains(categories.NAVAL,u)
+            if not pureAir then
+                if (self.pathBudget or 0)<=0 then
+                    if not g.lastPathProgress or tick-g.lastPathProgress>=100 then
+                        g.lastPathProgress=tick
+                        local completed=0
+                        for j=1,size(units) do if state.checked[j] then completed=completed+1 end end
+                        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=path_check_pending kind='..kind
+                            ..' checked='..tostring(completed)..' total='..tostring(size(units)))
+                    end
+                    return nil,'path_pending'
+                end
+                self.pathBudget=self.pathBudget-1
+                local ok,result=pcall(function() return u:CanPathTo(point) end)
+                if not ok or type(result)~='boolean' then
+                    g.pathChecks[kind]=nil; return false,'path_unavailable'
+                end
+                if not result then
+                    g.pathChecks[kind]=nil; return false,'path_unreachable'
+                end
+            end
+            state.checked[i]=true; state.positions[i]=position(u)
+        end
     end
     g.pathChecks[kind]=nil
     return true
@@ -496,6 +510,7 @@ function Methods:Install(g, f, automatic)
         -- decision until completion; never debit a production reservation.
         if factory(u) then
             rec.upgradePending=u; rec.collectPending=false
+            rec.upgradeOrderObserved=rawequal(f.PSGNativeUpgradeTarget,u)
             self:Trace(g,'factory_upgrade_candidate',u)
             return
         end
@@ -524,7 +539,9 @@ function Methods:Install(g, f, automatic)
         if rawequal(rec.upgradePending,u) then
             rec.upgradePending=nil; rec.collectPending=nil
             local ok,upgrading=pcall(function() return f:IsUnitState('Upgrading') end)
-            if ok and upgrading and own(u,g.army) and factory(u) and u:GetFractionComplete()==1 then
+            local verified=rec.upgradeOrderObserved or u.IsUpgrade==true or (ok and upgrading)
+            rec.upgradeOrderObserved=nil
+            if verified and own(u,g.army) and factory(u) and u:GetFractionComplete()==1 then
                 -- NotifyUpgrade and native Destroy(old) run after this callback.
                 -- Defer transfer until a later tick; retain the old group and
                 -- its production ledger, never issuing Guard or factory orders.
@@ -573,7 +590,7 @@ function Methods:Install(g, f, automatic)
     f:AddUnitCallback(safe(function()
         local g=rec.group
         if rec.upgradePending then
-            rec.upgradePending=nil; rec.pending=nil; rec.collectPending=nil
+            rec.upgradePending=nil; rec.upgradeOrderObserved=nil; rec.pending=nil; rec.collectPending=nil
             self:Trace(g,'factory_upgrade_cancelled',f)
             return
         end
@@ -1035,7 +1052,8 @@ function Methods:TickGroup(g)
         if not rec.upgradePending and not rec.upgradeWaiting and not self:GuardValid(rec) then
             if rec.automatic then self:RetireHelper(g,rec)
             else
-                g.faultFactory=rec.object:GetEntityId(); g.faultRoot=rawequal(rec.object,g.root)
+                local ok,id=pcall(function() return rec.object:GetEntityId() end)
+                g.faultFactory=ok and id or 0; g.faultRoot=rawequal(rec.object,g.root)
                 self:Fail(g, 'factory_or_guard_changed'); return
             end
         end
