@@ -85,6 +85,20 @@ class ManagerProductionTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.production.blocked'), 'unknown_result')
 
+    def test_ambiguous_two_remaining_builds_are_not_automatically_reordered(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.blocked=='unknown_result' and g.production.issued.tank==2)
+          for i=1,200 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==1 and g.production.issued.tank==2)
+          -- Observed same-blueprint starts consume the reservations. The mock
+          -- cannot prove their origin or which native queue retained a request.
+          a=build(root,101); b=build(root,102)
+          assert(g.production.issued.tank==0)
+          rt:Tick(); assert(table.getn(orders)==2 and orders[2].bp=='scout')
+        """)
+
     def test_repeat_event_overrides_stale_false_ui_observation(self):
         self.prepare()
         self.runlua('root.PSGNativeRepeat=true; rt:Tick()')
