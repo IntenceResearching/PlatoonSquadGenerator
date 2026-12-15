@@ -817,28 +817,74 @@ function Create(metadata)
     S.pages.templates=S.Group(S.panel); Size(S.pages.templates,344,350)
     Place(S.pages.templates,S.panel,8,104); S.pages.templates.Depth:Set(depth+2)
     S.pages.templates:DisableHitTest()
-    Text(S.pages.templates,T('template_hint'),4,0,10)
-    S.templateList=List(S.pages.templates,4,22,320,110,'import_template')
-    S.templatePreview=List(S.pages.templates,4,140,320,112,'import_template')
-    S.SelectTemplate=function(index)
-        S.exportPending=nil
-        local t=S.templates and S.templates[index]
-        S.templatePlan=nil; S.templateIndex=nil
-        if not t then Rows(S.templatePreview,{}); return end
-        Name('') -- lazily build canonical blueprint index
-        local plan,why,arg=S.templateNormalizer.Normalize(t,S.snapshot.catalogue or {},S.nameIndex or {})
-        if not plan then
-            Rows(S.templatePreview,{T(why,arg and {arg} or nil)})
-            return
+    Text(S.pages.templates,T('template_choose_native'),4,0,10)
+    S.templateList=List(S.pages.templates,4,17,320,65,'import_template')
+    Text(S.pages.templates,T('template_choose_squad'),4,86,10)
+    S.templatePreview=List(S.pages.templates,4,103,320,65,'plan_list')
+    S.transferCaption=Text(S.pages.templates,T('template_choose_preview'),4,174,10)
+    S.transferIcons={}; S.transferIconOffset=0
+    for i=1,6 do
+        local icon={}
+        icon.base=S.Group(S.pages.templates); Size(icon.base,46,44); Place(icon.base,S.pages.templates,4+(i-1)*53,193); icon.base.Depth:Set(depth+4); icon.base:DisableHitTest()
+        icon.image=S.Bitmap(icon.base); Size(icon.image,44,42); Place(icon.image,icon.base,0,0); icon.image.Depth:Set(depth+6); icon.image:DisableHitTest()
+        icon.bg=S.Bitmap(icon.base); Size(icon.bg,24,15); Place(icon.bg,icon.base,20,27); icon.bg.Depth:Set(depth+7); icon.bg:DisableHitTest()
+        icon.count=Text(icon.base,'',21,27,11); icon.count.Depth:Set(depth+8); icon.count:DisableHitTest()
+        S.transferIcons[i]=icon
+    end
+    S.RenderTransferIcons=function()
+        local items=S.transferItems or {}
+        S.transferPage:SetText(table.getn(items)>0 and (tostring(S.transferIconOffset+1)..'-'..tostring(math.min(S.transferIconOffset+6,table.getn(items)))..' / '..tostring(table.getn(items))) or '')
+        S.transferIconOffset=math.min(S.transferIconOffset,math.max(0,table.getn(items)-6))
+        for i,icon in ipairs(S.transferIcons) do
+            local item=items[S.transferIconOffset+i]
+            if item then
+                local path=S.IconPath(item.blueprint)
+                if path~=icon.path then icon.image:SetTexture(path); icon.path=path end
+                icon.bg:SetSolidColor('cc0a0e14'); icon.count:SetText(tostring(item.count))
+            else icon.image:SetSolidColor('00000000'); icon.bg:SetSolidColor('00000000'); icon.path=nil; icon.count:SetText('') end
         end
-        S.templatePlan=plan; S.templateIndex=index
+    end
+    S.transferPage=Text(S.pages.templates,'',106,247,10)
+    Button(S.pages.templates,'template_icons_prev',4,242,70,function() S.transferIconOffset=math.max(0,S.transferIconOffset-6); S.RenderTransferIcons() end)
+    Button(S.pages.templates,'template_icons_next',254,242,70,function() S.transferIconOffset=math.min(math.max(0,table.getn(S.transferItems or {})-6),S.transferIconOffset+6); S.RenderTransferIcons() end)
+    S.RenderTransferLists=function()
         local rows={}
-        for _,item in ipairs(plan.items) do
-            table.insert(rows,Name(item.blueprint) .. ' [' .. item.blueprint .. '] x' .. tostring(item.count))
+        for i,t in ipairs(S.templates or {}) do
+            local label=type(t)=='table' and type(t.name)=='string' and string.sub(t.name,1,80) or '?'
+            table.insert(rows,(i==S.templateIndex and '> ' or '  ')..label)
         end
-        Rows(S.templatePreview,rows)
+        if table.getn(rows)==0 then table.insert(rows,T('template_empty')) end
+        Rows(S.templateList,rows)
+        local squads={}
+        for i,plan in ipairs(S.draft) do
+            local count=0; for _,item in ipairs(plan.items or {}) do count=count+item.count end
+            table.insert(squads,(i==S.exportIndex and '> ' or '  ')..T('template_squad_row',{i,count}))
+        end
+        if table.getn(squads)==0 then table.insert(squads,T('empty_plan')) end
+        Rows(S.templatePreview,squads)
+    end
+    S.SelectTemplate=function(index)
+        S.exportPending=nil; S.exportIndex=nil; S.templatePlan=nil; S.templateIndex=nil
+        S.transferItems={}; S.transferIconOffset=0; S.transferCaption:SetText(T('template_choose_preview')); S.RenderTransferIcons()
+        S.RenderTransferLists()
+        local t=S.templates and S.templates[index]
+        if not t then return end
+        Name('')
+        local plan,why,arg=S.templateNormalizer.Normalize(t,S.snapshot.catalogue or {},S.nameIndex or {})
+        if not plan then S.transferItems={}; S.RenderTransferIcons(); S.notice:SetText(T(why,arg and {arg} or nil)); return end
+        S.templatePlan=plan; S.templateIndex=index; S.transferItems=plan.items; S.transferIconOffset=0; S.RenderTransferLists()
+        S.transferCaption:SetText(T('template_preview_native',{t.name or '?'})); S.RenderTransferIcons()
     end
     S.templateList.OnClick=function(_,row) S.SelectTemplate(row+1) end
+    S.templatePreview.OnClick=function(_,row)
+        local index=row+1; local plan=S.draft[index]
+        S.exportPending=nil; S.exportIndex=nil; S.templateIndex=nil; S.templatePlan=nil
+        S.transferItems={}; S.transferIconOffset=0; S.transferCaption:SetText(T('template_choose_preview')); S.RenderTransferIcons()
+        S.RenderTransferLists()
+        if not plan then return end
+        S.exportIndex=index; S.transferItems=plan.items or {}; S.transferIconOffset=0; S.RenderTransferLists()
+        S.transferCaption:SetText(T('template_preview_squad',{index})); S.RenderTransferIcons()
+    end
     S.OpenTemplates=function()
         if not S.snapshot.id or S.snapshot.state=='off' or S.draftGroup~=S.snapshot.id then S.notice:SetText(T('no_group')); return end
         if S.pendingSave or S.openingGroup then S.notice:SetText(T('save_waiting')); return end
@@ -853,18 +899,13 @@ function Create(metadata)
         if table.getn(templates)>256 then S.notice:SetText(T('template_too_large')); return end
         S.templates=templates; S.templateNormalizer=normalizer; S.templatePlan=nil; S.templateIndex=nil
         S.templateGroup=S.snapshot.id; S.templateRevision=S.snapshot.revision; S.templateEditVersion=S.editVersion or 0
-        local rows={}
-        for _,t in ipairs(templates) do
-            local label=type(t)=='table' and type(t.name)=='string' and string.sub(t.name,1,80) or '?'
-            table.insert(rows,label)
-        end
-        S.exportPending=nil
-        if table.getn(rows)==0 then table.insert(rows,T('template_empty')) end
-        Rows(S.templateList,rows); Rows(S.templatePreview,{})
+        S.exportPending=nil; S.exportIndex=nil; S.transferItems={}; S.transferIconOffset=0
+        S.RenderTransferLists()
+        S.transferCaption:SetText(T('template_choose_preview')); S.RenderTransferIcons()
         ShowTab('templates')
     end
-    Button(S.pages.templates,'template_back',4,270,150,function() ShowTab('squads') end)
-    Button(S.pages.templates,'template_confirm',174,270,150,function()
+    Button(S.pages.templates,'template_back',4,277,150,function() ShowTab('squads') end)
+    Button(S.pages.templates,'template_confirm',174,277,150,function()
         if not S.templatePlan or not S.templateIndex then S.notice:SetText(T('template_select')); return end
         if S.pendingSave or S.snapshot.id~=S.templateGroup or S.draftGroup~=S.templateGroup
             or S.snapshot.revision~=S.templateRevision or (S.editVersion or 0)~=S.templateEditVersion then
@@ -878,31 +919,38 @@ function Create(metadata)
         Changed(); ShowTab('squads'); S.notice:SetText(T('template_ready'))
     end)
     Button(S.pages.templates,'export_template',4,310,320,function()
-        local plan=Plan()
-        if not plan or type(plan.items)~='table' or table.getn(plan.items)==0 then S.notice:SetText(T('empty_plan')); return end
+        local index=S.exportIndex; local plan=index and S.draft[index]
+        if not plan then S.notice:SetText(T('template_select_squad')); return end
+        if type(plan.items)~='table' or table.getn(plan.items)==0 then S.notice:SetText(T('empty_plan')); return end
         if S.pendingSave or S.openingGroup or S.snapshot.id~=S.draftGroup then S.notice:SetText(T('template_context')); return end
         Name('')
         local nativeData={}
         for _,item in ipairs(plan.items) do table.insert(nativeData,{id=item.blueprint,count=item.count}) end
-        local norm=import(metadata.location .. '/lua/template_import.lua').GetTemplateImport()
+        local norm=S.templateNormalizer
         local validated,why,arg=norm.Normalize({templateData=nativeData},S.snapshot.catalogue or {},S.nameIndex or {})
         if not validated then S.notice:SetText(T(why,arg and {arg} or nil)); return end
         if not S.exportPending then
-            S.templatePlan=nil; S.templateIndex=nil
-            S.exportPending={plan=Copy(plan),group=S.snapshot.id,revision=S.snapshot.revision,index=S.planIndex,edit=S.editVersion or 0}
-            local rows={T('export_preview')}
-            for _,item in ipairs(validated.items) do table.insert(rows,Name(item.blueprint)..' ['..item.blueprint..'] x'..tostring(item.count)) end
-            Rows(S.templatePreview,rows); S.notice:SetText(T('export_confirm')); return
+            S.exportPending={plan=Copy(plan),group=S.snapshot.id,revision=S.snapshot.revision,index=index,edit=S.editVersion or 0}
+            S.transferItems=validated.items; S.transferIconOffset=0; S.transferCaption:SetText(T('template_preview_squad',{index})); S.RenderTransferIcons()
+            S.notice:SetText(T('export_confirm')); return
         end
         local pending=S.exportPending; S.exportPending=nil
-        if pending.group~=S.snapshot.id or pending.revision~=S.snapshot.revision or pending.index~=S.planIndex
+        if pending.group~=S.snapshot.id or pending.revision~=S.snapshot.revision or pending.index~=index
             or pending.edit~=(S.editVersion or 0) or not Equal(pending.plan,plan) then
             S.notice:SetText(T('template_context')); return
         end
-        -- Native profile save only. Never call a build command or mutate the draft.
-        -- A failure after prefs are written is ambiguous; do not auto-retry.
+        -- Read fresh profile immediately before writing; never silently duplicate.
+        local okRead,existing=pcall(function() return import('/lua/ui/templates_factory.lua').GetTemplates() end)
+        if not okRead or (existing~=nil and type(existing)~='table') then S.notice:SetText(T('export_unknown')); return end
+        existing=existing or {}
+        if table.getn(existing)>256 then S.notice:SetText(T('template_too_large')); return end
+        for _,template in ipairs(existing) do
+            local same=norm.SameComposition(validated.items,template)
+            if same==nil then S.notice:SetText(T('template_bad_existing')); return end
+            if same then S.notice:SetText(T('export_duplicate')); return end
+        end
         local ok=pcall(function() import('/lua/ui/templates_factory.lua').CreateBuildTemplate(nativeData) end)
-        if ok then S.notice:SetText(T('export_done')) else S.notice:SetText(T('export_unknown')) end
+        if ok then S.notice:SetText(T('export_done')); S.OpenTemplates() else S.notice:SetText(T('export_unknown')) end
     end)
     S.Render=function()
         local s=S.snapshot

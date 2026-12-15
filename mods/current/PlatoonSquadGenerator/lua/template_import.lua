@@ -41,5 +41,26 @@ function M.Normalize(template,catalogue,blueprints)
     end
     return {items=items,repeats=1,formation='GrowthFormation'},nil,total
 end
+-- Compare composition only: order and repeated rows do not change a template.
+-- Returns nil on malformed input, never a false positive for an invalid row.
+function M.SameComposition(items,template)
+    if not dense(items,32) or type(template)~='table' or not dense(template.templateData,512) then return nil end
+    local function counts(rows,key)
+        local out={}
+        for _,item in ipairs(rows) do
+            if type(item)~='table' then return nil end
+            local id,n=item[key],item.count
+            if type(id)~='string' or string.len(id)<1 or string.len(id)>64 or type(n)~='number' or n~=n or n<1 or n>512 or n~=math.floor(n) then return nil end
+            out[id]=(out[id] or 0)+n
+            if out[id]>512 then return nil end
+        end
+        return out
+    end
+    local a,b=counts(items,'blueprint'),counts(template.templateData,'id')
+    if not a or not b then return nil end
+    for id,n in pairs(a) do if b[id]~=n then return false end end
+    for id,n in pairs(b) do if a[id]~=n then return false end end
+    return true
+end
 function GetTemplateImport() return M end
 return M
