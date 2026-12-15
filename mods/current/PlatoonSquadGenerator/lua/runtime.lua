@@ -480,6 +480,59 @@ function Methods:Trace(g,event,u)
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=' .. event
         .. ' unit=' .. tostring(u and u:GetEntityId() or 'none'))
 end
+-- Diagnostics only. Never allow a failed native read or logging failure to
+-- interrupt the build callback. Limit event snapshots and queue detail.
+local function diagnosticScalar(v)
+    if type(v)=='number' and v==v and math.abs(v)<1e12 then return tostring(v) end
+    if type(v)=='string' then return string.sub(string.gsub(v,'[^%w_%-]','?'),1,48) end
+    return '?'
+end
+local function diagnosticId(u)
+    local ok,id=pcall(function() return u and u:GetEntityId() end)
+    return ok and diagnosticScalar(id) or '?'
+end
+function Methods:UpgradeDiagnostic(g,phase,f,other,pending)
+    g.upgradeDiagnostics=(g.upgradeDiagnostics or 0)+1
+    if g.upgradeDiagnostics>100 then return end
+    pcall(function()
+        local prefix='[PSG_UPGRADE] tick='..tostring(GetGameTick())..' group='..tostring(g.id)
+            ..' phase='..phase..' factory='..diagnosticId(f)..' other='..diagnosticId(other)
+            ..' previous_pending='..diagnosticId(pending)..' root='..diagnosticId(g.root)
+        local okN,n=pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
+        local okF,focus=pcall(function() return f:GetFocusUnit() end)
+        local okS,building=pcall(function() return f:IsUnitState('Building') end)
+        local bp,frac='?','?'
+        if okF and focus then
+            local okB,v=pcall(function() return focus:GetBlueprint().BlueprintId end); if okB then bp=diagnosticScalar(v) end
+            local okP,vp=pcall(function() return focus:GetFractionComplete() end); if okP then frac=diagnosticScalar(vp) end
+        end
+        local p=g.production; local issued={}
+        if p and p.issued then
+            -- Show only the current composition, bounded by existing plan limits.
+            for i,item in ipairs(g.template or {}) do
+                if i>12 then break end
+                table.insert(issued,diagnosticScalar(item.blueprint)..':'..diagnosticScalar(p.issued[item.blueprint] or 0))
+            end
+        end
+        LOG(prefix..' build_orders='..(okN and diagnosticScalar(n) or '?')
+            ..' focus='..(okF and diagnosticId(focus) or '?')..' focus_bp='..bp..' fraction='..frac
+            ..' building='..(okS and tostring(building) or '?')..' blocked='..diagnosticScalar(p and p.blocked)
+            ..' issued='..table.concat(issued,','))
+        -- Avoid potentially expensive queue materialization if count is unknown
+        -- or large. Native queue fields are observations, not proof of origin.
+        if not okN or type(n)~='number' or n<0 or n>64 then return end
+        local okQ,q=pcall(function() return f:GetCommandQueue() end)
+        if not okQ or type(q)~='table' then LOG(prefix..' queue=unavailable'); return end
+        LOG(prefix..' queue_count='..tostring(size(q))..' truncated='..tostring(size(q)>4))
+        for i=1,math.min(4,size(q)) do
+            local c=q[i]
+            if type(c)=='table' then
+                LOG(prefix..' entry='..i..' type='..diagnosticScalar(c.commandType)
+                    ..' bp='..diagnosticScalar(c.blueprintId)..' id='..diagnosticScalar(c.ID))
+            else LOG(prefix..' entry='..i..' malformed=true') end
+        end
+    end)
+end
 function Methods:Fail(g, reason)
     if g.production then g.production.blocked='group_fault' end
     g.pathChecks=nil; g.pathCursors=nil
@@ -523,6 +576,7 @@ function Methods:Install(g, f, automatic)
         if not rawequal(source, f) or not self:GuardValid(rec) then error('factory_changed') end
         if not own(u, g.army) then error('build_owner_unknown') end
         if rawequal(rec.pending,u) then return end
+        local previousPending=rec.pending
         rec.pending = u; rec.collectPending=true
         -- A factory-shaped result may be an in-place upgrade. Its build-start
         -- callback precedes FAF's transition to UpgradingState. Defer the
@@ -530,6 +584,7 @@ function Methods:Install(g, f, automatic)
         if factory(u) then
             rec.upgradePending=u; rec.collectPending=false
             rec.upgradeOrderObserved=rawequal(f.PSGNativeUpgradeTarget,u)
+            self:UpgradeDiagnostic(g,'upgrade_start',f,u,previousPending)
             self:Trace(g,'factory_upgrade_candidate',u)
             return
         end
@@ -542,6 +597,7 @@ function Methods:Install(g, f, automatic)
             elseif p.enabled then p.blocked='unattributed_build' end
         end
         self:Trace(g,'start',u)
+        pcall(function() LOG('[PSG_BUILD] tick='..GetGameTick()..' group='..g.id..' factory='..diagnosticId(f)..' unit='..diagnosticId(u)..' bp='..diagnosticScalar(u:GetBlueprint().BlueprintId)) end)
     end))
     f:AddOnUnitBuiltCallback(safe(function(source, u)
         local g=rec.group
@@ -556,6 +612,7 @@ function Methods:Install(g, f, automatic)
         if not rawequal(rec.pending, u) then error('build_pair_mismatch') end
         rec.pending = nil
         if rawequal(rec.upgradePending,u) then
+            self:UpgradeDiagnostic(g,'upgrade_complete',f,u,nil)
             rec.upgradePending=nil; rec.collectPending=nil
             local ok,upgrading=pcall(function() return f:IsUnitState('Upgrading') end)
             local verified=rec.upgradeOrderObserved or u.IsUpgrade==true or (ok and upgrading)
@@ -609,6 +666,7 @@ function Methods:Install(g, f, automatic)
     f:AddUnitCallback(safe(function()
         local g=rec.group
         if rec.upgradePending then
+            self:UpgradeDiagnostic(g,'upgrade_failed',f,rec.upgradePending,rec.pending)
             rec.upgradePending=nil; rec.upgradeOrderObserved=nil; rec.pending=nil; rec.collectPending=nil
             self:Trace(g,'factory_upgrade_cancelled',f)
             return
@@ -1056,6 +1114,7 @@ function Methods:FinishFactoryUpgrade(g)
     g.catalogue=nil; g.guardSnapshot=nil; g.guardCursor=nil
     g.discoveryStatus='waiting'; g.nativeObservation=nil; g.nativeRouteCache=nil
     g.revision=(g.revision or 0)+1
+    self:UpgradeDiagnostic(g,'upgrade_inherited',new,old,nil)
     self:Trace(g,'factory_upgrade_inherited',new)
     return true
 end

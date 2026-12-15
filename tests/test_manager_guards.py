@@ -73,6 +73,35 @@ class ManagerGuardTests(unittest.TestCase):
           successor.guard=nil; unit=build(successor,101); assert(table.getn(g.units)==1)
         """)
 
+    def test_upgrade_diagnostics_report_producer_pending_and_bounded_queue(self):
+        self.prepare()
+        self.runlua("""
+          root.q={}; for i=1,7 do table.insert(root.q,{commandType=7,blueprintId='tank',ID=i}) end
+          function root:GetNumBuildOrders() return 7 end
+          unfinished=make(30,false); unfinished.fraction=0.5
+          function root:GetFocusUnit() return unfinished end
+          rt.bindings[root].pending=unfinished
+          successor=make(44,true); root.PSGNativeUpgradeTarget=successor
+          root:Event('start',successor)
+          all=table.concat(logs,' | ')
+          assert(string.find(all,'phase=upgrade_start factory=10 other=44 previous_pending=30',1,true))
+          assert(string.find(all,'focus=30 focus_bp=tank fraction=0.5',1,true))
+          assert(string.find(all,'queue_count=7 truncated=true',1,true))
+          assert(not string.find(all,'entry=5',1,true))
+          root:Event('built',successor); root.Dead=true; now=now+10; rt:Tick()
+          assert(g.root==successor and not g.fault and table.getn(calls)==0)
+        """)
+
+    def test_upgrade_diagnostics_ignore_native_read_failures(self):
+        self.prepare()
+        self.runlua("""
+          function root:GetNumBuildOrders() error('native failure') end
+          function root:GetFocusUnit() error('native failure') end
+          successor=make(44,true); root.PSGNativeUpgradeTarget=successor
+          root:Event('start',successor); root:Event('built',successor); root.Dead=true
+          now=now+10; rt:Tick(); assert(g.root==successor and not g.fault)
+        """)
+
     def test_native_upgrade_flag_transfers_without_native_state_flag(self):
         self.prepare()
         self.runlua("""
