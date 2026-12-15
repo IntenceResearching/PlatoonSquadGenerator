@@ -1390,7 +1390,8 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
             -- otherwise one aborted request disables the group for the match
             -- (game_28266174: 11 enable attempts, 7 refusals, no recovery).
             if not resolveLock then return Msg('production_unresolved') end
-            self.productionLocks[g.root]=nil
+            -- Do not discard the lock yet. Every preflight below may still
+            -- reject this attempt; only clear it when the restart commits.
         end
     end
     if old and old.enabled then return Msg('production_busy') end
@@ -1411,6 +1412,7 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
         end
     end
     for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
+    if resolveLock then self.productionLocks[g.root]=nil end
     g.production={enabled=true,issued={},issuedAt={},active=setmetatable({}, {__mode='k'}),
         nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1

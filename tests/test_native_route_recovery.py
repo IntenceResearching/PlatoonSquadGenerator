@@ -176,6 +176,13 @@ class ProductionRecoveryTests(unittest.TestCase):
         self.aborted_in_flight()
         self.assertEqual(self.enable(',resolveLock=true'), 'production_started')
 
+    def test_failed_confirmed_restart_does_not_discard_uncertain_lock(self):
+        self.aborted_in_flight()
+        self.runlua("""locked=rt.productionLocks[g.root]; root.q={{commandType=7,blueprintId='tank'}}""")
+        self.assertEqual(self.enable(',resolveLock=true'), 'production_queue_busy')
+        self.assertTrue(self.ev('rt.productionLocks[g.root]==locked'))
+        self.runlua('root.q={}'); self.assertEqual(self.enable(), 'production_unresolved')
+
     def test_resolve_flag_is_ignored_when_no_lock_exists(self):
         # prepare() already enabled production; the flag must not unlock or
         # disturb an already running group.

@@ -99,6 +99,18 @@ class ManagerProductionTests(unittest.TestCase):
           rt:Tick(); assert(table.getn(orders)==2 and orders[2].bp=='scout')
         """)
 
+    def test_confirmed_recovery_preserves_buffer_and_orders_only_deficit(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); a=build(root,101); assert(table.getn(g.units)==1 and g.production.issued.tank==1)
+          request('production_disable'); assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          assert(request('production_enable',{nativeRepeat=false,resolveLock=true}).key=='production_started')
+          assert(table.getn(g.units)==1 and g.units[1].object==a)
+          now=now+10; rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==1)
+        """)
+
     def test_repeat_event_overrides_stale_false_ui_observation(self):
         self.prepare()
         self.runlua('root.PSGNativeRepeat=true; rt:Tick()')
