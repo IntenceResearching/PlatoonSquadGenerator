@@ -1,4 +1,4 @@
-# Platoon Squad Generator · 61
+# Platoon Squad Generator · 62
 
 **Автор мода: [MacJoystick](https://github.com/IntenceResearching)** · [Репозиторий](https://github.com/IntenceResearching/PlatoonSquadGenerator) · [MIT](LICENSE)
 
@@ -45,7 +45,7 @@
 - `ready=url0105:3/5,urs0103:7/7` — сколько собрано по типам;
 - `missing_blueprint=… count=…` — чего не хватает;
 - `submitted_batch=1`, затем `=2` — передача команд движку (не доказательство выполнения);
-- `squad_taken_over`, `stage_move`, `stage_arrived`, `stage_no_safe_area`, `stage_stopped_released`, `stage_timeout_released`, `dispatch_no_safe_area` — этапы отвода и причины ожидания.
+- `squad_taken_over`, `stage_move`, `stage_arrived`, `stage_no_safe_area`, `stage_no_eligible`, `stage_stopped_released`, `stage_timeout_released`, `dispatch_no_safe_area` — этапы отвода и причины ожидания.
 
 ### Проба формации (эксперимент, не функция мода)
 

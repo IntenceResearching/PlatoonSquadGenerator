@@ -128,4 +128,48 @@ class FactoryExitStagingTests(unittest.TestCase):
           assert(g.released==1 and a.q[1].ID==45 and table.getn(calls)==1)
         """)
 
+    def test_four_competing_groups_get_round_robin_staging_without_starvation(self):
+        self.runlua("""setup()
+          rt:SavePlans(g,{{items={{blueprint='tank',count=100}},repeats=1}},true)
+          groups={g}; factories={root}; roots={}
+          for id=2,4 do
+            local f=make(10+id,true); f.pos={20+id*25,0,20}; f.rally={150+id*80,0,150}
+            template(f); assert(rt:Configure(1,f))
+            local grp=rt.current[1]; grp.route={{action='patrol',position={400,0,400}}}
+            rt:SavePlans(grp,{{items={{blueprint='tank',count=100}},repeats=1}},true)
+            table.insert(groups,grp); table.insert(factories,f)
+          end
+          local reads=0
+          function GetUnitsInRect() reads=reads+1; return nil end
+          for i,f in ipairs(factories) do
+            local u=build(f,100+i); u.pos={f.pos[1]+10,0,f.pos[3]}; roots[i]=u
+          end
+          for i=1,40 do
+            now=i*10; local before=reads; rt:Tick()
+            assert(reads-before<=8, 'at most one staging scan per tick')
+          end
+          for i,grp in ipairs(groups) do
+            assert(grp.units[1].stage, 'group '..i..' starved')
+          end
+        """)
+
+    def test_unselected_nearby_engineer_is_not_in_stage_or_cleared(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=100}},repeats=1}},true)
+          engineer=make(909,false); engineer.bp='engineer'; engineer.pos={27,0,20}
+          engineer.q={{commandType=25,x=20,z=20}}
+          a=build(root,101); now=30; rt:Tick(); now=60; rt:Tick()
+          for _,u in ipairs(calls[1][2]) do assert(u~=engineer) end
+          for _,u in ipairs(cleared) do assert(u~=engineer) end
+          assert(engineer.q[1].commandType==25)
+        """)
+
+    def test_one_hundred_light_units_can_dispatch_when_area_is_clear(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=100}},repeats=1}},true)
+          function GetUnitsInRect() return nil end
+          for i=1,100 do build(root,1000+i) end
+          now=30; rt:Tick()
+          assert(g.sent==1 and not g.fault)
+          assert(calls[1][1]=='move' and table.getn(calls[1][2])==100)
+        """)
+
 if __name__=='__main__': unittest.main()

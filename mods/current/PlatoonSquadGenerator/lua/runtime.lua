@@ -278,17 +278,21 @@ local function safeStagingPoint(g,units,ignored,allowWater)
 end
 function Methods:StageFactoryExit(g)
     local tick=GetGameTick()
-    if (g.lastStageAttempt and tick-g.lastStageAttempt<STAGE_INTERVAL)
-        or (self.lastStageAttempt and tick-self.lastStageAttempt<10) then return end
+    if g.lastStageAttempt and tick-g.lastStageAttempt<STAGE_INTERVAL then return end
     -- One factory per attempt; the cursor prevents a large factory group from
     -- multiplying work by factories * tracked units in a single tick.
     if size(g.factories)==0 then return end
     g.stageCursor=math.mod(g.stageCursor or 0,size(g.factories))+1
     local rec=g.factories[g.stageCursor]
-    g.lastStageAttempt=tick; self.lastStageAttempt=tick
+    g.lastStageAttempt=tick
     local units,entries={},{}
     local fp=position(rec.object)
+    local held,near=0,0
     for _,e in ipairs(g.units) do
+        if e.phase=='held' and not e.staged and rawequal(e.producer,rec.object) then
+            held=held+1
+            if distance(position(e.object),fp)<=STAGE_EXIT_RADIUS^2 then near=near+1 end
+        end
         if e.phase=='held' and not e.staged and rawequal(e.producer,rec.object)
             and e.heldTick and tick-e.heldTick>=STAGE_DELAY
             and distance(position(e.object),fp)<=STAGE_EXIT_RADIUS^2
@@ -299,7 +303,14 @@ function Methods:StageFactoryExit(g)
             if size(units)>=STAGE_MAX_BATCH then break end
         end
     end
-    if size(units)==0 then return end
+    if size(units)==0 then
+        if held>0 and (not g.lastStageDiagnostic or tick-g.lastStageDiagnostic>=300) then
+            g.lastStageDiagnostic=tick
+            LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_no_eligible factory='..tostring(rec.object:GetEntityId())
+                ..' held='..tostring(held)..' near='..tostring(near)..' exit_radius='..tostring(STAGE_EXIT_RADIUS))
+        end
+        return
+    end
     local target,radius=safeStagingPoint(g,units)
     if not target then
         LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_no_safe_area factory='..tostring(rec.object:GetEntityId()))
@@ -796,6 +807,7 @@ function Methods:Radius(g)
     return 0
 end
 function Methods:TickGroup(g)
+    g.stageNeeded=false
     if not g.enabled or g.fault then return end
     for i=size(g.factories),1,-1 do
         local rec=g.factories[i]
@@ -988,7 +1000,7 @@ function Methods:TickGroup(g)
             .. ' radius=' .. tostring(self:Radius(g)))
     end
     for bp, n in pairs(g.required) do
-        if (counts[bp] or 0) < n then self:StageFactoryExit(g); return end
+        if (counts[bp] or 0) < n then g.stageNeeded=true; return end
     end
     -- No re-check needed: the keep loop above already released any unit whose
     -- queue was not ours. Skipping the check avoids reading the queue twice.
@@ -1387,6 +1399,18 @@ function Methods:Tick()
     for _, g in ipairs(self.groups) do
         local ok, err = pcall(function() self:TickGroup(g) end)
         if not ok then self:Fail(g, tostring(err)) end
+    end
+    -- One staging check per runtime tick, with a separate round-robin cursor.
+    -- Do not let an earlier group consume the budget on every invocation and
+    -- starve later groups, including when earlier factories have no candidates.
+    for _=1,size(self.groups) do
+        self.stageGroupCursor=math.mod(self.stageGroupCursor or 0,size(self.groups))+1
+        local g=self.groups[self.stageGroupCursor]
+        if g.stageNeeded and (not g.lastStageAttempt or GetGameTick()-g.lastStageAttempt>=STAGE_INTERVAL) then
+            local ok,err=pcall(function() self:StageFactoryExit(g) end)
+            if not ok then self:Fail(g,tostring(err)) end
+            break
+        end
     end
     for _=1,size(self.groups) do
         self.discoveryCursor=math.mod(self.discoveryCursor or 0,size(self.groups))+1
