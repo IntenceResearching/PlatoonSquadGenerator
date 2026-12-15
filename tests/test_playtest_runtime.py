@@ -32,6 +32,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
               land=not isfactory,structure=isfactory or false,pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
               q={},fraction=1}
             function u:CanBuild(bp) return bp=='tank' or bp=='scout' or bp=='engineer' end
+            function u:CanPathTo(point) return true,point end
             function u:GetArmy() return self.army end
             function u:GetEntityId() return self.id end
             function u:GetBlueprint() return {BlueprintId=self.bp} end

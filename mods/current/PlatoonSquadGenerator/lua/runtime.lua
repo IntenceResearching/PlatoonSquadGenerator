@@ -251,7 +251,58 @@ local function stagingRadius(units)
     if radius>30 then return nil end -- no pretending an oversized group fits
     return radius
 end
-local function safeStagingPoint(g,units,ignored,allowWater,airOnly,origin,includeCenter)
+-- Native unit path checks are bounded and spread over sim ticks. A positive
+-- result is only an indication for that unit/position, not a guarantee for a
+-- formation or for obstacles that move later. Never issue on nil/error/false.
+local PATH_CHECKS_PER_TICK=8
+local PATH_CERTIFICATE_TICKS=900
+local function pathProbe(self,g,units,point,kind,candidate)
+    local state=g.pathChecks and g.pathChecks[kind]
+    local tick=GetGameTick()
+    local same=state and state.candidate==candidate and size(state.units)==size(units)
+        and distance(state.point,point)<0.01 and tick-state.started<=PATH_CERTIFICATE_TICKS
+    if same then
+        for i,u in ipairs(units) do
+            if not rawequal(state.units[i],u) or not own(u,g.army)
+                or distance(position(u),state.positions[i])>4 then same=false; break end
+        end
+    end
+    if not same then
+        state={candidate=candidate,point=point,units={},positions={},next=1,started=tick}
+        for i,u in ipairs(units) do state.units[i]=u; state.positions[i]=position(u) end
+        g.pathChecks=g.pathChecks or {}; g.pathChecks[kind]=state
+    end
+    while state.next<=size(units) do
+        local u=units[state.next]
+        -- Pure aircraft do not rely on terrain pathing. Do not infer this for
+        -- mixed/hybrid units; those use their own native unit path query.
+        local pureAir=EntityCategoryContains(categories.AIR,u)
+            and not EntityCategoryContains(categories.LAND,u)
+            and not EntityCategoryContains(categories.NAVAL,u)
+        if not pureAir then
+            if (self.pathBudget or 0)<=0 then
+                if not state.lastLog or tick-state.lastLog>=100 then
+                    state.lastLog=tick
+                    LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=path_check_pending kind='..kind
+                        ..' checked='..tostring(state.next-1)..' total='..tostring(size(units)))
+                end
+                return nil,'path_pending'
+            end
+            self.pathBudget=self.pathBudget-1
+            local ok,result=pcall(function() return u:CanPathTo(point) end)
+            if not ok or type(result)~='boolean' then
+                g.pathChecks[kind]=nil; return false,'path_unavailable'
+            end
+            if not result then
+                g.pathChecks[kind]=nil; return false,'path_unreachable'
+            end
+        end
+        state.next=state.next+1
+    end
+    g.pathChecks[kind]=nil
+    return true
+end
+local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,includeCenter)
     local radius=stagingRadius(units)
     if not radius then return nil,nil,'oversized' end
     local rejected={bounds=0,reserved=0,occupied=0,water=0,query=0,too_close=0}
@@ -265,7 +316,12 @@ local function safeStagingPoint(g,units,ignored,allowWater,airOnly,origin,includ
     local offsets={}
     for _,offset in ipairs(STAGE_OFFSETS) do table.insert(offsets,offset) end
     if includeCenter then table.insert(offsets,{0,0}) end
-    for _,d in ipairs(offsets) do
+    local kind=includeCenter and 'dispatch' or 'stage'
+    g.pathCursors=g.pathCursors or {}
+    local first=g.pathCursors[kind] or 1
+    for step=0,size(offsets)-1 do
+        local index=math.mod(first+step-1,size(offsets))+1
+        local d=offsets[index]
         local x,z=center[1]+d[1]*dist,center[3]+d[2]*dist
         local valid=x-radius>=area[1] and z-radius>=area[2]
             and x+radius<=area[3] and z+radius<=area[4]
@@ -315,7 +371,14 @@ local function safeStagingPoint(g,units,ignored,allowWater,airOnly,origin,includ
                 if not allowWater and GetSurfaceHeight(x,z)>GetTerrainHeight(x,z)+0.25 then return nil end
                 return checkedPoint({x,0,z})
             end)
-            if ok and point then return point,radius end
+            if ok and point then
+                local reachable,why=pathProbe(self,g,units,point,kind,index)
+                if reachable then g.pathCursors[kind]=nil; return point,radius end
+                if why=='path_unreachable' then
+                    g.pathCursors[kind]=math.mod(index,size(offsets))+1
+                end
+                return nil,nil,why
+            end
             rejected.water=rejected.water+1
         end
     end
@@ -357,7 +420,7 @@ function Methods:StageFactoryExit(g)
         end
         return
     end
-    local target,radius,reason=safeStagingPoint(g,units,nil,false,false,fp,false)
+    local target,radius,reason=safeStagingPoint(self,g,units,nil,false,false,fp,false)
     if not target then
         LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_no_safe_area factory='..tostring(rec.object:GetEntityId())..' reason='..tostring(reason))
         return
@@ -386,6 +449,7 @@ function Methods:Trace(g,event,u)
 end
 function Methods:Fail(g, reason)
     if g.production then g.production.blocked='group_fault' end
+    g.pathChecks=nil; g.pathCursors=nil
     g.fault = reason
     g.paused = true
     WARN('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' fault=' .. tostring(reason))
@@ -1167,18 +1231,20 @@ function Methods:TickGroup(g)
     -- Do not replace the squad's queues until a destination has passed the
     -- same bounded occupancy/reservation checks as intermediate staging.
     if g.lastDispatchAttempt and GetGameTick()-g.lastDispatchAttempt<STAGE_INTERVAL then return end
-    g.lastDispatchAttempt=GetGameTick()
     local allLand,allAir=true,true
     for _,u in ipairs(chosen) do
         if not EntityCategoryContains(categories.LAND,u) then allLand=false end
         if not EntityCategoryContains(categories.AIR,u) or EntityCategoryContains(categories.LAND,u)
             or EntityCategoryContains(categories.NAVAL,u) then allAir=false end
     end
-    local destination,radius,reason=safeStagingPoint(g,chosen,selected,not allLand,allAir,g.rally,true)
+    local destination,radius,reason=safeStagingPoint(self,g,chosen,selected,not allLand,allAir,g.rally,true)
     if not destination then
+        if reason~='path_pending' then g.lastDispatchAttempt=GetGameTick() end
+        if reason=='path_pending' then return end
         LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=dispatch_no_safe_area reason='..tostring(reason)..' air='..tostring(allAir))
         return
     end
+    g.lastDispatchAttempt=GetGameTick()
     -- Short-lived reservation prevents another group selecting the same area
     -- while this group is starting to move. No sent-unit orders are revisited.
     table.insert(stagingReservations,{x=destination[1],z=destination[3],radius=radius,expires=GetGameTick()+150})
@@ -1566,10 +1632,19 @@ function Methods:AutoScanTick()
     end
 end
 function Methods:Tick()
+    self.pathBudget=PATH_CHECKS_PER_TICK
     self:AutoScanTick()
-    for _, g in ipairs(self.groups) do
-        local ok, err = pcall(function() self:TickGroup(g) end)
-        if not ok then self:Fail(g, tostring(err)) end
+    -- Rotate first group so bounded native path checks cannot be monopolized
+    -- by whichever group happened to be created first.
+    local n=size(self.groups)
+    if n>0 then
+        local start=math.mod(self.pathGroupCursor or 0,n)+1
+        self.pathGroupCursor=start
+        for step=0,n-1 do
+            local g=self.groups[math.mod(start+step-1,n)+1]
+            local ok, err = pcall(function() self:TickGroup(g) end)
+            if not ok then self:Fail(g, tostring(err)) end
+        end
     end
     -- One staging check per runtime tick, with a separate round-robin cursor.
     -- Do not let an earlier group consume the budget on every invocation and
@@ -1614,6 +1689,7 @@ function Methods:FindGroup(army,id)
 end
 function Methods:ClearSquads(g)
     if g.production then g.production.enabled=false; g.production.status='off'; g.production.retired=true end
+    g.pathChecks=nil; g.pathCursors=nil
     g.plans={}; g.pendingPlans=nil; g.planIndex=1; g.planRepeat=1
     g.nativeObservation=nil
     g.route={}; g.completed=false
@@ -1817,7 +1893,7 @@ function Methods:Action(army, action, units, point, data)
     if action == 'disable' then
         if g.production then g.production.enabled=false; g.production.status='off' end
         self:UnblockAll(g)
-        g.enabled=false; g.units={}; g.nativeObservation=nil
+        g.enabled=false; g.units={}; g.nativeObservation=nil; g.pathChecks=nil; g.pathCursors=nil
         for _, rec in ipairs(g.factories) do rec.pending=nil end
         return Msg('m09')
     end

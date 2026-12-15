@@ -100,6 +100,52 @@ class FactoryExitStagingTests(unittest.TestCase):
           end
         """)
 
+    def test_unreachable_candidate_advances_to_another_without_ordering_it(self):
+        self.runlua("""setup(); function GetUnitsInRect() return nil end
+          a=build(root,101); b=build(root,102); tried={}
+          function a:CanPathTo(p) table.insert(tried,{p[1],p[3]}); return p[1]<=50 end
+          function b:CanPathTo(p) return p[1]<=50 end
+          now=30; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0 and table.getn(tried)==1)
+          now=60; rt:Tick(); assert(g.sent==1 and table.getn(tried)>=2)
+          assert(calls[1][3][1]<=50)
+        """)
+
+    def test_unknown_or_errored_path_never_issues_orders(self):
+        self.runlua("""setup(); function GetUnitsInRect() return nil end
+          a=build(root,101); b=build(root,102)
+          function a:CanPathTo(p) return nil end
+          now=30; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0 and not g.fault)
+          function a:CanPathTo(p) error('native path unavailable') end
+          now=60; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0 and not g.fault)
+          function a:CanPathTo(p) return true end
+          now=90; rt:Tick(); assert(g.sent==1)
+        """)
+
+    def test_all_units_checked_with_bounded_work_over_multiple_ticks(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=20}},repeats=1}},true)
+          function GetUnitsInRect() return nil end
+          pathCalls=0; agents={}
+          for i=1,20 do
+            local u=build(root,1000+i); agents[i]=u
+            function u:CanPathTo(p) pathCalls=pathCalls+1; return true end
+          end
+          now=30; rt:Tick(); assert(g.sent==0 and pathCalls==8)
+          now=40; rt:Tick(); assert(g.sent==0 and pathCalls==16)
+          now=50; rt:Tick(); assert(g.sent==1 and pathCalls==20)
+        """)
+
+    def test_changed_member_invalidates_partial_path_checks(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=12}},repeats=1}},true)
+          function GetUnitsInRect() return nil end
+          pathCalls=0; agents={}
+          for i=1,12 do local u=build(root,1000+i); agents[i]=u
+            function u:CanPathTo(p) pathCalls=pathCalls+1; return true end end
+          now=30; rt:Tick(); assert(g.sent==0 and pathCalls==8)
+          agents[1].pos={34,0,20} -- moved beyond the probe tolerance
+          now=40; rt:Tick(); assert(g.sent==0 and pathCalls==16)
+          now=50; rt:Tick(); assert(g.sent==1 and pathCalls==20)
+        """)
+
     def test_full_squad_waits_if_destination_occupied(self):
         self.runlua("""setup(); blocker=make(900,false); blocker.bp='engineer'; count=0
           function GetUnitsInRect() count=count+1; return {blocker} end
@@ -236,7 +282,7 @@ class FactoryExitStagingTests(unittest.TestCase):
         self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=100}},repeats=1}},true)
           function GetUnitsInRect() return nil end
           for i=1,100 do build(root,1000+i) end
-          now=30; rt:Tick()
+          for i=1,20 do now=20+i*10; rt:Tick(); if g.sent>0 then break end end
           assert(g.sent==1 and not g.fault)
           assert(calls[1][1]=='move' and table.getn(calls[1][2])==100)
         """)
