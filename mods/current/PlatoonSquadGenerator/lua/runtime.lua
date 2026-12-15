@@ -349,6 +349,13 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
     for _,offset in ipairs(STAGE_OFFSETS) do table.insert(offsets,offset) end
     if includeCenter then table.insert(offsets,{0,0}) end
     local kind=includeCenter and 'dispatch' or 'stage'
+    -- Bounded, read-only sample: the first blocking object for each rejected
+    -- candidate. Identity is evidence, never an eligibility or ordering rule.
+    g.occupancyDiagnosticTick=g.occupancyDiagnosticTick or {}
+    local tick=GetGameTick()
+    local last=g.occupancyDiagnosticTick[kind]
+    local sample=not last or tick-last>=100
+    if sample then g.occupancyDiagnosticTick[kind]=tick end
     g.pathCursors=g.pathCursors or {}
     local first=g.pathCursors[kind] or 1
     for step=0,size(offsets)-1 do
@@ -392,7 +399,30 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
                             and not EntityCategoryContains(categories.AIR,u)
                             and not EntityCategoryContains(categories.STRUCTURE,u)
                             and not EntityCategoryContains(categories.FACTORY,u)
-                        if not groundMobile then valid=false; rejected.occupied=rejected.occupied+1; break end
+                        if not groundMobile then
+                            valid=false; rejected.occupied=rejected.occupied+1
+                            if sample then
+                                -- Diagnostic failures must never change the decision or fault the group.
+                                pcall(function()
+                                    local function value(fn)
+                                        local ok,v=pcall(fn)
+                                        if not ok or (type(v)~='number' and type(v)~='string' and type(v)~='boolean') then return '?' end
+                                        return tostring(v)
+                                    end
+                                    LOG('[PSG_OCCUPANCY] tick='..tick..' army='..tostring(g.army)
+                                        ..' group='..tostring(g.id)..' kind='..kind..' candidate='..index
+                                        ..' x='..x..' z='..z..' radius='..radius..' dist='..dist
+                                        ..' entity='..value(function() return u:GetEntityId() end)
+                                        ..' owner='..value(function() return u:GetArmy() end)
+                                        ..' bp='..value(function() return u:GetBlueprint().BlueprintId end)
+                                        ..' mobile='..value(function() return EntityCategoryContains(categories.MOBILE,u) end)
+                                        ..' air='..value(function() return EntityCategoryContains(categories.AIR,u) end)
+                                        ..' structure='..value(function() return EntityCategoryContains(categories.STRUCTURE,u) end)
+                                        ..' factory='..value(function() return EntityCategoryContains(categories.FACTORY,u) end))
+                                end)
+                            end
+                            break
+                        end
                     end
                 end
             end
@@ -1441,6 +1471,41 @@ function Methods:ClearProductionBlock(g, cause)
     self:Trace(g, 'production_unblocked', g.root)
     return true
 end
+-- Observe blocked production without clearing a reservation or changing a queue.
+-- A queue snapshot is evidence only: nil/empty does not prove native absence.
+function Methods:ProductionDiagnostic(g,p)
+    local tick=GetGameTick()
+    if p.lastDiagnosticTick and tick-p.lastDiagnosticTick<100 then return end
+    p.lastDiagnosticTick=tick
+    pcall(function()
+        local active=0
+        local trackedByBp,activeByBp={},{}
+        for _,e in ipairs(g.units or {}) do trackedByBp[e.blueprint]=(trackedByBp[e.blueprint] or 0)+1 end
+        for _,bp in pairs(p.active or {}) do active=active+1; activeByBp[bp]=(activeByBp[bp] or 0)+1 end
+        local parts={}
+        for _,item in ipairs(g.template or {}) do
+            table.insert(parts,diagnosticScalar(item.blueprint)..':'..(trackedByBp[item.blueprint] or 0)..'/'..diagnosticScalar(item.count)
+                ..':active='..(activeByBp[item.blueprint] or 0)..':issued='..diagnosticScalar(p.issued[item.blueprint] or 0))
+        end
+        LOG('[PSG_RECOVERY] tick='..tick..' army='..diagnosticScalar(g.army)
+            ..' group='..diagnosticScalar(g.id)..' event=blocked reason='..diagnosticScalar(p.blocked)
+            ..' root='..diagnosticId(g.root)..' tracked='..size(g.units)
+            ..' active='..active..' issued='..table.concat(parts,',')
+            ..' waiting='..tostring(p.waiting~=nil))
+        -- Bound per-sample output even for a large Guard network.
+        for i,rec in ipairs(g.factories or {}) do
+            if i>8 then break end
+            local f=rec.object
+            local okN,n=pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
+            local okQ,q=pcall(function() return f:GetCommandQueue() end)
+            LOG('[PSG_RECOVERY] tick='..tick..' army='..diagnosticScalar(g.army)
+                ..' group='..diagnosticScalar(g.id)..' event=factory factory='..diagnosticId(f)
+                ..' pending='..diagnosticId(rec.pending)..' upgrade='..tostring(rec.upgradePending~=nil or rec.upgradeWaiting==true)
+                ..' build_orders='..(okN and diagnosticScalar(n) or '?')
+                ..' queue_entries='..(okQ and type(q)=='table' and tostring(size(q)) or '?'))
+        end
+    end)
+end
 function Methods:ProductionTick(g)
     local p=g.production
     if not p or not p.enabled then return end
@@ -1488,7 +1553,7 @@ function Methods:ProductionTick(g)
     -- their whole purpose is to stop a BLIND refill of what was just lost. They
     -- are escapable by the player (disable/enable, or the explicit unlock) but
     -- never by the mod itself.
-    if p.blocked then p.status=p.blocked; return end
+    if p.blocked then p.status=p.blocked; self:ProductionDiagnostic(g,p); return end
     if g.root.GetGuards and g.discoveryStatus~='ready' then
         if g.discoveryStatus=='conflict' or g.discoveryStatus=='unavailable' then p.blocked='guard_unknown'; p.status=p.blocked
         else p.status='waiting_guards' end
