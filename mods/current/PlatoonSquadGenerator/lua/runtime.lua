@@ -334,7 +334,15 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
         if not stageReservationActive(stagingReservations[i]) then table.remove(stagingReservations,i) end
     end
     local bounds=ScenarioInfo and ScenarioInfo.size or {8192,8192}
-    local area=ScenarioInfo and ScenarioInfo.PlayableArea or {0,0,bounds[1],bounds[2]}
+    -- SetPlayableArea writes MapData.PlayableRect synchronously; PlayableArea
+    -- is refreshed later by GenerateOffMapAreas. Re-read on every attempt.
+    local mapData=ScenarioInfo and ScenarioInfo.MapData
+    local area=(mapData and mapData.PlayableRect) or (ScenarioInfo and ScenarioInfo.PlayableArea)
+        or {0,0,bounds[1],bounds[2]}
+    -- Scenario rectangles may extend outside the physical map. The whole
+    -- candidate footprint, not merely its centre, must fit both rectangles.
+    local minX,minZ=math.max(0,area[1]),math.max(0,area[2])
+    local maxX,maxZ=math.min(bounds[1],area[3]),math.min(bounds[2],area[4])
     local center=origin or g.rally
     local dist=math.min(LOCAL_MOVE_LIMIT,radius*2+4)
     local offsets={}
@@ -347,8 +355,8 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
         local index=math.mod(first+step-1,size(offsets))+1
         local d=offsets[index]
         local x,z=center[1]+d[1]*dist,center[3]+d[2]*dist
-        local valid=x-radius>=area[1] and z-radius>=area[2]
-            and x+radius<=area[3] and z+radius<=area[4]
+        local valid=x-radius>=minX and z-radius>=minZ
+            and x+radius<=maxX and z+radius<=maxZ
         if not valid then rejected.bounds=rejected.bounds+1 end
         if valid and origin and not includeCenter then
             for _,u in ipairs(units) do

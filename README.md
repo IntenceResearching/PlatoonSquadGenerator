@@ -4,7 +4,7 @@
 
 Мод для Forged Alliance Forever, который собирает выпускаемых фабриками юнитов в отряды заданного состава и последовательно отправляет готовые комплекты по маршруту игрока.
 
-**[Скачать PlatoonSquadGenerator-72.zip](releases/PlatoonSquadGenerator-72.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
+**[Скачать PlatoonSquadGenerator-73.zip](releases/PlatoonSquadGenerator-73.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
 ## Навигация по репозиторию
 
@@ -15,7 +15,7 @@
 - [Исторические прототипы](mods/legacy/) · `tests/` · `tools/`.
 - **[Правила структуры и хранения](docs/development/REPOSITORY.md)**.
 
-**v72 — экспериментальная сборка**, не проверенная в игре. Подробности изменений, ограничения и импорт шаблонов описаны в инструкции; выявление причины T3/T2 и проверка авиации остаются открытыми. [Разбор повторной остановки](docs/evidence/game-28272730.md) · [лог улучшения и отправки](docs/evidence/game-28272607.md) · [проверка штатной достижимости](docs/research/FAF-NATIVE-REACHABILITY-V70.md) · [анализ координат игрового лога](docs/evidence/game-28272493.md) · [исследование и план проверки](docs/research/FAF-V68-SAFETY-REVIEW.md).
+**v73 — экспериментальная сборка**, не проверенная в игре. Подробности изменений, ограничения и импорт шаблонов описаны в инструкции; выявление причины T3/T2 и проверка авиации остаются открытыми. [Разбор повторной остановки](docs/evidence/game-28272730.md) · [лог улучшения и отправки](docs/evidence/game-28272607.md) · [проверка штатной достижимости](docs/research/FAF-NATIVE-REACHABILITY-V70.md) · [анализ координат игрового лога](docs/evidence/game-28272493.md) · [исследование и план проверки](docs/research/FAF-V68-SAFETY-REVIEW.md).
 
 ## Что делает мод
 
@@ -83,3 +83,5 @@ RU/EN, прокручиваемый список и постоянные мар�
 ### Видимый игровой прототип
 
 [Squad Assembly — preview only](mods/legacy/SquadAssembly/TESTING.md) — экспериментальная кнопка просмотра состава выбранной фабрики. Она **не формирует и не отправляет отряды**, в FAF пока не проверялась. Архив создаётся из `mods/legacy/SquadAssembly/` в `.cache/`; только одиночная проба.
+
+[Разбор game_28272780 и границ сценария](docs/evidence/game-28272780.md)

@@ -199,6 +199,21 @@ class FactoryExitStagingTests(unittest.TestCase):
           assert(target[1]>=220 and target[1]<=304 and target[3]>=60 and target[3]<=116)
         """)
 
+    def test_current_scenario_rectangle_and_physical_map_intersection(self):
+        self.runlua("""setup(); ScenarioInfo.size={50,50}
+          ScenarioInfo.PlayableArea={0,0,50,50} -- stale asynchronous value
+          ScenarioInfo.MapData={PlayableRect={0,0,5,5}}
+          function GetUnitsInRect() return nil end
+          a=build(root,101); b=build(root,102); now=30; rt:Tick()
+          assert(g.sent==0 and table.getn(calls)==0)
+          -- Expansion is visible immediately, even before PlayableArea updates.
+          ScenarioInfo.MapData.PlayableRect={-100,-100,100,100}
+          root.rally={48,0,48}; g.rally={48,0,48}; g.nativeRally={48,0,48}
+          now=60; rt:Tick(); assert(g.sent==1)
+          local target=calls[1][3]
+          assert(target[1]>=0 and target[1]<=50 and target[3]>=0 and target[3]<=50)
+        """)
+
     def test_dispatch_remains_local_after_expansion(self):
         self.runlua("""setup(); root.pos={256.5,0,99.5}; root.rally={239.864,0,89.285}
           g.rally={239.864,0,89.285}; g.nativeRally={239.864,0,89.285}
