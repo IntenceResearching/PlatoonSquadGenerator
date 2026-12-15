@@ -19,7 +19,7 @@ class ManagerExecutionTests(unittest.TestCase):
             return rt:Action(1,name,{},nil,extra)
           end
           function dispatch(bp,id)
-            local u=build(root,id,bp); now=now+30; arrive(u); rt:Tick()
+            local u=build(root,id,bp); now=now+200; arrive(u); rt:Tick()
             return u
           end
         ''')

@@ -28,7 +28,7 @@ local function captureBaseline(u)
         local c = q[i]
         if type(c) ~= 'table' then return nil end
         table.insert(out, {commandType=c.commandType, x=c.x, y=c.y, z=c.z,
-            blueprintId=c.blueprintId, targetId=c.targetId})
+            blueprintId=c.blueprintId, targetId=c.targetId, ID=c.ID})
     end
     return out
 end
@@ -75,6 +75,7 @@ local function queueClean(baseline, u)
             or math.abs(c.z - b.z) >= 0.5 then return false end
         if c.blueprintId ~= b.blueprintId then return false end
         if c.targetId ~= b.targetId then return false end
+        if c.ID~=nil and b.ID~=nil and c.ID~=b.ID then return false end
     end
     return true
 end
@@ -196,40 +197,125 @@ local function checkedPoint(point)
     if point[1]<0 or point[3]<0 or point[1]>bounds[1] or point[3]>bounds[2] then return nil end
     return {point[1],math.max(GetTerrainHeight(point[1],point[3]),GetSurfaceHeight(point[1],point[3])),point[3]}
 end
--- Separate successive group formation destinations without assigning per-unit
--- slots. This is deliberately not a terrain/pathability search; the engine
--- still owns formation and pathfinding. The patrol route is left untouched.
-local function formationDestination(g, units)
-    local largest=2 -- safe fallback when a mod blueprint omits dimensions
+-- Shared by all per-army runtimes imported in this sim, not by the UI.
+-- Reservations hold only staging records; released/sent records disappear.
+local stagingReservations={}
+local STAGE_DELAY=30
+local STAGE_INTERVAL=30
+local STAGE_TIMEOUT=600
+local STAGE_EXIT_RADIUS=12
+local STAGE_MAX_BATCH=8
+local STAGE_OFFSETS={{1,0,1},{0,1,1},{-1,0,1},{0,-1,1},{1,0,2},{0,1,2},{-1,0,2},{0,-1,2}}
+local function stageReservationActive(res)
+    if res.expires then return GetGameTick()<res.expires end
+    if not res.group.enabled or res.group.fault then return false end
+    for _,e in ipairs(res.group.units) do if e.stagingArea==res then return true end end
+    return false
+end
+local function stagingRadius(units)
+    local largest=2
     for _,u in ipairs(units) do
         local ok,bp=pcall(function() return u:GetBlueprint() end)
-        if ok and type(bp)=='table' then
-            local f=bp.Footprint or {}
-            local p=bp.Physics or {}
-            for _,v in ipairs({bp.SizeX or 0,bp.SizeZ or 0,f.SizeX or 0,f.SizeZ or 0,
-                p.SkirtSizeX or 0,p.SkirtSizeZ or 0}) do
-                if type(v)=='number' and v==v and v>largest and v<1000 then largest=v end
-            end
+        if not ok or type(bp)~='table' then return nil end
+        local f=type(bp.Footprint)=='table' and bp.Footprint or {}
+        local p=type(bp.Physics)=='table' and bp.Physics or {}
+        for _,v in ipairs({bp.SizeX or 0,bp.SizeZ or 0,f.SizeX or 0,f.SizeZ or 0,
+            p.SkirtSizeX or 0,p.SkirtSizeZ or 0}) do
+            if type(v)=='number' and v==v and v>largest and v<1000 then largest=v end
         end
     end
-    -- Conservative estimate for the group's diameter, plus spacing. Four
-    -- positions on a ring separate consecutive batches by about this diameter.
-    local spacing=math.min(60, math.max(6,largest*math.sqrt(size(units))*1.5+2))
-    local radius=spacing/math.sqrt(2)
-    local dirs={{1,0},{0,1},{-1,0},{0,-1}}
-    local slot=math.mod(g.sent or 0,4)+1
-    local d=dirs[slot]
+    local radius=math.max(5,largest*math.sqrt(size(units))*0.9+3)
+    if radius>30 then return nil end -- no pretending an oversized group fits
+    return radius
+end
+local function safeStagingPoint(g,units,ignored,allowWater)
+    local radius=stagingRadius(units)
+    if not radius then return nil end
+    for i=size(stagingReservations),1,-1 do
+        if not stageReservationActive(stagingReservations[i]) then table.remove(stagingReservations,i) end
+    end
     local bounds=ScenarioInfo and ScenarioInfo.size or {8192,8192}
     local area=ScenarioInfo and ScenarioInfo.PlayableArea or {0,0,bounds[1],bounds[2]}
-    -- Clamp the ring centre rather than each destination so slots stay distinct
-    -- at map edges whenever there is enough room.
-    local rx=math.min(radius,math.max(0,(area[3]-area[1])*0.5))
-    local rz=math.min(radius,math.max(0,(area[4]-area[2])*0.5))
-    local cx=math.max(area[1]+rx,math.min(g.rally[1],area[3]-rx))
-    local cz=math.max(area[2]+rz,math.min(g.rally[3],area[4]-rz))
-    local x=cx+d[1]*rx
-    local z=cz+d[2]*rz
-    return checkedPoint({x,0,z}) or g.rally, slot, spacing
+    local dist=radius*2+4
+    for _,d in ipairs(STAGE_OFFSETS) do
+        local ring=d[3]==2 and (radius*5+8) or dist
+        local x,z=g.rally[1]+d[1]*ring,g.rally[3]+d[2]*ring
+        local valid=x-radius>=area[1] and z-radius>=area[2]
+            and x+radius<=area[3] and z+radius<=area[4]
+        if valid then
+            for _,r in ipairs(stagingReservations) do
+                local relevant=r.expires~=nil
+                if not relevant then
+                    for _,e in ipairs(r.group.units) do
+                        if e.stagingArea==r and not (ignored and ignored[e.object]) then relevant=true; break end
+                    end
+                end
+                if relevant and (x-r.x)^2+(z-r.z)^2<(radius+r.radius+2)^2 then valid=false; break end
+            end
+        end
+        if valid then
+            -- Rectangle query is an intentionally conservative obstacle test:
+            -- any unit (including factories, engineers and other armies) blocks.
+            local ok,nearby=pcall(function() return GetUnitsInRect(x-radius-6,z-radius-6,x+radius+6,z+radius+6) end)
+            if not ok or (nearby~=nil and type(nearby)~='table') then valid=false
+            elseif nearby then
+                for _,u in ipairs(nearby) do
+                    if not ignored or not ignored[u] then valid=false; break end
+                end
+            end
+        end
+        if valid then
+            -- Land staging must not deliberately select open water. This is
+            -- not a pathability check; actual navigation remains with FAF.
+            local ok,point=pcall(function()
+                if not allowWater and GetSurfaceHeight(x,z)>GetTerrainHeight(x,z)+0.25 then return nil end
+                return checkedPoint({x,0,z})
+            end)
+            if ok and point then return point,radius end
+        end
+    end
+    return nil
+end
+function Methods:StageFactoryExit(g)
+    local tick=GetGameTick()
+    if (g.lastStageAttempt and tick-g.lastStageAttempt<STAGE_INTERVAL)
+        or (self.lastStageAttempt and tick-self.lastStageAttempt<10) then return end
+    -- One factory per attempt; the cursor prevents a large factory group from
+    -- multiplying work by factories * tracked units in a single tick.
+    if size(g.factories)==0 then return end
+    g.stageCursor=math.mod(g.stageCursor or 0,size(g.factories))+1
+    local rec=g.factories[g.stageCursor]
+    g.lastStageAttempt=tick; self.lastStageAttempt=tick
+    local units,entries={},{}
+    local fp=position(rec.object)
+    for _,e in ipairs(g.units) do
+        if e.phase=='held' and not e.staged and rawequal(e.producer,rec.object)
+            and e.heldTick and tick-e.heldTick>=STAGE_DELAY
+            and distance(position(e.object),fp)<=STAGE_EXIT_RADIUS^2
+            and g.required[e.blueprint]
+            and EntityCategoryContains(categories.LAND,e.object)
+            and size(queue(e.object))==0 then
+            table.insert(units,e.object); table.insert(entries,e)
+            if size(units)>=STAGE_MAX_BATCH then break end
+        end
+    end
+    if size(units)==0 then return end
+    local target,radius=safeStagingPoint(g,units)
+    if not target then
+        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_no_safe_area factory='..tostring(rec.object:GetEntityId()))
+        return
+    end
+    local res={group=g,x=target[1],z=target[3],radius=radius}
+    table.insert(stagingReservations,res)
+    -- Mark before issuing: a partial engine error must not cause retry.
+    for _,e in ipairs(entries) do
+        e.phase='staging'; e.stagingArea=res
+        e.stage={target=target,started=tick,radius=radius,baseline=nil}
+    end
+    IssueFormMove(units,target,g.formation,0)
+    for _,e in ipairs(entries) do e.stage.baseline=captureBaseline(e.object) end
+    LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_move factory='..tostring(rec.object:GetEntityId())
+        ..' units='..tostring(size(units))..' x='..tostring(target[1])..' z='..tostring(target[3])..' radius='..tostring(radius))
 end
 function Runtime.New()
     return setmetatable({groups={}, bindings={}, current={}, nextId=0, productionLocks={},
@@ -738,22 +824,12 @@ function Methods:TickGroup(g)
         end
     else g.nativeCandidate=nil; g.nativeSamples=0 end
 
-    -- HOW ASSEMBLY WORKS (native formation dispatch)
-    --
-    -- The factory rally and Patrol the player sets are METADATA for the mod:
-    -- the rally marks where the squad gathers, the patrol tail marks where it
-    -- goes. The mod does not position units individually or wait for them to
-    -- walk to assigned slots. Instead:
-    --
-    --   1. Each unit rolls off the pad on the engine's own move-off (untouched).
-    --   2. Once clear, the squad HOLDS it: clears the inherited queue so the
-    --      unit does not start patrolling alone, and waits for the template.
-    --   3. When complete, ONE group IssueFormMove sends the whole squad to the
-    --      rally point in formation, then the factory route as group Patrol.
-    --
-    -- The engine handles formation layout, pathfinding, straggler waiting and
-    -- patrol. The mod never freezes the queue (game_28266423 lesson), never
-    -- sends units to individual positions, and never tracks per-unit arrival.
+    -- Stock roll-off remains untouched. Once clear, candidates are held.
+    -- If a factory exit stays occupied while a template is incomplete, only
+    -- our tracked units are sent as a bounded group to a reserved empty area.
+    -- A stage move is not retried; changed queues, failed moves and timeouts
+    -- release the unit. Completed templates receive one group dispatch and
+    -- the current factory route; sent squads are never commanded again.
 
     local kept = {}
     for _, e in ipairs(g.units) do
@@ -831,7 +907,7 @@ function Methods:TickGroup(g)
             -- Re-read the queue: the nudge above may have issued a Move that
             -- changed it since the snapshot at the top of this block.
             q = queue(u)
-            local foreign = e.commanded and not queueIsOurMove(q, nil)
+            local foreign = e.commanded and not (e.stage and queueClean(e.stage.baseline,u) or (not e.stage and queueIsOurMove(q, nil)))
                 or (not e.commanded and playerOverride(e.baseline, u)
                     and not isOurNudgeMove(q, e.exitNudge and e.exitNudge.pos))
             if foreign then
@@ -853,7 +929,23 @@ function Methods:TickGroup(g)
                     .. ' queue=' .. cmdInfo)
             end
 
-            if keep and e.departed then
+            if keep and e.stage then
+                if size(q)==0 then
+                    if distance(position(u),e.stage.target)<=(e.stage.radius+3)^2 then
+                        e.phase='held'; e.staged=true; e.stage=nil
+                        self:Trace(g,'stage_arrived',u)
+                    else
+                        -- Empty queue away from the destination could be Stop or
+                        -- failed pathing. Never reissue or take over this unit.
+                        keep=false; g.released=g.released+1
+                        self:Trace(g,'stage_stopped_released',u)
+                    end
+                elseif GetGameTick()-e.stage.started>STAGE_TIMEOUT then
+                    keep=false; g.released=g.released+1
+                    self:Trace(g,'stage_timeout_released',u)
+                end
+            end
+            if keep and e.departed and not e.stage then
                 -- Take over once: clear the inherited queue (rally approach +
                 -- patrol tail) so the unit does not start patrolling alone.
                 -- No individual move is issued -- the unit simply holds here
@@ -862,6 +954,7 @@ function Methods:TickGroup(g)
                 if not e.commanded then
                     IssueClearCommands({u})
                     e.commanded = true
+                    e.heldTick = GetGameTick()
                     q = queue(u)
                     self:Trace(g,'squad_taken_over',u)
                 end
@@ -882,7 +975,7 @@ function Methods:TickGroup(g)
         -- any unit whose queue was not ours or was overridden by the player.
         if e.phase == 'held'
             and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
-            if not e.reportedReady then self:Trace(g,'ready_at_native_rally',e.object); e.reportedReady=true end
+            if not e.reportedReady then self:Trace(g,'ready_held',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
             table.insert(chosen,e.object); selected[e.object]=true
         end
@@ -894,24 +987,34 @@ function Methods:TickGroup(g)
         LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' ready=' .. table.concat(parts,',')
             .. ' radius=' .. tostring(self:Radius(g)))
     end
-    for bp, n in pairs(g.required) do if (counts[bp] or 0) < n then return end end
+    for bp, n in pairs(g.required) do
+        if (counts[bp] or 0) < n then self:StageFactoryExit(g); return end
+    end
     -- No re-check needed: the keep loop above already released any unit whose
     -- queue was not ours. Skipping the check avoids reading the queue twice.
 
+    -- Do not replace the squad's queues until a destination has passed the
+    -- same bounded occupancy/reservation checks as intermediate staging.
+    if g.lastDispatchAttempt and GetGameTick()-g.lastDispatchAttempt<STAGE_INTERVAL then return end
+    g.lastDispatchAttempt=GetGameTick()
+    local allLand=true
+    for _,u in ipairs(chosen) do if not EntityCategoryContains(categories.LAND,u) then allLand=false; break end end
+    local destination,radius=safeStagingPoint(g,chosen,selected,not allLand)
+    if not destination then
+        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=dispatch_no_safe_area')
+        return
+    end
+    -- Short-lived reservation prevents another group selecting the same area
+    -- while this group is starting to move. No sent-unit orders are revisited.
+    table.insert(stagingReservations,{x=destination[1],z=destination[3],radius=radius,expires=GetGameTick()+150})
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     g.units=kept
-    -- Dispatch: ONE group IssueFormMove near rally (assembly), then
-    -- the factory route as group Patrol/Move. The engine builds the formation,
-    -- paths the group, waits for stragglers and runs the patrol. The mod does
-    -- not track per-unit arrival or re-issue individual moves.
     IssueClearCommands(chosen)
-    local destination,slot,spacing=formationDestination(g,chosen)
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=formation_destination'
-        .. ' batch=' .. tostring((g.sent or 0)+1) .. ' slot=' .. tostring(slot)
-        .. ' spacing=' .. tostring(spacing) .. ' x=' .. tostring(destination[1])
-        .. ' z=' .. tostring(destination[3]))
+        .. ' batch=' .. tostring((g.sent or 0)+1) .. ' radius=' .. tostring(radius)
+        .. ' x=' .. tostring(destination[1]) .. ' z=' .. tostring(destination[3]))
     IssueFormMove(chosen, destination, g.formation, 0)
     for _, step in ipairs(route) do
         if step.action == 'patrol' then

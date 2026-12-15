@@ -30,12 +30,12 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         self.runlua("scout=build(root,201,'scout'); eng=build(root,202,'engineer'); a=build(root,203); b=build(root,204); now=30; arrive(scout); arrive(eng); arrive(a); arrive(b); rt:Tick()")
         self.assertEqual(self.ev('g.planIndex'),2)
         self.assertEqual(self.ev('g.sent'),1)
-        self.runlua('rt:Tick()')
+        self.runlua('now=230; rt:Tick()')
         self.assertEqual(self.ev('g.sent'),2)
         self.assertEqual(self.ev('g.planIndex'),2)
         self.assertEqual(self.ev('g.planRepeat'),2)
         self.assertEqual(self.ev('dispatchCalls()[2][4]'),'AttackFormation')
-        self.runlua("c=build(root,205); d=build(root,206); e=build(root,207,'engineer'); now=60; arrive(c); arrive(d); arrive(e); rt:Tick()")
+        self.runlua("c=build(root,205); d=build(root,206); e=build(root,207,'engineer'); now=430; arrive(c); arrive(d); arrive(e); rt:Tick()")
         self.assertEqual(self.ev('g.sent'),3)
         self.assertEqual(self.ev('g.planIndex'),1)
 
@@ -174,10 +174,10 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         self.runlua("""setup(); queries=0
           for batch=1,500 do
             local a=build(root,1000+batch*2); local b=build(root,1001+batch*2)
-            now=batch*30; arrive(a); arrive(b); rt:Tick()
+            now=batch*200; arrive(a); arrive(b); rt:Tick()
             assert(table.getn(g.units)==0 and g.sent==batch and not g.fault)
           end
-          a=build(root,9001); b=build(root,9002); now=15030
+          a=build(root,9001); b=build(root,9002); now=100030
           arrive(a); arrive(b); action('toggle'); rt:Tick()
           for _,u in ipairs({a,b}) do
             local old=u.GetCommandQueue

@@ -70,9 +70,9 @@ class NativeFormationDispatchTests(unittest.TestCase):
         self.assertEqual(self.ev('dispatchCalls()[3][3][1]'), 120)
         self.assertEqual(self.ev('dispatchCalls()[3][3][3]'), 120)
 
-    def test_formation_destinations_rotate_and_scale_with_blueprint(self):
+    def test_formation_destinations_are_reserved_and_scale_with_blueprint(self):
         self.runlua("""setup(); points={}
-          for i=1,5 do
+          for i=1,3 do
             local a=build(root,100+i*2); local b=build(root,101+i*2)
             function a:GetBlueprint() return {BlueprintId='tank',SizeX=4,SizeZ=6} end
             function b:GetBlueprint() return {BlueprintId='tank',SizeX=4,SizeZ=6} end
@@ -80,25 +80,16 @@ class NativeFormationDispatchTests(unittest.TestCase):
             points[i]=dispatchCalls()[(i-1)*3+1][3]
           end
         """)
-        pts=[(self.ev(f'points[{i}][1]'),self.ev(f'points[{i}][3]')) for i in range(1,6)]
-        self.assertEqual(len(set(pts[:4])), 4)
-        self.assertEqual(pts[0], pts[4])
+        pts=[(self.ev(f'points[{i}][1]'),self.ev(f'points[{i}][3]')) for i in range(1,4)]
+        self.assertEqual(len(set(pts)),3)
         self.assertGreater(((pts[0][0]-50)**2+(pts[0][1]-50)**2)**0.5, 6)
-        for a,b in zip(pts[:3],pts[1:4]):
-            self.assertGreater(((a[0]-b[0])**2+(a[1]-b[1])**2)**0.5, 14)
 
-    def test_destinations_stay_in_playable_area_near_corner(self):
+    def test_destination_stays_inside_playable_area_near_corner(self):
         self.runlua("""setup(); ScenarioInfo.PlayableArea={10,10,100,100}
-          g.rally={10,0,10}; points={}
-          for i=1,4 do
-            local a=build(root,100+i*2); local b=build(root,101+i*2)
-            a.pos={50,0,50}; b.pos={60,0,60}; now=now+30; rt:Tick()
-            points[i]=dispatchCalls()[(i-1)*3+1][3]
-          end
+          g.rally={10,0,10}; a=build(root,102); b=build(root,103)
+          a.pos={50,0,50}; b.pos={60,0,60}; now=30; rt:Tick()
+          assert(g.sent==0) -- no candidate fits; do not clamp into an obstacle
         """)
-        pts=[(self.ev(f'points[{i}][1]'),self.ev(f'points[{i}][3]')) for i in range(1,5)]
-        self.assertEqual(len(set(pts)),4)
-        self.assertTrue(all(10<=x<=100 and 10<=z<=100 for x,z in pts))
 
     def test_group_composition_matches_template(self):
         """Only units matching the template's required types and counts

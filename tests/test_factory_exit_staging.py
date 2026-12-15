@@ -1,0 +1,131 @@
+"""Runtime safety checks. FAF-native pathing and command queues need playtesting."""
+import unittest
+import test_playtest_runtime as fixture
+
+class FactoryExitStagingTests(unittest.TestCase):
+    setUp=fixture.PlaytestRuntimeTests.setUp
+    runlua=fixture.PlaytestRuntimeTests.runlua
+    ev=fixture.PlaytestRuntimeTests.ev
+
+    def prepare(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
+          obstacle=make(900,false); obstacle.bp='engineer';
+          function GetUnitsInRect(x1,z1,x2,z2) return nil end
+          a=build(root,101); b=build(root,102); now=30; rt:Tick()
+          now=60; rt:Tick()''')
+
+    def test_incomplete_units_move_once_and_wait_for_arrival(self):
+        self.prepare()
+        self.assertEqual(self.ev('table.getn(calls)'),1)
+        self.assertEqual(self.ev('table.getn(calls[1][2])'),2)
+        self.assertEqual(self.ev('g.units[1].phase'),'staging')
+        self.assertEqual(self.ev('g.sent'),0)
+        self.runlua('''now=70; rt:Tick(); assert(table.getn(calls)==1 and g.sent==0)
+          a.pos=a.moveTo; b.pos=b.moveTo; a.q={}; b.q={}; now=80; rt:Tick()
+          assert(g.units[1].staged and g.units[2].staged)
+          c=build(root,103); now=110; rt:Tick()''')
+        self.assertEqual(self.ev('g.sent'),1)
+        self.assertEqual(self.ev('table.getn(dispatchCalls()[2][2])'),3)
+
+    def test_external_order_during_transit_released_not_overwritten(self):
+        self.prepare()
+        self.runlua('''a.q={{commandType=10,x=333,z=333}}; now=70; rt:Tick()''')
+        self.assertEqual(self.ev('g.released'),1)
+        self.assertEqual(self.ev('a.q[1].commandType'),10)
+        self.assertEqual(self.ev('table.getn(calls)'),1)
+
+    def test_stop_away_from_staging_released_without_reissue(self):
+        self.prepare()
+        self.runlua('''a.q={}; now=70; rt:Tick()''')
+        self.assertEqual(self.ev('g.released'),1)
+        self.assertEqual(self.ev('table.getn(calls)'),1)
+
+    def test_blocked_or_unknown_candidate_no_order_to_any_unit(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
+          obstacle=make(900,false); obstacle.bp='engineer'; reads=0
+          function GetUnitsInRect() reads=reads+1; return {obstacle} end
+          a=build(root,101); now=30; rt:Tick(); now=60; rt:Tick()''')
+        self.assertEqual(self.ev('table.getn(calls)'),0)
+        self.assertEqual(self.ev('reads'),8)
+        self.assertEqual(self.ev('g.units[1].phase'),'held')
+        self.assertEqual(self.ev('obstacle.q[1]'),None)
+        self.runlua('''function GetUnitsInRect() error('query failed') end; now=100; rt:Tick()''')
+        self.assertEqual(self.ev('table.getn(calls)'),0)
+        self.assertIsNone(self.ev('g.fault'))
+
+    def test_other_runtimes_reserve_separate_destinations(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
+          first=g; f2=make(30,true); template(f2); f2.rally={50,0,50}
+          other=Runtime.New(); assert(other:Configure(1,f2)); second=other.current[1]
+          other:SavePlans(second,{{items={{blueprint='tank',count=3}},repeats=1}},true); second.route=first.route
+          function GetUnitsInRect() return nil end
+          a=build(root,101); b=build(f2,201); now=30; rt:Tick(); other:Tick()
+          now=60; rt:Tick(); other:Tick()
+          assert(first.units[1].stage and second.units[1].stage)
+          assert(first.units[1].stage.target[1]~=second.units[1].stage.target[1]
+             or first.units[1].stage.target[3]~=second.units[1].stage.target[3])
+        ''')
+
+    def test_two_factories_sixty_unit_pressure_and_nonparticipant(self):
+        self.runlua("""setup()
+          rt:SavePlans(g,{{items={{blueprint='tank',count=60}},repeats=1}},true)
+          f2=make(40,true); f2.pos={32,0,20}; f2.guard=root
+          assert(rt:Install(g,f2))
+          helper=make(900,false); helper.bp='engineer'; helper.pos={26,0,24}; helper.q={{commandType=25}}
+          world={root,f2,helper}; reads=0
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads=reads+1; local found={}
+            for _,u in ipairs(world) do
+              if not u.Dead and u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(found,u) end
+            end
+            return found
+          end
+          for i=1,30 do
+            local a=build(root,1000+i); local b=build(f2,2000+i)
+            a.pos={30,0,20}; b.pos={42,0,20}
+            table.insert(world,a); table.insert(world,b)
+            now=now+30; rt:Tick()
+            for _,e in ipairs(g.units) do if e.stage then drive(e.object) end end
+          end
+          for i=1,100 do
+            now=now+30; rt:Tick()
+            for _,e in ipairs(g.units) do if e.stage then drive(e.object) end end
+            if g.sent>0 then break end
+          end
+          assert(g.sent==1 and not g.fault and reads>0)
+          assert(helper.q[1].commandType==25)
+          for _,c in ipairs(calls) do
+            for _,u in ipairs(c[2]) do assert(u~=helper and u~=root and u~=f2) end
+          end
+        """)
+
+    def test_full_squad_waits_if_destination_occupied(self):
+        self.runlua("""setup(); blocker=make(900,false); blocker.bp='engineer'; count=0
+          function GetUnitsInRect() count=count+1; return {blocker} end
+          a=build(root,101); b=build(root,102); now=30; rt:Tick()
+          assert(g.sent==0 and table.getn(g.units)==2 and count==8)
+          assert(table.getn(calls)==0 and blocker.q[1]==nil)
+          function GetUnitsInRect() return nil end
+          now=60; rt:Tick(); assert(g.sent==1)
+        """)
+
+    def test_staged_unit_timed_out_is_released_without_further_orders(self):
+        self.prepare()
+        self.runlua("""now=700; rt:Tick()
+          assert(g.released==2 and table.getn(g.units)==0)
+          assert(table.getn(calls)==1 and table.getn(a.q)==1)
+        """)
+
+    def test_stage_queue_identity_change_is_player_override(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
+          oldIssue=IssueFormMove
+          function IssueFormMove(units,p,f,a)
+            oldIssue(units,p,f,a); for _,u in ipairs(units) do u.q[1].ID=44 end
+          end
+          a=build(root,101); now=30; rt:Tick(); now=60; rt:Tick()
+          assert(g.units[1].stage)
+          a.q[1].ID=45; now=70; rt:Tick()
+          assert(g.released==1 and a.q[1].ID==45 and table.getn(calls)==1)
+        """)
+
+if __name__=='__main__': unittest.main()

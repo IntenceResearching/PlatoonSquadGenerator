@@ -15,20 +15,21 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute('''
           now=0; calls={}; logs={}; Sync={}; threads={}
           __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
-          categories={FACTORY='factory',MOBILE='mobile',ALLUNITS='all'}
+          categories={FACTORY='factory',MOBILE='mobile',LAND='land',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
           ScenarioInfo={size={512,512}}
           function EntityCategoryContains(cat,u) return cat=='all' or u[cat]==true end
           function GetGameTick() return now end
           function GetTerrainHeight(x,z) return 0 end
           function GetSurfaceHeight(x,z) return 0 end
+          function GetUnitsInRect(x1,z1,x2,z2) return nil end
           function WARN(s) table.insert(logs,s) end
           LOG=WARN
           function ForkThread(fn) table.insert(threads,fn) end
           function WaitTicks(n) coroutine.yield(n) end
           function make(id,isfactory,army)
             local u={id=id,army=army or 1,factory=isfactory or false,mobile=not isfactory,
-              pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
+              land=not isfactory,pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
               q={},fraction=1}
             function u:CanBuild(bp) return bp=='tank' or bp=='scout' or bp=='engineer' end
             function u:GetArmy() return self.army end
@@ -378,7 +379,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         # never receive an exit nudge, even if it is idle near the factory.
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
         self.runlua('a.pos={22,0,20}; a.idle=true; a.q={}; now=100; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev("calls[1] and calls[1][1]=='rally'"), False)
 
     def test_attached_units_not_nudged(self):
         # An attached unit is never idle from the engine's perspective and must
