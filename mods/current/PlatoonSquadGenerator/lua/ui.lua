@@ -596,7 +596,8 @@ function Create(metadata)
         S.Render()
     end)
     S.catalogueStatus=Text(page,'',145,navY+6,11)
-    S.Layout.SetWidth(S.catalogueStatus,180); S.catalogueStatus:SetNewClipToWidth(true)
+    S.Layout.SetWidth(S.catalogueStatus,50); S.catalogueStatus:SetNewClipToWidth(true)
+    Button(page,'import_template',200,navY,136,function() S.OpenTemplates() end)
     local listX=S.editorWide and 360 or 4
     -- Compact plan selector: one short row per plan (number + repeat + total),
     -- no unit names — the composition icons below show what is in each squad.
@@ -801,6 +802,66 @@ function Create(metadata)
         local lines=import('/lua/maui/text.lua').WrapText(text,feedback[1].Width(),function(value) return feedback[1]:GetStringAdvance(value) end)
         for i=1,3 do feedback[i]:SetText(lines[i] or '') end
     end}
+    -- Isolated template browser: reading preferences never issues a factory
+    -- command. Confirmation modifies only the editor draft.
+    S.pages.templates=S.Group(S.panel); Size(S.pages.templates,344,350)
+    Place(S.pages.templates,S.panel,8,104); S.pages.templates.Depth:Set(depth+2)
+    S.pages.templates:DisableHitTest()
+    Text(S.pages.templates,T('template_hint'),4,0,10)
+    S.templateList=List(S.pages.templates,4,22,320,110,'import_template')
+    S.templatePreview=List(S.pages.templates,4,140,320,112,'import_template')
+    S.SelectTemplate=function(index)
+        local t=S.templates and S.templates[index]
+        S.templatePlan=nil; S.templateIndex=nil
+        if not t then Rows(S.templatePreview,{}); return end
+        Name('') -- lazily build canonical blueprint index
+        local plan,why,arg=S.templateNormalizer.Normalize(t,S.snapshot.catalogue or {},S.nameIndex or {})
+        if not plan then
+            Rows(S.templatePreview,{T(why,arg and {arg} or nil)})
+            return
+        end
+        S.templatePlan=plan; S.templateIndex=index
+        local rows={}
+        for _,item in ipairs(plan.items) do
+            table.insert(rows,Name(item.blueprint) .. ' [' .. item.blueprint .. '] x' .. tostring(item.count))
+        end
+        Rows(S.templatePreview,rows)
+    end
+    S.templateList.OnClick=function(_,row) S.SelectTemplate(row+1) end
+    S.OpenTemplates=function()
+        if not S.snapshot.id or S.snapshot.state=='off' or S.draftGroup~=S.snapshot.id then S.notice:SetText(T('no_group')); return end
+        if S.pendingSave or S.openingGroup then S.notice:SetText(T('save_waiting')); return end
+        local ok,templates,normalizer=pcall(function()
+            local native=import('/lua/ui/templates_factory.lua')
+            local norm=import(metadata.location .. '/lua/template_import.lua').GetTemplateImport()
+            return native.GetTemplates(),norm
+        end)
+        if not ok or type(templates)~='table' or table.getn(templates)==0 then S.notice:SetText(T('template_empty')); return end
+        if table.getn(templates)>256 then S.notice:SetText(T('template_too_large')); return end
+        S.templates=templates; S.templateNormalizer=normalizer; S.templatePlan=nil; S.templateIndex=nil
+        S.templateGroup=S.snapshot.id; S.templateRevision=S.snapshot.revision; S.templateEditVersion=S.editVersion or 0
+        local rows={}
+        for _,t in ipairs(templates) do
+            local label=type(t)=='table' and type(t.name)=='string' and string.sub(t.name,1,80) or '?'
+            table.insert(rows,label)
+        end
+        Rows(S.templateList,rows); Rows(S.templatePreview,{})
+        ShowTab('templates')
+    end
+    Button(S.pages.templates,'template_back',4,270,150,function() ShowTab('squads') end)
+    Button(S.pages.templates,'template_confirm',174,270,150,function()
+        if not S.templatePlan or not S.templateIndex then S.notice:SetText(T('template_select')); return end
+        if S.pendingSave or S.snapshot.id~=S.templateGroup or S.draftGroup~=S.templateGroup
+            or S.snapshot.revision~=S.templateRevision or (S.editVersion or 0)~=S.templateEditVersion then
+            S.notice:SetText(T('template_context')); return
+        end
+        local current=S.templateNormalizer.Normalize(S.templates[S.templateIndex],S.snapshot.catalogue or {},S.nameIndex or {})
+        if not current or not Equal(current,S.templatePlan) then S.notice:SetText(T('template_context')); return end
+        if table.getn(S.draft)>=16 then S.notice:SetText(T('template_full')); return end
+        table.insert(S.draft,Copy(current)); S.planIndex=table.getn(S.draft)
+        S.planOffset=math.max(0,S.planIndex-(S.planCardCount or 1))
+        Changed(); ShowTab('squads'); S.notice:SetText(T('template_ready'))
+    end)
     S.Render=function()
         local s=S.snapshot
         local title=S.tab=='overview' and 'Fabric Manager' or S.tab=='squads' and 'Squad Editor' or S.tab=='native_route' and T('native_route_preview') or 'Squad Manager'

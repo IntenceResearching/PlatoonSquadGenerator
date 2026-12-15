@@ -246,9 +246,10 @@ local function stagingRadius(units)
     if radius>30 then return nil end -- no pretending an oversized group fits
     return radius
 end
-local function safeStagingPoint(g,units,ignored,allowWater)
+local function safeStagingPoint(g,units,ignored,allowWater,airOnly)
     local radius=stagingRadius(units)
-    if not radius then return nil end
+    if not radius then return nil,nil,'oversized' end
+    local rejected={bounds=0,reserved=0,occupied=0,water=0,query=0}
     for i=size(stagingReservations),1,-1 do
         if not stageReservationActive(stagingReservations[i]) then table.remove(stagingReservations,i) end
     end
@@ -260,6 +261,7 @@ local function safeStagingPoint(g,units,ignored,allowWater)
         local x,z=g.rally[1]+d[1]*ring,g.rally[3]+d[2]*ring
         local valid=x-radius>=area[1] and z-radius>=area[2]
             and x+radius<=area[3] and z+radius<=area[4]
+        if not valid then rejected.bounds=rejected.bounds+1 end
         if valid then
             for _,r in ipairs(stagingReservations) do
                 local relevant=r.expires~=nil
@@ -268,17 +270,26 @@ local function safeStagingPoint(g,units,ignored,allowWater)
                         if e.stagingArea==r and not (ignored and ignored[e.object]) then relevant=true; break end
                     end
                 end
-                if relevant and (x-r.x)^2+(z-r.z)^2<(radius+r.radius+2)^2 then valid=false; break end
+                if relevant and (x-r.x)^2+(z-r.z)^2<(radius+r.radius+2)^2 then valid=false; rejected.reserved=rejected.reserved+1; break end
             end
         end
         if valid then
-            -- Rectangle query is an intentionally conservative obstacle test:
-            -- any unit (including factories, engineers and other armies) blocks.
+            -- Rectangle query is intentionally conservative; pure air may
+            -- ignore mobile ground units but never structures or aircraft.
             local ok,nearby=pcall(function() return GetUnitsInRect(x-radius-6,z-radius-6,x+radius+6,z+radius+6) end)
-            if not ok or (nearby~=nil and type(nearby)~='table') then valid=false
+            if not ok or (nearby~=nil and type(nearby)~='table') then valid=false; rejected.query=rejected.query+1
             elseif nearby then
                 for _,u in ipairs(nearby) do
-                    if not ignored or not ignored[u] then valid=false; break end
+                    if not ignored or not ignored[u] then
+                        -- A pure air squad can pass over mobile ground units;
+                        -- idle aircraft yield to them. Still avoid all buildings,
+                        -- other aircraft and unknown/non-mobile entities.
+                        local groundMobile=airOnly and EntityCategoryContains(categories.MOBILE,u)
+                            and not EntityCategoryContains(categories.AIR,u)
+                            and not EntityCategoryContains(categories.STRUCTURE,u)
+                            and not EntityCategoryContains(categories.FACTORY,u)
+                        if not groundMobile then valid=false; rejected.occupied=rejected.occupied+1; break end
+                    end
                 end
             end
         end
@@ -290,9 +301,11 @@ local function safeStagingPoint(g,units,ignored,allowWater)
                 return checkedPoint({x,0,z})
             end)
             if ok and point then return point,radius end
+            rejected.water=rejected.water+1
         end
     end
-    return nil
+    return nil,nil,'bounds='..rejected.bounds..',reserved='..rejected.reserved
+        ..',occupied='..rejected.occupied..',water_or_point='..rejected.water..',query='..rejected.query
 end
 function Methods:StageFactoryExit(g)
     local tick=GetGameTick()
@@ -387,7 +400,7 @@ function Methods:Install(g, f, automatic)
             local g=rec.group
             if rec.retired or not g.enabled or g.fault or self.bindings[f] ~= rec then return end
             local ok, err = pcall(function()
-                if rec.automatic and not self:GuardValid(rec) then self:RetireHelper(g,rec); return end
+                if rec.automatic and not rec.upgradePending and not rec.upgradeWaiting and not self:GuardValid(rec) then self:RetireHelper(g,rec); return end
                 fn(a,b)
             end)
             if not ok then self:Fail(g, tostring(err)) end
@@ -399,6 +412,14 @@ function Methods:Install(g, f, automatic)
         if not own(u, g.army) then error('build_owner_unknown') end
         if rawequal(rec.pending,u) then return end
         rec.pending = u; rec.collectPending=true
+        -- A factory-shaped result may be an in-place upgrade. Its build-start
+        -- callback precedes FAF's transition to UpgradingState. Defer the
+        -- decision until completion; never debit a production reservation.
+        if factory(u) then
+            rec.upgradePending=u; rec.collectPending=false
+            self:Trace(g,'factory_upgrade_candidate',u)
+            return
+        end
         local p=g.production
         if p then
             local bp=u:GetBlueprint().BlueprintId
@@ -416,6 +437,23 @@ function Methods:Install(g, f, automatic)
         if not rec.pending then g.skipped = g.skipped + 1; return end
         if not rawequal(rec.pending, u) then error('build_pair_mismatch') end
         rec.pending = nil
+        if rawequal(rec.upgradePending,u) then
+            rec.upgradePending=nil; rec.collectPending=nil
+            local ok,upgrading=pcall(function() return f:IsUnitState('Upgrading') end)
+            if ok and upgrading and own(u,g.army) and factory(u) and u:GetFractionComplete()==1 then
+                -- NotifyUpgrade and native Destroy(old) run after this callback.
+                -- Defer transfer until a later tick; retain the old group and
+                -- its production ledger, never issuing Guard or factory orders.
+                g.pendingFactoryUpgrades=g.pendingFactoryUpgrades or {}
+                rec.upgradeWaiting=true
+                table.insert(g.pendingFactoryUpgrades,{old=f,new=u,rec=rec,at=GetGameTick()})
+                self:Trace(g,'factory_upgrade_complete',u)
+            else
+                if g.production and g.production.enabled then g.production.blocked='unattributed_build' end
+                self:Trace(g,'factory_upgrade_unconfirmed',u)
+            end
+            return
+        end
         local collect=rec.collectPending~=false; rec.collectPending=nil
         local p=g.production
         if p and p.active[u] then
@@ -444,11 +482,17 @@ function Methods:Install(g, f, automatic)
     end), categories.ALLUNITS)
     local invalidate = safe(function(source)
         if not rawequal(source, f) then error('factory_identity_unknown') end
+        if rec.upgradeWaiting then return end
         if rec.automatic then self:RetireHelper(rec.group,rec); return end
         error('factory_lifecycle_changed')
     end)
     f:AddUnitCallback(safe(function()
         local g=rec.group
+        if rec.upgradePending then
+            rec.upgradePending=nil; rec.pending=nil; rec.collectPending=nil
+            self:Trace(g,'factory_upgrade_cancelled',f)
+            return
+        end
         if g.production and g.production.enabled then g.production.blocked='build_cancelled' end
     end), 'OnFailedToBuild')
     f:AddUnitCallback(invalidate, 'OnKilled')
@@ -473,7 +517,7 @@ function Methods:RetireHelper(g,rec)
     if rec.object.Dead then self.bindings[rec.object]=nil end
 end
 function Methods:DiscoverHelpers(g)
-    if not g.enabled or g.fault or not own(g.root,g.army) then return end
+    if not g.enabled or g.fault or (g.pendingFactoryUpgrades and size(g.pendingFactoryUpgrades)>0) or not own(g.root,g.army) then return end
     if not g.root.GetGuards then g.discoveryStatus='unavailable'; return end
     if not g.guardSnapshot then
         local list=g.root:GetGuards()
@@ -839,12 +883,59 @@ function Methods:Radius(g)
     -- mod-assigned assembly radius to measure, so report 0.
     return 0
 end
+-- Transfer only the exact successor observed in the native upgrade callback.
+function Methods:FinishFactoryUpgrade(g)
+    local upgrades=g.pendingFactoryUpgrades
+    local upgrade=upgrades and upgrades[1]
+    if not upgrade or GetGameTick()<=upgrade.at then return false end
+    local old,new,rec=upgrade.old,upgrade.new,upgrade.rec
+    table.remove(upgrades,1); rec.upgradeWaiting=nil
+    if not own(new,g.army) or not factory(new) or new:GetFractionComplete()~=1 then
+        self:Fail(g,'factory_lifecycle_changed'); return true
+    end
+    local isRoot=rawequal(old,g.root)
+    local wasAutomatic=rec.automatic
+    rec.retired=true; rec.pending=nil; rec.collectPending=nil
+    if self.bindings[old]==rec then self.bindings[old]=nil end
+    for i=size(g.factories),1,-1 do if g.factories[i]==rec then table.remove(g.factories,i) end end
+    if isRoot then
+        g.root=new
+        if self.productionLocks[old] then
+            self.productionLocks[new]=self.productionLocks[old]
+            self.productionLocks[old]=nil
+        end
+    end
+    local canAttach=isRoot or rawequal(new:GetGuardedUnit(),g.root)
+    if canAttach then
+        local ok=self:Install(g,new,wasAutomatic)
+        if not ok then self:Fail(g,'factory_or_guard_changed'); return true end
+        for _,e in ipairs(g.units) do if rawequal(e.producer,old) then e.producer=new end end
+    else
+        -- Do not fabricate a Guard connection. Release this producer's
+        -- candidates without changing their queues; discovery may later rejoin.
+        local kept={}
+        for _,e in ipairs(g.units) do
+            if rawequal(e.producer,old) then g.released=g.released+1 else table.insert(kept,e) end
+        end
+        g.units=kept
+        if g.production and g.production.enabled then g.production.blocked='guard_changed' end
+    end
+    g.catalogue=nil; g.guardSnapshot=nil; g.guardCursor=nil
+    g.discoveryStatus='waiting'; g.nativeObservation=nil; g.nativeRouteCache=nil
+    g.revision=(g.revision or 0)+1
+    self:Trace(g,'factory_upgrade_inherited',new)
+    return true
+end
 function Methods:TickGroup(g)
     g.stageNeeded=false
     if not g.enabled or g.fault then return end
+    if g.pendingFactoryUpgrades and size(g.pendingFactoryUpgrades)>0 then
+        self:FinishFactoryUpgrade(g)
+        return
+    end
     for i=size(g.factories),1,-1 do
         local rec=g.factories[i]
-        if not self:GuardValid(rec) then
+        if not rec.upgradePending and not rec.upgradeWaiting and not self:GuardValid(rec) then
             if rec.automatic then self:RetireHelper(g,rec)
             else
                 g.faultFactory=rec.object:GetEntityId(); g.faultRoot=rawequal(rec.object,g.root)
@@ -1042,11 +1133,15 @@ function Methods:TickGroup(g)
     -- same bounded occupancy/reservation checks as intermediate staging.
     if g.lastDispatchAttempt and GetGameTick()-g.lastDispatchAttempt<STAGE_INTERVAL then return end
     g.lastDispatchAttempt=GetGameTick()
-    local allLand=true
-    for _,u in ipairs(chosen) do if not EntityCategoryContains(categories.LAND,u) then allLand=false; break end end
-    local destination,radius=safeStagingPoint(g,chosen,selected,not allLand)
+    local allLand,allAir=true,true
+    for _,u in ipairs(chosen) do
+        if not EntityCategoryContains(categories.LAND,u) then allLand=false end
+        if not EntityCategoryContains(categories.AIR,u) or EntityCategoryContains(categories.LAND,u)
+            or EntityCategoryContains(categories.NAVAL,u) then allAir=false end
+    end
+    local destination,radius,reason=safeStagingPoint(g,chosen,selected,not allLand,allAir)
     if not destination then
-        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=dispatch_no_safe_area')
+        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=dispatch_no_safe_area reason='..tostring(reason)..' air='..tostring(allAir))
         return
     end
     -- Short-lived reservation prevents another group selecting the same area
@@ -1149,6 +1244,10 @@ end
 function Methods:ProductionTick(g)
     local p=g.production
     if not p or not p.enabled then return end
+    if g.pendingFactoryUpgrades and size(g.pendingFactoryUpgrades)>0 then p.status='waiting_upgrade'; return end
+    for _,rec in ipairs(g.factories) do
+        if rec.upgradePending then p.status='waiting_upgrade'; return end
+    end
     if g.root.PSGNativeRepeat~=nil then p.nativeRepeat=g.root.PSGNativeRepeat end
     if not p.blocked and p.nativeRepeat~=false then p.blocked='native_repeat' end
     -- Re-evaluate transient latches every tick instead of freezing until the
@@ -1204,8 +1303,8 @@ function Methods:ProductionTick(g)
     if g.root:IsPaused() then p.status='factory_paused'; return end
     if not IssueBuildFactory or not IsCommandDone then p.blocked='api_unavailable'; p.status=p.blocked; return end
     -- A native request whose build starts never showed up is an AMBIGUOUS
-    -- result: stay latched (never re-order blindly) - but only while the window
-    -- is still open. Measured from the tick the handle completed.
+    -- result: stay latched and never re-order blindly. The grace window is
+    -- measured from the tick the handle completed.
     if not p.blocked and p.unmatchedAt then
         local expired, stillPending = true, false
         for bp, n in pairs(p.issued) do
@@ -1220,6 +1319,7 @@ function Methods:ProductionTick(g)
         end
         if stillPending and expired then
             p.blocked='unknown_result'; p.status=p.blocked
+            return -- never reissue an ambiguous request in this same pass
         elseif not stillPending then
             p.unmatchedAt = nil
         end
@@ -1264,23 +1364,19 @@ function Methods:ProductionTick(g)
         if own(u,g.army) then counts[bp]=(counts[bp] or 0)+1
         else p.active[u]=nil; p.lost=(p.lost or 0)+1 end
     end
-    -- Ordered != arrived. Keep counting an issued request only until it is
-    -- attributed to a real build start (then it moves to 'active'), and give it
-    -- a bounded window: if the factory never starts it, the deficit reopens
-    -- instead of staying silently closed.
-    local stale=false
+    -- An old reservation is not proof that the engine rejected an order.
+    -- Keep it and stop instead of reopening the deficit and risking duplicates.
     for bp,n in pairs(p.issued) do
         if n>0 then
-            local since=p.issuedAt and p.issuedAt[bp] or 0
-            if since>0 and GetGameTick()-since>ISSUE_EXPIRY_TICKS then
+            local since=p.issuedAt and p.issuedAt[bp]
+            if since and GetGameTick()-since>ISSUE_EXPIRY_TICKS then
                 self:Trace(g,'production_issue_expired',g.root)
-                p.issued[bp]=0; stale=true
-            else
-                counts[bp]=(counts[bp] or 0)+n
+                p.blocked='unknown_result'; p.status=p.blocked
+                return
             end
+            counts[bp]=(counts[bp] or 0)+n
         end
     end
-    if stale then p.status='ready' end
     local required={}
     -- Preflight the WHOLE composition before issuing any part of it.
     for _,item in ipairs(g.template) do
@@ -1314,7 +1410,13 @@ function Methods:ProductionTick(g)
                     .. ' count=' .. n .. ' plan=' .. g.planIndex .. ' repeat=' .. g.planRepeat)
             end
             local ok,handle=pcall(IssueBuildFactory,{g.root},item.blueprint,n)
-            if not ok or not handle then p.blocked='unknown_result'; p.status=p.blocked; return end
+            -- Zero has been observed as a possible return, but its engine
+            -- semantics are not established. Never infer rejection or retry.
+            if p.issuedCalls<=256 then
+                LOG('[PSG_PLAYTEST] group='..g.id..' event=production_result ok='..tostring(ok)
+                    ..' type='..type(handle)..' zero='..tostring(handle==0))
+            end
+            if not ok or not handle or handle==0 then p.blocked='unknown_result'; p.status=p.blocked; return end
             p.waiting=handle; p.waitingSince=GetGameTick(); p.status='waiting_native'; return
         end
     end

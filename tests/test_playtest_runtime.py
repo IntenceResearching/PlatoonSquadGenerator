@@ -15,7 +15,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute('''
           now=0; calls={}; logs={}; Sync={}; threads={}
           __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
-          categories={FACTORY='factory',MOBILE='mobile',LAND='land',STRUCTURE='structure',ENGINEER='engineer',POD='pod',ALLUNITS='all'}
+          categories={FACTORY='factory',MOBILE='mobile',LAND='land',AIR='air',NAVAL='naval',STRUCTURE='structure',ENGINEER='engineer',POD='pod',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
           ScenarioInfo={size={512,512}}
           function EntityCategoryContains(cat,u) return cat=='all' or u[cat]==true end

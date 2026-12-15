@@ -109,6 +109,26 @@ class FactoryExitStagingTests(unittest.TestCase):
           now=60; rt:Tick(); assert(g.sent==1)
         """)
 
+    def test_air_squad_does_not_treat_mobile_ground_as_solid_occupancy(self):
+        self.runlua("""setup(); ground=make(900,false); ground.q={{commandType=25}}
+          function GetUnitsInRect() return {ground} end
+          a=build(root,101); b=build(root,102)
+          a.air=true; a.land=false; b.air=true; b.land=false
+          now=30; rt:Tick()
+          assert(g.sent==1 and ground.q[1].commandType==25)
+          for _,c in ipairs(calls) do for _,u in ipairs(c[2]) do assert(u~=ground) end end
+        """)
+
+    def test_air_squad_still_avoids_structures_and_other_aircraft(self):
+        self.runlua("""setup(); blocker=make(900,true)
+          function GetUnitsInRect() return {blocker} end
+          a=build(root,101); b=build(root,102)
+          a.air=true; a.land=false; b.air=true; b.land=false
+          now=30; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0)
+          blocker.factory=false; blocker.structure=false; blocker.mobile=true; blocker.air=true
+          now=60; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0)
+        """)
+
     def test_staged_unit_timed_out_is_released_without_further_orders(self):
         self.prepare()
         self.runlua("""now=700; rt:Tick()

@@ -55,6 +55,64 @@ class ManagerGuardTests(unittest.TestCase):
         """)
         self.assertTrue(self.ev('mobileGroup.root==f'))
 
+    def test_root_upgrade_transfers_group_and_lock_without_orders(self):
+        self.prepare()
+        self.runlua("""
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}}}},true)
+          local old=root; successor=make(44,true); successor.fraction=0.1
+          function old:IsUnitState(s) return s=='Upgrading' end
+          rt.productionLocks[old]={issued={tank=1},active={}}
+          old:Event('start',successor); assert(rt.bindings[old].upgradePending==successor)
+          rt:Tick(); assert(g.root==old and not g.fault)
+          successor.fraction=1; old:Event('built',successor)
+          old.Dead=true; old:Event('OnKilled'); now=now+10; rt:Tick()
+          assert(g.root==successor and rt.bindings[successor] and not rt.bindings[old])
+          assert(rt.productionLocks[successor].issued.tank==1 and not rt.productionLocks[old])
+          assert(g.plans[1].items[1].count==2 and not g.fault)
+          assert(table.getn(calls)==0 and table.getn(cleared)==0)
+          successor.guard=nil; unit=build(successor,101); assert(table.getn(g.units)==1)
+        """)
+
+    def test_guard_factory_upgrade_transfers_only_if_guard_preserved(self):
+        self.prepare()
+        self.runlua("""
+          old=helper(11); rt:Tick(); successor=make(44,true); successor.guard=root
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; old:Event('OnKilled'); now=now+10; rt:Tick()
+          assert(g.root==root and not rt.bindings[old] and rt.bindings[successor])
+          assert(rt.bindings[successor].automatic and not g.fault)
+          assert(table.getn(calls)==0 and table.getn(cleared)==0)
+        """)
+
+    def test_guard_successor_without_guard_is_not_attached(self):
+        self.prepare()
+        self.runlua("""
+          old=helper(11); rt:Tick(); successor=make(44,true)
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; now=now+10; rt:Tick()
+          assert(g.root==root and not rt.bindings[old] and not rt.bindings[successor])
+          assert(not g.fault and table.getn(calls)==0)
+        """)
+
+    def test_cancelled_upgrade_keeps_root(self):
+        self.prepare()
+        self.runlua("""
+          successor=make(44,true); successor.fraction=0.3
+          root:Event('start',successor); root:Event('OnFailedToBuild')
+          assert(g.root==root and not rt.bindings[root].upgradePending and not g.fault)
+          unit=build(root,101); assert(table.getn(g.units)==1)
+        """)
+
+    def test_factory_result_without_native_upgrade_never_rebinds(self):
+        self.prepare()
+        self.runlua("""
+          successor=make(44,true); root:Event('start',successor); root:Event('built',successor)
+          now=now+10; rt:Tick()
+          assert(g.root==root and rt.bindings[successor]==nil and (not g.pendingFactoryUpgrades or table.getn(g.pendingFactoryUpgrades)==0))
+        """)
+
     def test_removal_releases_only_that_factory_buffer_without_orders(self):
         self.prepare()
         self.runlua('''
