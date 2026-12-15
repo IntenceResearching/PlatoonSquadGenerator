@@ -46,7 +46,8 @@ class FactoryExitStagingTests(unittest.TestCase):
           function GetUnitsInRect() reads=reads+1; return {obstacle} end
           a=build(root,101); now=30; rt:Tick(); now=60; rt:Tick()''')
         self.assertEqual(self.ev('table.getn(calls)'),0)
-        self.assertEqual(self.ev('reads'),8)
+        self.assertLessEqual(self.ev('reads'),8)
+        self.assertGreater(self.ev('reads'),0)
         self.assertEqual(self.ev('g.units[1].phase'),'held')
         self.assertEqual(self.ev('obstacle.q[1]'),None)
         self.runlua('''function GetUnitsInRect() error('query failed') end; now=100; rt:Tick()''')
@@ -103,10 +104,42 @@ class FactoryExitStagingTests(unittest.TestCase):
         self.runlua("""setup(); blocker=make(900,false); blocker.bp='engineer'; count=0
           function GetUnitsInRect() count=count+1; return {blocker} end
           a=build(root,101); b=build(root,102); now=30; rt:Tick()
-          assert(g.sent==0 and table.getn(g.units)==2 and count==8)
+          assert(g.sent==0 and table.getn(g.units)==2 and count==9)
           assert(table.getn(calls)==0 and blocker.q[1]==nil)
           function GetUnitsInRect() return nil end
           now=60; rt:Tick(); assert(g.sent==1)
+        """)
+
+    def test_stage_targets_producer_neighborhood_even_with_distant_root_rally(self):
+        self.runlua("""setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
+          root.rally={450,0,450}; g.rally={450,0,450}; g.nativeRally={450,0,450}
+          helper=make(30,true); helper.pos={100,0,100}; helper.guard=root
+          assert(rt:Install(g,helper)); g.stageCursor=1
+          function GetUnitsInRect() return nil end
+          a=build(helper,101); a.pos={110,0,100}; now=30; rt:Tick(); now=60; rt:Tick(); now=90; rt:Tick()
+          assert(a.moveTo and (a.moveTo[1]-100)^2+(a.moveTo[3]-100)^2<=30^2+0.01)
+          assert((a.moveTo[1]-450)^2+(a.moveTo[3]-450)^2>100^2)
+        """)
+
+    def test_dispatch_stays_near_rally_at_initial_and_expanded_boundaries(self):
+        self.runlua("""setup(); root.pos={267.5,0,75.5}; root.rally={273.896,0,66.754}
+          g.rally={273.896,0,66.754}; g.nativeRally={273.896,0,66.754}
+          ScenarioInfo.PlayableArea={220,60,304,116}
+          function GetUnitsInRect() return nil end
+          a=build(root,101); b=build(root,102); now=30; rt:Tick()
+          local target=calls[1][3]
+          assert(g.sent==1 and target)
+          assert((target[1]-g.rally[1])^2+(target[3]-g.rally[3])^2<=30^2+0.01)
+          assert(target[1]>=220 and target[1]<=304 and target[3]>=60 and target[3]<=116)
+        """)
+
+    def test_dispatch_remains_local_after_expansion(self):
+        self.runlua("""setup(); root.pos={256.5,0,99.5}; root.rally={239.864,0,89.285}
+          g.rally={239.864,0,89.285}; g.nativeRally={239.864,0,89.285}
+          ScenarioInfo.PlayableArea={24,60,360,184}
+          a=build(root,201); b=build(root,202); now=now+30; rt:Tick()
+          local target=calls[1][3]
+          assert(g.sent==1 and (target[1]-g.rally[1])^2+(target[3]-g.rally[3])^2<=30^2+0.01)
         """)
 
     def test_air_squad_does_not_treat_mobile_ground_as_solid_occupancy(self):

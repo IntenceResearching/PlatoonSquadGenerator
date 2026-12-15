@@ -223,7 +223,12 @@ local STAGE_INTERVAL=30
 local STAGE_TIMEOUT=600
 local STAGE_EXIT_RADIUS=12
 local STAGE_MAX_BATCH=8
-local STAGE_OFFSETS={{1,0,1},{0,1,1},{-1,0,1},{0,-1,1},{1,0,2},{0,1,2},{-1,0,2},{0,-1,2}}
+-- Bounded local candidates; never create a distant second ring. Diagonals
+-- are normalized so every candidate stays within the same distance cap.
+local STAGE_OFFSETS={{1,0},{0,1},{-1,0},{0,-1},
+    {0.70710678,0.70710678},{-0.70710678,0.70710678},
+    {-0.70710678,-0.70710678},{0.70710678,-0.70710678}}
+local LOCAL_MOVE_LIMIT=30
 local function stageReservationActive(res)
     if res.expires then return GetGameTick()<res.expires end
     if not res.group.enabled or res.group.fault then return false end
@@ -246,22 +251,32 @@ local function stagingRadius(units)
     if radius>30 then return nil end -- no pretending an oversized group fits
     return radius
 end
-local function safeStagingPoint(g,units,ignored,allowWater,airOnly)
+local function safeStagingPoint(g,units,ignored,allowWater,airOnly,origin,includeCenter)
     local radius=stagingRadius(units)
     if not radius then return nil,nil,'oversized' end
-    local rejected={bounds=0,reserved=0,occupied=0,water=0,query=0}
+    local rejected={bounds=0,reserved=0,occupied=0,water=0,query=0,too_close=0}
     for i=size(stagingReservations),1,-1 do
         if not stageReservationActive(stagingReservations[i]) then table.remove(stagingReservations,i) end
     end
     local bounds=ScenarioInfo and ScenarioInfo.size or {8192,8192}
     local area=ScenarioInfo and ScenarioInfo.PlayableArea or {0,0,bounds[1],bounds[2]}
-    local dist=radius*2+4
-    for _,d in ipairs(STAGE_OFFSETS) do
-        local ring=d[3]==2 and (radius*5+8) or dist
-        local x,z=g.rally[1]+d[1]*ring,g.rally[3]+d[2]*ring
+    local center=origin or g.rally
+    local dist=math.min(LOCAL_MOVE_LIMIT,radius*2+4)
+    local offsets={}
+    for _,offset in ipairs(STAGE_OFFSETS) do table.insert(offsets,offset) end
+    if includeCenter then table.insert(offsets,{0,0}) end
+    for _,d in ipairs(offsets) do
+        local x,z=center[1]+d[1]*dist,center[3]+d[2]*dist
         local valid=x-radius>=area[1] and z-radius>=area[2]
             and x+radius<=area[3] and z+radius<=area[4]
         if not valid then rejected.bounds=rejected.bounds+1 end
+        if valid and origin and not includeCenter then
+            for _,u in ipairs(units) do
+                if distance(position(u),{x,0,z})<=(radius+3)^2 then
+                    valid=false; rejected.too_close=rejected.too_close+1; break
+                end
+            end
+        end
         if valid then
             for _,r in ipairs(stagingReservations) do
                 local relevant=r.expires~=nil
@@ -305,7 +320,7 @@ local function safeStagingPoint(g,units,ignored,allowWater,airOnly)
         end
     end
     return nil,nil,'bounds='..rejected.bounds..',reserved='..rejected.reserved
-        ..',occupied='..rejected.occupied..',water_or_point='..rejected.water..',query='..rejected.query
+        ..',occupied='..rejected.occupied..',water_or_point='..rejected.water..',query='..rejected.query..',too_close='..rejected.too_close
 end
 function Methods:StageFactoryExit(g)
     local tick=GetGameTick()
@@ -342,9 +357,9 @@ function Methods:StageFactoryExit(g)
         end
         return
     end
-    local target,radius=safeStagingPoint(g,units)
+    local target,radius,reason=safeStagingPoint(g,units,nil,false,false,fp,false)
     if not target then
-        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_no_safe_area factory='..tostring(rec.object:GetEntityId()))
+        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_no_safe_area factory='..tostring(rec.object:GetEntityId())..' reason='..tostring(reason))
         return
     end
     local res={group=g,x=target[1],z=target[3],radius=radius}
@@ -357,7 +372,7 @@ function Methods:StageFactoryExit(g)
     IssueFormMove(units,target,g.formation,0)
     for _,e in ipairs(entries) do e.stage.baseline=captureBaseline(e.object) end
     LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=stage_move factory='..tostring(rec.object:GetEntityId())
-        ..' units='..tostring(size(units))..' x='..tostring(target[1])..' z='..tostring(target[3])..' radius='..tostring(radius))
+        ..' units='..tostring(size(units))..' factory_x='..tostring(fp[1])..' factory_z='..tostring(fp[3])..' x='..tostring(target[1])..' z='..tostring(target[3])..' radius='..tostring(radius))
 end
 function Runtime.New()
     return setmetatable({groups={}, bindings={}, current={}, nextId=0, productionLocks={},
@@ -1159,7 +1174,7 @@ function Methods:TickGroup(g)
         if not EntityCategoryContains(categories.AIR,u) or EntityCategoryContains(categories.LAND,u)
             or EntityCategoryContains(categories.NAVAL,u) then allAir=false end
     end
-    local destination,radius,reason=safeStagingPoint(g,chosen,selected,not allLand,allAir)
+    local destination,radius,reason=safeStagingPoint(g,chosen,selected,not allLand,allAir,g.rally,true)
     if not destination then
         LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=dispatch_no_safe_area reason='..tostring(reason)..' air='..tostring(allAir))
         return
@@ -1174,6 +1189,7 @@ function Methods:TickGroup(g)
     IssueClearCommands(chosen)
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=formation_destination'
         .. ' batch=' .. tostring((g.sent or 0)+1) .. ' radius=' .. tostring(radius)
+        .. ' rally_x=' .. tostring(g.rally[1]) .. ' rally_z=' .. tostring(g.rally[3])
         .. ' x=' .. tostring(destination[1]) .. ' z=' .. tostring(destination[3]))
     IssueFormMove(chosen, destination, g.formation, 0)
     for _, step in ipairs(route) do

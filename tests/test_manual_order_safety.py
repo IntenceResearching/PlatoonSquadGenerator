@@ -88,7 +88,8 @@ class NativeFormationDispatchTests(unittest.TestCase):
         self.runlua("""setup(); ScenarioInfo.PlayableArea={10,10,100,100}
           g.rally={10,0,10}; a=build(root,102); b=build(root,103)
           a.pos={50,0,50}; b.pos={60,0,60}; now=30; rt:Tick()
-          assert(g.sent==0) -- no candidate fits; do not clamp into an obstacle
+          assert(g.sent==1) -- diagonal candidate fits without clamping
+          local p=dispatchCalls()[1][3]; assert(p[1]>10 and p[3]>10 and p[1]<100 and p[3]<100)
         """)
 
     def test_group_composition_matches_template(self):
