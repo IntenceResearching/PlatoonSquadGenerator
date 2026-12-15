@@ -17,3 +17,5 @@ audio/
 !/logs/README.md
 # Explicitly requested game evidence.
 !/logs/game_28264023.log
+# Local analysis handoff: raw v54–v77 logs + SHA256 sums (private).
+/analysis-handoff/
