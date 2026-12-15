@@ -33,6 +33,7 @@ FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'textures/delete-skull.dds',
     'textures/repeat-minus.dds',
     'textures/repeat-plus.dds',
+    'textures/cycle-list.dds',
     'lua/runtime.lua',
     'lua/service.lua',
     'lua/ui.lua',

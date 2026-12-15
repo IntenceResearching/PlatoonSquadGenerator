@@ -663,4 +663,7 @@ L.en.plan_card='Squad composition'
 L.ru.tip_plan_card='Колесо: список сквадов. Shift и колесо: остальные типы юнитов в карточке.'
 L.en.tip_plan_card='Wheel: scroll squads. Shift and wheel: more unit types in each card.'
 
+L.ru.select_factory='Не выделен завод'; L.en.select_factory='No factory selected'
+L.ru.select_group_factory='Выберите завод этой группы.'; L.en.select_group_factory='Select a factory in this group.'
+
 return L

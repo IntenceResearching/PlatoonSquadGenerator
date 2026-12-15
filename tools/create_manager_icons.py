@@ -20,14 +20,14 @@ def icon(kind):
         rect(2,2,30,30,(34,116,205,255)); rect(6,3,25,14,(210,224,232,255))
         rect(19,4,23,12,(49,66,88,255)); rect(7,18,25,29,(234,244,249,255))
         rect(10,21,23,23,(92,140,176,255)); rect(10,25,23,27,(92,140,176,255))
-    elif kind in ('repeat-minus','repeat-plus'):
+    elif kind in ('repeat-minus','repeat-plus','cycle-list'):
         # Compact repeat ring with a distinct plus or minus glyph.
         for y in range(32):
             for x in range(32):
                 d=(x-15)**2+(y-15)**2
                 if 100<=d<=169 and not (x>22 and y<12): pixels[y*32+x]=(205,225,235,255)
         rect(21,3,29,6,(205,225,235,255)); rect(26,3,29,12,(205,225,235,255))
-        rect(10,14,21,17,(255,255,255,255))
+        if kind!='cycle-list': rect(10,14,21,17,(255,255,255,255))
         if kind=='repeat-plus': rect(14,10,17,21,(255,255,255,255))
     else:
         circle(16,16,15,(167,36,48,255)); circle(16,12,10,(247,235,219,255))
@@ -40,7 +40,7 @@ def icon(kind):
 
 def main():
     DEST.mkdir(parents=True,exist_ok=True)
-    for kind in ('save-disk','delete-skull','repeat-minus','repeat-plus'):
+    for kind in ('save-disk','delete-skull','repeat-minus','repeat-plus','cycle-list'):
         (DEST/f'{kind}.dds').write_bytes(icon(kind))
 
 

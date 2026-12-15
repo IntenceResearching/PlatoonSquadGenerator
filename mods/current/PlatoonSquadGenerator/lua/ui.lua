@@ -16,6 +16,43 @@ local function Equal(a,b)
     for k in pairs(b) do if a[k]==nil then return false end end
     return true
 end
+-- Read-only selection mapping: never treat the last focused group as the
+-- currently selected factory. Resolve assistants through the synced group list.
+local function SelectedFactory()
+    local selected=GetSelectedUnits() or {}
+    if table.getn(selected)~=1 then return nil,nil,nil end
+    local u=selected[1]
+    local ok,id=pcall(function()
+        if u:IsDead() or u:GetArmy()~=GetFocusArmy() then return nil end
+        return u:GetEntityId()
+    end)
+    if not ok or not id then return nil,nil,nil end
+    local bpOk,bp=pcall(function() return u:GetBlueprint() end)
+    if not bpOk then bp=nil end
+    local group=nil
+    for _,g in ipairs(S.groups or {}) do
+        if g.rootEntityId==id then group=g end
+        for _,f in ipairs(g.factories or {}) do if f.entityId==id then group=g end end
+    end
+    local hash=type(bp)=='table' and bp.CategoriesHash or nil
+    local isFactory=group~=nil or (type(hash)=='table' and hash.FACTORY==true)
+    if not isFactory then return nil,nil,nil end
+    return u,group,hash
+end
+-- Based on Supreme Commander Domain's SetButtonLit (MacJoystick): retain the
+-- original faction-skinned button faces and use its own active face while on.
+local function SetLit(button,lit)
+    if not button then return end
+    lit=lit==true
+    if button.psgLit==lit then return end
+    button.psgLit=lit
+    local f=button.psgFaces
+    if not f or not f.normal or type(button.SetNewTextures)~='function' then return end
+    local face=lit and (f.active or f.normal) or f.normal
+    button:SetNewTextures(face,lit and face or f.active,lit and face or f.highlight,f.disabled)
+    if type(button.ApplyTextures)=='function' then button:ApplyTextures()
+    elseif type(button.SetTexture)=='function' then button:SetTexture(face) end
+end
 local function Send(action,point,extra)
     if action=='plans_save' then
         for _,plan in ipairs((extra or {}).plans or {}) do
@@ -247,6 +284,7 @@ function Create(metadata)
         local c=S.UI.CreateButtonWithDropshadow(parent,'/BUTTON/medium/',T(key))
         Size(c,w or 160,28); Place(c,parent,x,y); c.Depth:Set(depth+4)
         c:EnableHitTest(); c:UseAlphaHitTest(false)
+        c.psgFaces={normal=c.mNormal,active=c.mActive,highlight=c.mHighlight,disabled=c.mDisabled}
         c.OnClick=function(self,modifiers)
             -- A double click must not simultaneously arm and confirm a
             -- destructive action. Counting unit/repeat clicks remains immediate.
@@ -301,7 +339,7 @@ function Create(metadata)
     S.panel.HandleEvent=Swallow
     local bg=S.Bitmap(S.panel); S.Layout.FillParent(bg,S.panel); bg.Depth:Set(depth+1); bg:SetSolidColor('ed101c28')
     bg:UseAlphaHitTest(false); bg:EnableHitTest(); bg.HandleEvent=Swallow
-    local stripe=S.Bitmap(S.panel); Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2); stripe.Width:Set(S.panel.Width)
+    local stripe=S.Bitmap(S.panel); stripe.psgFactionAccent=true; Size(stripe,360,3); Place(stripe,S.panel,0,0); stripe:SetSolidColor('ff50b9c9'); stripe:DisableHitTest(); stripe.Depth:Set(depth+2); stripe.Width:Set(S.panel.Width)
     S.title=Text(S.panel,'Squad Manager',12,10,14)
     local visibility=Button(frame,'auto_panel',0,0,120,function() S.armed=false; S.Tooltip.DestroyMouseoverDisplay(); if S.panel:IsHidden() then TreeVisible(S.panel,true); S.Render() else TreeVisible(S.panel,false) end end)
     local visPrev=visibility.HandleEvent
@@ -352,14 +390,17 @@ function Create(metadata)
         end
         return visPrev(self,event)
     end
-    local powerButton=Button(S.panel,'power',8,34,344,function()
-        if S.snapshot.completed then Send('sequence_restart',nil,{groupId=S.snapshot.id,expectedRevision=S.snapshot.revision})
-        elseif S.snapshot.state=='fault' then Send('repair') else Send('power') end
+    local powerButton=Button(S.panel,'power',12,34,332,function()
+        local unit,group=SelectedFactory()
+        if not unit then S.notice:SetText(T('select_factory')); return end
+        if group and group.id~=S.snapshot.id then S.notice:SetText(T('group_loading')); return end
+        if group and S.snapshot.completed then Send('sequence_restart',nil,{groupId=group.id,expectedRevision=S.snapshot.revision})
+        elseif group and S.snapshot.state=='fault' then Send('repair') else Send('power') end
     end)
     S.pages={}
-    for i,name in ipairs({'groups','overview','squads','advanced'}) do
+    for i,name in ipairs({'groups','overview','squads'}) do
         local key=name
-        Button(S.panel,key,8+(i-1)*69,67,67,function() ShowTab(key) end)
+        Button(S.panel,key,12+(i-1)*112,67,108,function() ShowTab(key) end)
         local page=S.Group(S.panel); Size(page,344,330); Place(page,S.panel,8,104); page.Depth:Set(depth+2); page:DisableHitTest(); S.pages[key]=page
     end
     local page=S.pages.groups
@@ -701,14 +742,16 @@ function Create(metadata)
     S.routeTitle=Text(S.pages.route_tab,T('route_from_factory'),4,0,12)
     S.pointList=List(S.pages.route_tab,4,40,320,200,'route_list')
     Text(S.pages.route_tab,T('route_readonly_hint'),4,250,11)
-    page=S.pages.advanced
+    page=S.pages.groups
     -- "Withdraw selected" and "Withdraw + Move" were removed on purpose: the
     -- mod no longer has a route of its own, it follows the factory's native
     -- Patrol, so asking the player to hand-place a move target made no sense -
     -- and it competed with the automatic dispatch. "Route snapshot" was a
     -- diagnostics dump into game.log, not something a player should act on.
     local productionButton=Button(S.pages.groups,'production_toggle',4,325,332,function()
+        local unit,group=SelectedFactory()
         local s=S.snapshot
+        if not unit or not group or group.id~=s.id then S.notice:SetText(T('select_group_factory')); return end
         local enabled=s.production and s.production.enabled
         local args={groupId=s.id,expectedRevision=s.revision}
         if not enabled then
@@ -730,12 +773,15 @@ function Create(metadata)
         Send(enabled and 'production_disable' or 'production_enable',nil,args)
         S.notice:SetText(T(enabled and 'production_stopping' or 'production_starting'))
     end)
-    S.nativeRouteStatus=Text(page,'',4,122,10); S.Layout.SetWidth(S.nativeRouteStatus,332); S.nativeRouteStatus:SetNewClipToWidth(true)
-    S.productionStatus=Text(page,'',4,108,10); S.Layout.SetWidth(S.productionStatus,332); S.productionStatus:SetNewClipToWidth(true)
-    local cycleButton=Button(page,'cycle_list',4,218,332,function()
+    local cycleButton=Button(page,'cycle_list',284,216,48,function()
+        local unit,group=SelectedFactory()
         local s=S.snapshot
+        if not unit or not group or group.id~=s.id then S.notice:SetText(T('select_group_factory')); return end
         Send('cycle_list',nil,{groupId=s.id,expectedRevision=s.revision,value=not s.cycleList})
     end)
+    if cycleButton.label then cycleButton.label:SetText('') end
+    local cycleImage=S.Bitmap(cycleButton); Size(cycleImage,21,21); Place(cycleImage,cycleButton,13,3)
+    cycleImage:SetTexture(metadata.location .. '/textures/cycle-list.dds'); cycleImage.Depth:Set(depth+6); cycleImage:DisableHitTest()
     S.savedList=List(S.pages.overview,S.managerWide and 348 or 4,S.managerWide and 82 or 222,S.managerWide and 302 or 320,S.managerWide and 188 or 48,'saved_squads')
     -- The summary used to be exactly THREE text lines, but the renderer builds
     -- more than three (progress, state, counters, production, pending/queueDiff
@@ -800,13 +846,29 @@ function Create(metadata)
             table.insert(savedRows,T('saved_squad_row',{i,n,plan.repeats or 1}) .. ' | ' .. T('formation_short_' .. (plan.formation or 'GrowthFormation')) .. (i==s.planIndex and ' *' or ''))
         end
         Rows(S.savedList,savedRows)
-        if S.nativeRouteStatus then
-            S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
+        local unit,selectedGroup,hash=SelectedFactory()
+        local matched=selectedGroup and selectedGroup.id==s.id
+        local state=matched and s.state or (selectedGroup and selectedGroup.status or 'off')
+        local running=unit and selectedGroup and state~='paused' and state~='fault' and state~='completed' and state~='off'
+        local label=not unit and T('select_factory') or (state=='fault' and T('power_fault') or running and T('power_on') or T('power_off'))
+        if powerButton.label then
+            powerButton.label:SetText(label)
+            powerButton.label:SetColor(not unit and 'ffb5bdc4' or state=='fault' and 'ffffc75b' or running and 'ff8df0aa' or 'ffff8a80')
         end
-        S.productionStatus:SetText(T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
-        if productionButton.label then productionButton.label:SetText(T(s.production and s.production.enabled and 'production_on' or 'production_off')) end
-        if cycleButton.label then cycleButton.label:SetText(T(s.cycleList==false and 'cycle_off' or 'cycle_on')) end
-        if powerButton.label then powerButton.label:SetText(T(s.completed and 'restart_list' or s.state=='fault' and 'power_fault' or s.id and s.state~='off' and s.state~='paused' and 'power_on' or 'power_off')) end
+        SetLit(powerButton,running)
+        local productionOn=unit and matched and s.production and s.production.enabled
+        if productionButton.label then
+            productionButton.label:SetText(T(productionOn and 'production_on' or 'production_off'))
+            productionButton.label:SetColor(productionOn and 'ff8df0aa' or 'ffd6e4ea')
+        end
+        SetLit(productionButton,productionOn)
+        SetLit(cycleButton,unit and matched and s.cycleList~=false)
+        local accent='ff50b9c9'
+        if hash then
+            if hash.UEF then accent='ff69b4ed' elseif hash.AEON then accent='ff8dde88'
+            elseif hash.CYBRAN then accent='ffed7777' elseif hash.SERAPHIM then accent='ffe3bf68' end
+        end
+        stripe:SetSolidColor(accent)
         if primary.label then primary.label:SetText(T(s.completed and 'restart_list' or s.state=='fault' and 'repair' or (not s.id or s.state=='off') and 'enable_label' or (s.total or 0)==0 and 'create_label' or not s.rally and 'rally' or table.getn(s.route or {})==0 and 'route_label' or s.state=='paused' and 'resume_label' or 'edit_label')) end
         local lines={s.id and T('plan_progress',{s.planIndex or 1,s.arrived or 0,s.total or 0}) or T('step_configure')}
         if s.id then table.insert(lines,T(s.reason=='fault' and 'step_fault' or s.reason=='paused' and 'state_paused' or s.reason or s.step or 'step_configure')) end
@@ -815,6 +877,7 @@ function Create(metadata)
         if s.id then
             table.insert(lines,T('counters',{s.factories,s.sent}) .. ' | ' .. T('guards_' .. (s.discoveryStatus or 'waiting')))
             table.insert(lines,T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
+            table.insert(lines,T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
             if s.pending then table.insert(lines,T('pending_note')) elseif s.queueDiff then table.insert(lines,T('queue_diff')) end
             for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end
         end
@@ -870,7 +933,7 @@ function Create(metadata)
     ShowTab('groups'); S.notice:SetText(T('step_configure'))
     -- Follow explicitly selected registered factories, without enrolling others,
     -- changing selection, scanning the world, or appropriating control groups.
-    local elapsed=0; local lastSelection=false
+    local elapsed=0; local lastSelection=false; local lastVisualSelection=false
     S.panel:SetNeedsFrameUpdate(true)
     S.panel.OnFrame=function(self,delta)
         S.uiClock=(S.uiClock or 0)+(delta or 0)
@@ -901,6 +964,7 @@ function Create(metadata)
         local id=table.getn(units)==1 and units[1]:GetEntityId() or false
         if S.followRetry and not S.dirty and not S.pendingSave then lastSelection=false; S.followRetry=false end
         if id~=lastSelection and not S.dirty and not S.pendingSave and not S.openingGroup then lastSelection=id; if id then Send('focus') end end
+        if id~=lastVisualSelection then lastVisualSelection=id; S.Render() end
     end
     for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do
         if view._cameraName~='MiniMap' then

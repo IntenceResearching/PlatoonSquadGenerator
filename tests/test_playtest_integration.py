@@ -142,7 +142,16 @@ class PlaytestUITests(unittest.TestCase):
         self.lua.execute('''
           __language='RU'
           function Vector(x,y,z) return {x,y,z} end
-          function GetSelectedUnits() return {} end
+          selected={}
+          function GetSelectedUnits() return selected end
+          function selectionFactory(id,army,faction)
+            local u={id=id,army=army or 1,faction=faction or 'UEF'}
+            function u:IsDead() return false end
+            function u:GetArmy() return self.army end
+            function u:GetEntityId() return self.id end
+            function u:GetBlueprint() return {BlueprintId='ueb0101',CategoriesHash={FACTORY=true,[self.faction]=true}} end
+            return u
+          end
           function GetCamera() return {GetTargetZoom=function() return 20 end, GetMaxZoom=function() return 1000 end,GetMinZoom=function() return 0 end} end
           function LOC(text) return (string.gsub(text,'^<LOC [^>]+>','')) end
           lists={}
@@ -178,6 +187,8 @@ class PlaytestUITests(unittest.TestCase):
             function c:UseAlphaHitTest(v) self.alphaHit=v end
             function c:SetRenderPass(v) assert(type(v)=='number'); self.renderPass=v end
             function c:SetTexture(v) self.texture=v end
+            function c:SetNewTextures(n,a,h,d) self.mNormal=n; self.mActive=a; self.mHighlight=h; self.mDisabled=d end
+            function c:ApplyTextures() self.texture=self.mNormal end
             function c:SetFont(f,s) self.fontSize=s end
             function c:SetColor(v) self.color=v end
             function c:SetColors(fg,bg) self.foreground=fg; self.background=bg end
@@ -266,7 +277,7 @@ class PlaytestUITests(unittest.TestCase):
               CreateVertScrollbarFor=function(c) c.scrollbar=true end,
               CreateText=function(parent,text) local c=control(parent); c.text=text; table.insert(labels,c); return c end,
               CreateButtonWithDropshadow=function(parent,texture,text)
-                local c=control(parent); buttons[text]=c; c.label=control(c); c.label:SetText(text); c.label:DisableHitTest()
+                local c=control(parent); c.mNormal='normal'; c.mActive='active'; c.mHighlight='hover'; c.mDisabled='disabled'; buttons[text]=c; c.label=control(c); c.label:SetText(text); c.label:DisableHitTest()
                 c.HandleEvent=function(self,event)
                   if event.Type=='ButtonPress' then self.pressed=true; self.psgMods=event.Modifiers
                   elseif event.Type=='ButtonRelease' and self.pressed then self.pressed=false; self:OnClick(self.psgMods) end
@@ -307,11 +318,80 @@ class PlaytestUITests(unittest.TestCase):
     def test_power_button_still_works_and_route_editor_is_gone(self):
         # The route editor and its picker buttons were removed with v28; the
         # power toggle is a real feature and must keep working.
-        self.runlua("click(buttons['Автоотряды: вкл / выкл'])")
+        self.runlua("selected={selectionFactory(99)}; click(buttons['Автоотряды: вкл / выкл'])")
         self.assertEqual(self.ev('sent[1].Args.action'),'power')
         self.assertIsNone(self.ev('buttons[' + repr('Маршрут: Move +') + ']'))
         self.assertIsNone(self.ev('buttons[' + repr('Маршрут: Patrol') + ']'))
         self.assertEqual(self.ev('stockEvents'),0)
+
+    def test_selection_status_lighting_and_stale_group_safety(self):
+        self.runlua("""local power=buttons['Автоотряды: вкл / выкл']
+          local prod=buttons['Автопроизводство']
+          assert(power.label.text=='Не выделен завод' and power.texture=='normal')
+          local s={id=1,entityId=10,revision=1,state='running',cycleList=true,
+            production={enabled=true},plans={},items={},catalogue={},route={}}
+          Update({army=1,groups={{id=1,rootEntityId=10,status='running',factories={}}},snapshot=s})
+          assert(power.label.text=='Не выделен завод' and prod.texture=='normal')
+          selected={selectionFactory(10)}; overlay:OnFrame(.4)
+          assert(power.label.text=='Автоотряды: ВКЛ' and power.label.color=='ff8df0aa')
+          assert(power.texture=='active' and prod.texture=='active')
+          s.state='paused'; s.production.enabled=false; Update({army=1,snapshot=s})
+          assert(power.label.text=='Автоотряды: ВЫКЛ' and power.label.color=='ffff8a80')
+          assert(power.texture=='normal' and prod.texture=='normal')
+          selected={selectionFactory(99)}; overlay:OnFrame(.4)
+          assert(power.label.text=='Автоотряды: ВЫКЛ' and prod.texture=='normal')
+          local n=table.getn(sent); prod:OnClick(); assert(table.getn(sent)==n)
+          selected={}; overlay:OnFrame(.4)
+          assert(power.label.text=='Не выделен завод')
+          n=table.getn(sent); power:OnClick(); assert(table.getn(sent)==n)
+        """)
+
+    def test_power_never_toggles_last_group_for_nonfactory_or_multiple_selection(self):
+        self.runlua("""local power=buttons['Автоотряды: вкл / выкл']
+          Update({army=1,groups={{id=1,rootEntityId=10,status='running',factories={}}},
+            snapshot={id=1,entityId=10,revision=2,state='running',plans={},items={},catalogue={},route={}}})
+          local unit=selectionFactory(77)
+          function unit:GetBlueprint() return {CategoriesHash={MOBILE=true}} end
+          selected={unit}; overlay:OnFrame(.4); local n=table.getn(sent)
+          power:OnClick(); assert(table.getn(sent)==n and power.label.text=='Не выделен завод')
+          selected={selectionFactory(10),selectionFactory(20)}; overlay:OnFrame(.4)
+          n=table.getn(sent); power:OnClick(); assert(table.getn(sent)==n)
+        """)
+
+    def test_assistant_selection_and_faction_accent(self):
+        self.runlua("""local power=buttons['Автоотряды: вкл / выкл']
+          local s={id=1,entityId=10,revision=2,state='running',plans={},items={},catalogue={},route={}}
+          Update({army=1,groups={{id=1,rootEntityId=10,status='running',factories={{entityId=11}}}},snapshot=s})
+          selected={selectionFactory(11,1,'CYBRAN')}; overlay:OnFrame(.4)
+          assert(power.label.text=='Автоотряды: ВКЛ' and power.texture=='active')
+          local accent=false
+          for _,c in ipairs(controls) do if c.psgFactionAccent then accent=c end end
+          assert(accent and accent.color=='ffed7777')
+          selected={selectionFactory(11,2,'CYBRAN')}; overlay:OnFrame(.4)
+          -- Changing ownership without changing the ID can occur on capture;
+          -- the next synced state still clears the display safely.
+          Update({army=1,snapshot=s})
+          assert(power.label.text=='Не выделен завод')
+        """)
+
+    def test_production_button_controls_only_selected_snapshot_group(self):
+        self.runlua("""local u=selectionFactory(10)
+          function u:IsRepeatQueue() return false end
+          function GetUnitById(id) if id==10 then return u end end
+          selected={u}
+          local s={id=1,entityId=10,revision=3,state='running',production={enabled=false},plans={},items={},catalogue={},route={}}
+          Update({army=1,groups={{id=1,rootEntityId=10,status='running',factories={}}},snapshot=s})
+          buttons['Автопроизводство']:OnClick()
+          assert(sent[1].Args.action=='production_enable' and sent[1].Args.groupId==1 and sent[1].Args.nativeRepeat==false)
+        """)
+
+    def test_cycle_icon_is_on_groups_page_and_retains_hover(self):
+        self.runlua("""assert(not buttons['Ещё'])
+          local c=buttons['Повтор списка']; assert(c and not c.hidden and c.label.text=='')
+          c:HandleEvent({Type='MouseEnter'}); assert(tooltip and string.find(tooltip.data.body,'списка',1,true))
+          buttons['Составы']:OnClick(); assert(c.hidden and not tooltip)
+          buttons['Группы']:OnClick(); assert(not c.hidden)
+        """)
 
     def test_first_unit_click_creates_a_draft_instead_of_a_dead_end(self):
         # v30: with no squad, clicking a unit only said "add a squad first". The
@@ -400,7 +480,7 @@ class PlaytestUITests(unittest.TestCase):
         self.assertLess(self.ev('overlay.Bottom()'),882)
 
     def test_click_failure_logged(self):
-        self.runlua("SimCallback=function() error('send failed') end; click(buttons['Автоотряды: вкл / выкл'])")
+        self.runlua("selected={selectionFactory(99)}; SimCallback=function() error('send failed') end; click(buttons['Автоотряды: вкл / выкл'])")
         self.assertIn('click_failed power',self.ev('messages[table.getn(messages)]'))
 
     def test_arbitrary_editor_sends_exact_counts_and_formation(self):
@@ -645,7 +725,7 @@ class PlaytestUITests(unittest.TestCase):
           for _,c in ipairs(controls) do if c.texture and string.find(c.texture,'tank_icon',1,true) then selectedIcon=c end end
           assert(selectedIcon and selectedIcon.hidden)
           buttons['Составы']:OnClick(); assert(not selectedIcon.hidden)
-          buttons['Ещё']:OnClick(); assert(selectedIcon.hidden)
+          buttons['Группы']:OnClick(); assert(selectedIcon.hidden)
           Update({army=1}); assert(selectedIcon.hidden)
         """)
 
@@ -701,7 +781,7 @@ class PlaytestUITests(unittest.TestCase):
           assert(tooltip.delay==1.2 and string.find(tooltip.data.body,'ЛКМ',1,true))
           c:HandleEvent({Type='MouseExit'}); assert(not tooltip)
           lists[1]:HandleEvent({Type='MouseEnter'}); assert(tooltip.delay==1.2)
-          buttons['Ещё']:OnClick(); assert(not tooltip)
+          buttons['Группы']:OnClick(); assert(not tooltip)
         """)
 
     def test_constant_visual_state_does_not_allocate_controls_each_sync(self):
@@ -725,7 +805,8 @@ class PlaytestUITests(unittest.TestCase):
         """)
 
     def test_fault_never_displays_on_and_primary_recovers_without_reset(self):
-        self.runlua("""Update({army=1,snapshot={id=1,state='fault',faultFactory=11,total=0,plans={},items={},catalogue={},route={}}})
+        self.runlua("""selected={selectionFactory(10)}
+          Update({army=1,groups={{id=1,rootEntityId=10,status='fault',factories={}}},snapshot={id=1,entityId=10,state='fault',faultFactory=11,total=0,plans={},items={},catalogue={},route={}}})
           assert(string.find(buttons['Автоотряды: вкл / выкл'].label.text,'остановлен',1,true))
           buttons['Дальше']:OnClick(); assert(sent[1].Args.action=='repair')
         """)
@@ -733,7 +814,7 @@ class PlaytestUITests(unittest.TestCase):
     def test_formation_repeat_controls_are_visible_in_editor_only(self):
         self.runlua("""buttons['Составы']:OnClick()
           assert(not buttons['Широкий'].hidden and not buttons['Повтор +'].hidden)
-          buttons['Ещё']:OnClick(); assert(buttons['Широкий'].hidden and buttons['Повтор +'].hidden)
+          buttons['Группы']:OnClick(); assert(buttons['Широкий'].hidden and buttons['Повтор +'].hidden)
         """)
 
     def test_world_overlay_controls_use_root_parent_and_native_postglow_pass(self):

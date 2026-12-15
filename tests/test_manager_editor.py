@@ -121,7 +121,7 @@ class IconEditorTests(unittest.TestCase):
         import struct
         spec=importlib.util.spec_from_file_location('icons',ROOT/'tools/create_manager_icons.py')
         icons=importlib.util.module_from_spec(spec); spec.loader.exec_module(icons)
-        for name in ['save-disk','delete-skull']:
+        for name in ['save-disk','delete-skull','repeat-minus','repeat-plus','cycle-list']:
             data=(icons.DEST/f'{name}.dds').read_bytes()
             self.assertEqual(data,icons.icon(name))
             self.assertEqual(data[:4],b'DDS ')
@@ -201,7 +201,8 @@ class IconEditorTests(unittest.TestCase):
 
     def test_repeated_production_click_sends_only_one_request_until_reply(self):
         self.runlua("""
-          Update({army=1,snapshot={id=1,entityId=10,revision=1,state='running',plans={},items={},catalogue={},route={},production={enabled=true}}})
+          selected={selectionFactory(10)}
+          Update({army=1,groups={{id=1,rootEntityId=10,status='running',factories={}}},snapshot={id=1,entityId=10,revision=1,state='running',plans={},items={},catalogue={},route={},production={enabled=true}}})
           buttons['Автопроизводство']:OnClick(); buttons['Автопроизводство']:OnClick()
           assert(table.getn(sent)==1 and sent[1].Args.action=='production_disable')
         """)
