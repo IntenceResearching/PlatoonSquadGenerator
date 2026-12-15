@@ -196,6 +196,41 @@ local function checkedPoint(point)
     if point[1]<0 or point[3]<0 or point[1]>bounds[1] or point[3]>bounds[2] then return nil end
     return {point[1],math.max(GetTerrainHeight(point[1],point[3]),GetSurfaceHeight(point[1],point[3])),point[3]}
 end
+-- Separate successive group formation destinations without assigning per-unit
+-- slots. This is deliberately not a terrain/pathability search; the engine
+-- still owns formation and pathfinding. The patrol route is left untouched.
+local function formationDestination(g, units)
+    local largest=2 -- safe fallback when a mod blueprint omits dimensions
+    for _,u in ipairs(units) do
+        local ok,bp=pcall(function() return u:GetBlueprint() end)
+        if ok and type(bp)=='table' then
+            local f=bp.Footprint or {}
+            local p=bp.Physics or {}
+            for _,v in ipairs({bp.SizeX or 0,bp.SizeZ or 0,f.SizeX or 0,f.SizeZ or 0,
+                p.SkirtSizeX or 0,p.SkirtSizeZ or 0}) do
+                if type(v)=='number' and v==v and v>largest and v<1000 then largest=v end
+            end
+        end
+    end
+    -- Conservative estimate for the group's diameter, plus spacing. Four
+    -- positions on a ring separate consecutive batches by about this diameter.
+    local spacing=math.min(60, math.max(6,largest*math.sqrt(size(units))*1.5+2))
+    local radius=spacing/math.sqrt(2)
+    local dirs={{1,0},{0,1},{-1,0},{0,-1}}
+    local slot=math.mod(g.sent or 0,4)+1
+    local d=dirs[slot]
+    local bounds=ScenarioInfo and ScenarioInfo.size or {8192,8192}
+    local area=ScenarioInfo and ScenarioInfo.PlayableArea or {0,0,bounds[1],bounds[2]}
+    -- Clamp the ring centre rather than each destination so slots stay distinct
+    -- at map edges whenever there is enough room.
+    local rx=math.min(radius,math.max(0,(area[3]-area[1])*0.5))
+    local rz=math.min(radius,math.max(0,(area[4]-area[2])*0.5))
+    local cx=math.max(area[1]+rx,math.min(g.rally[1],area[3]-rx))
+    local cz=math.max(area[2]+rz,math.min(g.rally[3],area[4]-rz))
+    local x=cx+d[1]*rx
+    local z=cz+d[2]*rz
+    return checkedPoint({x,0,z}) or g.rally, slot, spacing
+end
 function Runtime.New()
     return setmetatable({groups={}, bindings={}, current={}, nextId=0, productionLocks={},
         seen=setmetatable({}, {__mode='k'})}, Methods)
@@ -823,7 +858,7 @@ function Methods:TickGroup(g)
                 -- patrol tail) so the unit does not start patrolling alone.
                 -- No individual move is issued -- the unit simply holds here
                 -- until the squad is complete, then receives one group
-                -- IssueFormMove to the rally point.
+                -- IssueFormMove to a point near the rally.
                 if not e.commanded then
                     IssueClearCommands({u})
                     e.commanded = true
@@ -867,12 +902,17 @@ function Methods:TickGroup(g)
     kept={}
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     g.units=kept
-    -- Dispatch: ONE group IssueFormMove to the rally point (assembly), then
+    -- Dispatch: ONE group IssueFormMove near rally (assembly), then
     -- the factory route as group Patrol/Move. The engine builds the formation,
     -- paths the group, waits for stragglers and runs the patrol. The mod does
     -- not track per-unit arrival or re-issue individual moves.
     IssueClearCommands(chosen)
-    IssueFormMove(chosen, g.rally, g.formation, 0)
+    local destination,slot,spacing=formationDestination(g,chosen)
+    LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=formation_destination'
+        .. ' batch=' .. tostring((g.sent or 0)+1) .. ' slot=' .. tostring(slot)
+        .. ' spacing=' .. tostring(spacing) .. ' x=' .. tostring(destination[1])
+        .. ' z=' .. tostring(destination[3]))
+    IssueFormMove(chosen, destination, g.formation, 0)
     for _, step in ipairs(route) do
         if step.action == 'patrol' then
             IssueFormPatrol(chosen,step.position,g.formation,0)

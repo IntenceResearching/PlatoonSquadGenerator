@@ -3,13 +3,13 @@
 The mod no longer assigns individual slot positions or issues per-unit
 IssueFormMove during assembly. Instead, each unit is HELD (cleared) after
 it departs the factory pad. When the squad is complete, ONE group
-IssueFormMove sends the whole squad to the rally point in formation,
+IssueFormMove sends the whole squad to a point near rally in formation,
 followed by the factory route as group Patrol. The engine handles
 formation layout, pathfinding, straggler waiting and patrol.
 
 Guarantees checked here:
 - no per-unit IssueFormMove during assembly (only IssueClearCommands to hold);
-- one group IssueFormMove at dispatch, to the rally point;
+- one group IssueFormMove at dispatch, near the rally point;
 - Patrol queued with factory route coordinates, in order;
 - collection and holding preserved (exit detection, foreign queue release);
 - a real player order releases the unit without clearing its queue.
@@ -42,7 +42,7 @@ class NativeFormationDispatchTests(unittest.TestCase):
 
     def test_dispatch_uses_one_group_issueformmove_to_rally(self):
         """When the squad is complete, ONE group IssueFormMove is issued
-        to the rally point, with ALL squad units in a single call."""
+        near the rally point, with ALL squad units in a single call."""
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
           a.pos={50,0,50}; b.pos={60,0,60}; now=30; rt:Tick()
           arrive(a); arrive(b); rt:Tick()''')
@@ -50,11 +50,11 @@ class NativeFormationDispatchTests(unittest.TestCase):
         self.assertGreaterEqual(self.ev('table.getn(dispatchCalls())'), 1)
         self.assertEqual(self.ev('dispatchCalls()[1][1]'), 'move')
         self.assertEqual(self.ev('table.getn(dispatchCalls()[1][2])'), 2)
-        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'), 50)
+        self.assertGreater(self.ev('dispatchCalls()[1][3][1]'), 50)
         self.assertEqual(self.ev('dispatchCalls()[1][3][3]'), 50)
 
     def test_patrol_queued_after_formmove_with_route_coordinates(self):
-        """After the group FormMove to rally, route steps are queued
+        """After the group FormMove near rally, route steps are queued
         with the factory route coordinates, in order."""
         self.runlua('''setup(); a=build(root,101); b=build(root,102)
           a.pos={50,0,50}; b.pos={60,0,60}; now=30; rt:Tick()
@@ -62,13 +62,43 @@ class NativeFormationDispatchTests(unittest.TestCase):
         # dispatchCalls: [1]=move to rally {50,0,50},
         # [2]=move to {100,0,100}, [3]=patrol to {120,0,120}
         self.assertEqual(self.ev('dispatchCalls()[1][1]'), 'move')
-        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'), 50)
+        self.assertGreater(self.ev('dispatchCalls()[1][3][1]'), 50)
         self.assertEqual(self.ev('dispatchCalls()[2][1]'), 'move')
         self.assertEqual(self.ev('dispatchCalls()[2][3][1]'), 100)
         self.assertEqual(self.ev('dispatchCalls()[2][3][3]'), 100)
         self.assertEqual(self.ev('dispatchCalls()[3][1]'), 'patrol')
         self.assertEqual(self.ev('dispatchCalls()[3][3][1]'), 120)
         self.assertEqual(self.ev('dispatchCalls()[3][3][3]'), 120)
+
+    def test_formation_destinations_rotate_and_scale_with_blueprint(self):
+        self.runlua("""setup(); points={}
+          for i=1,5 do
+            local a=build(root,100+i*2); local b=build(root,101+i*2)
+            function a:GetBlueprint() return {BlueprintId='tank',SizeX=4,SizeZ=6} end
+            function b:GetBlueprint() return {BlueprintId='tank',SizeX=4,SizeZ=6} end
+            a.pos={50,0,50}; b.pos={60,0,60}; now=now+30; rt:Tick()
+            points[i]=dispatchCalls()[(i-1)*3+1][3]
+          end
+        """)
+        pts=[(self.ev(f'points[{i}][1]'),self.ev(f'points[{i}][3]')) for i in range(1,6)]
+        self.assertEqual(len(set(pts[:4])), 4)
+        self.assertEqual(pts[0], pts[4])
+        self.assertGreater(((pts[0][0]-50)**2+(pts[0][1]-50)**2)**0.5, 6)
+        for a,b in zip(pts[:3],pts[1:4]):
+            self.assertGreater(((a[0]-b[0])**2+(a[1]-b[1])**2)**0.5, 14)
+
+    def test_destinations_stay_in_playable_area_near_corner(self):
+        self.runlua("""setup(); ScenarioInfo.PlayableArea={10,10,100,100}
+          g.rally={10,0,10}; points={}
+          for i=1,4 do
+            local a=build(root,100+i*2); local b=build(root,101+i*2)
+            a.pos={50,0,50}; b.pos={60,0,60}; now=now+30; rt:Tick()
+            points[i]=dispatchCalls()[(i-1)*3+1][3]
+          end
+        """)
+        pts=[(self.ev(f'points[{i}][1]'),self.ev(f'points[{i}][3]')) for i in range(1,5)]
+        self.assertEqual(len(set(pts)),4)
+        self.assertTrue(all(10<=x<=100 and 10<=z<=100 for x,z in pts))
 
     def test_group_composition_matches_template(self):
         """Only units matching the template's required types and counts
