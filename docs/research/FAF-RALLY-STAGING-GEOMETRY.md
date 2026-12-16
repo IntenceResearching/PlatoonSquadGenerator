@@ -1,10 +1,17 @@
-# FAF: геометрия стоянки у rally — размеры, коллизии и поиск места
+# FAF: геометрия сбора сквада у rally — размеры, коллизии и поиск места
 
-**Дата:** 2026-12-16 · **Статус:** исследование (аутсорс-задание «Размеры, коллизии и поиск стоянки»)
-**Модель задачи:** группа (сквад), собранная фабрикой, должна вставать на стоянку вблизи rally-точки
-фабрики так, чтобы (а) не перекрывать проход фабрики и соседние сквады, (б) учитывать реальные размеры
-юнитов и чужую занятость, (в) корректно вести себя у воды, гор и на плотной базе. Rally — главный
-ориентир; уезжать далеко от него нельзя.
+**Дата:** 2026-12-16 (исправлено по ревью) · **Статус:** исследование (аутсорс-задание «Размеры,
+коллизии и поиск стоянки») · **Игровых проверок не проводилось** — все выводы ниже либо из чтения
+исходников, либо из мок-прогонов.
+
+**Цель (с учётом уточнения):** сквад собирается **постепенно у rally** и отправляется по маршруту
+фабрики. Отдельная площадка в стороне и обязательный переезд к ней **не требуются и не
+предлагаются**: модель не ищет группе отдельную стоянку и не удерживает её там. Rally — главный и
+единственный ориентир; уезжать далеко нельзя; мешать другим нельзя. Чужие мобильные юниты **не
+«расталкиваются»**: любое чужое пятно считается занятым, на их перемещение не рассчитываем.
+
+> Эта версия исправляет предыдущую (b425ae8), которая предлагала отдельную площадку с удержанием
+> и расширение радиуса поиска. Данные о размерах (§1.5) и карта API (§1) сохраняются как рабочие.
 
 **Источники (зафиксированные снимки):**
 
@@ -13,13 +20,13 @@
 | [FAForever/fa](https://github.com/FAForever/fa) | `0cd0b45` | актуальный FAF (движковые аннотации + Lua) |
 | [Draiget/scfa-re](https://github.com/Draiget/scfa-re) | `5272103b` | **реконструкция** исходников движка SCFA — не оригинал, все выводы помечены «по реконструкции» |
 | [FAForever/FA-Binary-Patches](https://github.com/FAForever/FA-Binary-Patches) | `b8f962b5` (2026-11-11) | форк-патчи движка FAF |
-| [IntenceResearching/PlatoonSquadGenerator](https://github.com/IntenceResearching/PlatoonSquadGenerator) | `7e30aac2` (v82, коммит вне веток) | целевая ветка мода с заготовкой staging |
+| [IntenceResearching/PlatoonSquadGenerator](https://github.com/IntenceResearching/PlatoonSquadGenerator) | `7e30aac2` (v82, коммит вне веток) | ветка мода с заготовкой staging (модель отдельной площадки — **не переносится целиком**) |
 
 **Рамки (из ТЗ — действуют как ограничения решения):** не строить свой pathfinding и свою сетку
 слотов; не рекрутировать юниты, стоящие у фабрики, и инженеров; не перехватывать ручные приказы
-игрока; не перестраивать очередь фабрики; не вмешиваться в уже отправленные сквады; не добавлять
-тики, сканы всей карты и лавину логов. Логи чужих игр не публикуются — вся диагностика ниже
-описана на собственных тестовых сценариях.
+игрока; не перестраивать очередь фабрики; работать только с **неотправленными** сквадами —
+отправленные не трогаются никогда; не добавлять тики, сканы всей карты и лавину логов. Логи чужих
+игр не публикуются — вся диагностика ниже описана на собственных тестовых сценариях.
 
 ---
 
@@ -34,14 +41,14 @@
 | API | Где | Что реально возвращает | Гарантии / неизвестное | Стоимость | Сеть | Мод-юниты |
 |---|---|---|---|---|---|---|
 | `GetUnitsInRect(rect\|x0,y0,x1,z1)` | [`engine/Sim.lua:701`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L701) | `Unit[]` либо `nil`, если пусто | Гарантия: только юниты, чья коллизия попадает в rect. Неизвестное: включаются ли юниты со снятой коллизией (`SetCollisionShape('None')`), транспортируемые, недостроенные. По реконструкции обход идёт по occupancy-гриду ячейками 4 wu ([`COGrid.cpp:54`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/COGrid.cpp#L54), [`GatherUnmarkedInRect:989`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/COGrid.cpp#L989)) | O(площадь rect / 16 ячеек): rect 100×100 wu ≈ 625 ячеек | sim, без репликации | Любой `Unit` с коллизией; `nil` при ошибке аргументов ([`GetUnitsInRectL:656`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/SimLuaGetters.cpp#L656) — строго 1–4 арг.) |
-| `GetEntitiesInRect(rect)` | [`engine/Sim.lua:630`](https://github/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L630) | все сущности, включая props/обломки | Дополняет `GetUnitsInRect` тем, что не является `Unit` | O(площадь rect) | sim | props модов тоже видны |
+| `GetEntitiesInRect(rect)` | [`engine/Sim.lua:630`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L630) | все сущности, включая props/обломки | Дополняет `GetUnitsInRect` тем, что не является `Unit` | O(площадь rect) | sim | props модов тоже видны |
 | `GetReclaimablesInRect(rect)` | [`engine/Sim.lua:656`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L656) | руда/обломки (`ReclaimObject[]`/`Wreckage[]`) | **Точнее для обломков**, чем визуальный бокс; см. [`lua/SimUtils.lua:668`](https://github.com/FAForever/fa/blob/0cd0b45/lua/SimUtils.lua#L668) | O(площадь rect) | sim | обломки мод-юнитов видны |
 | `EntityCategoryCountAroundPosition(cat, list, center, radius)` | [`engine/Sim.lua:570`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L570) | число из **переданного списка** с `dist²<r²` | **НЕ запрос к миру** — кружок по уже найденным юнитам. Кругового запроса юнитов в Sim API нет вообще | O(len(list)) | sim | — |
 | `GetEntityById(id)` | [`engine/Sim.lua:637`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L637) | сущность или nil | nil после смерти/удаления | O(1) | sim | — |
 
 **Практический вывод:** «что стоит в прямоугольнике» = `GetUnitsInRect` (юниты) + `GetReclaimablesInRect`
-(обломки как мягкие препятствия). Круговой выборки нет — кандидатов точки стоянки оцениваем
-прямоугольниками пятна группы, а не радиусами.
+(обломки как занятость). Круговой выборки нет — позиции сбора оцениваем прямоугольниками пятна
+группы, а не радиусами.
 
 ### 1.2. Геометрия и размеры юнита
 
@@ -49,12 +56,12 @@
 |---|---|---|---|---|---|---|
 | `Entity:GetCollisionExtents()` | [`engine/Sim/Entity.lua:193`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Entity.lua#L193) | `{Min=…, Max=…}` — **мировой AABB** коллизии | Это именно коллизия (hitbox), не footprint. У юнита со снятой коллизией поведение неизвестно (проверять) | O(1) | sim | Форма может быть `Box`/`Sphere` (r = SizeX·0.5 по реконструкции [`Entity.cpp:2728`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/entity/Entity.cpp#L2728))/`None` — AABB остаётся валидным представлением |
 | `Entity:GetPosition` / `GetPositionXYZ` | [`Entity.lua:250`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Entity.lua#L250) / [`:258`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Entity.lua#L258) | `Vector` / три числа | Точка центра (для бокса — центр смещён на `SizeY/2` вверх, [`BuildBlueprintCollisionBox:510`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/entity/Entity.cpp#L510)) | O(1) | sim | — |
-| `Unit:GetBlueprint()` → `bp.Footprint.{SizeX,SizeZ,SizeMax}` | [`engine/Sim/Unit.lua:151`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L151), [`engine/Core/Blueprints/EntityBlueprint.lua:100–107`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core/Blueprints/EntityBlueprint.lua#L100-L107) | footprint в «слотах» (формациях); движковая формула переводит слоты в wu как `maxFoot + 2` (см. §1.5), т.е. 1 слот ≈ 1 wu + запас 2 wu (по комментарию движка; структура слота — [`SFootprint.h:35–80`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/SFootprint.h#L35-L80) — по реконструкции) | `SizeX/SizeZ` по умолчанию = `ceil(bp.SizeX/SizeZ)`; `SizeMax` **гарантированно** добавляется постпроцессингом всем блюпринтам ([`blueprints-units.lua:371–372`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/blueprints-units.lua#L371-L372)); воздух «санируется»: бомбер 4, ганшип 3, иначе 2 с клампом 2/3/4 ([`:265–289`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/blueprints-units.lua#L265-L289)) | O(1) | bp статичен после загрузки | **Работает для всех модов** — постпроцессинг применяется к каждому загруженному блюпринту; но кастомный `Footprint` мода сохраняется как есть |
+| `Unit:GetBlueprint()` → `bp.Footprint.{SizeX,SizeZ,SizeMax}` | [`engine/Sim/Unit.lua:151`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L151), [`engine/Core/Blueprints/EntityBlueprint.lua:100–107`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core/Blueprints/EntityBlueprint.lua#L100-L107) | footprint в «слотах» (формациях); движковая формула переводит слоты в wu как `maxFoot + 2` (см. §1.5), т.е. 1 слот ≈ 1 wu + запас 2 wu (по комментарию движка; структура слота — [`SFootprint.h:35–80`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/SFootprint.h#L35-L80) — по реконструкции) | `SizeX/SizeZ` по умолчанию = `ceil(bp.SizeX/SizeZ)`; `SizeMax` **гарантированно** добавляется постпроцессингом всем блюпринтам ([`blueprints-units.lua:371–372`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/blueprints-units.lua#L371-L372)); воздух «санируется»: бомбер 4, ганшип 3, иначе 2 с клампом 2/3/4 ([`:265–289`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/blueprints-units.lua#L265-L289)) | O(1) | bp статичен после загрузки | **Работает для всех модов** — постпроцессинг применяется к каждому загруженному блюпринту; но кастомный `Footprint` мода сохраняется как есть. Поведение мод-юнитов с необычными footprint/collision в игре **не проверено** |
 | `bp.Physics.{SkirtSizeX,SkirtSizeZ,SkirtOffsetX,SkirtOffsetZ}` | [`engine/Core/Blueprints/UnitBlueprint.lua:1253–1259`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core/Blueprints/UnitBlueprint.lua#L1253-L1259) | «строительная юбка» (строящиеся здания) | Должна быть ≥ footprint; у мобильных обычно дефолт | O(1) | — | Дефолт вычисляется дамми-юнитами спауна ([`Blueprints.lua:1050–1052`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/Blueprints.lua#L1050-L1052): `GetSkirt = max(Skirt, Foot)`) |
 | `Unit:GetSkirtRect()` | [`lua/sim/Unit.lua:443–454`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/Unit.lua#L443-L454) | `x0, y0, x1, z1` (y0 — дно) | Уже применяется как готовый rect для `GetUnitsInRect` ([`SimUtils.lua:680`](https://github.com/FAForever/fa/blob/0cd0b45/lua/SimUtils.lua#L680)) | O(1) | sim | — |
 | `bp.SizeX/Y/Z`, `bp.CollisionShape`, `bp.CollisionOffset*` | [`EntityBlueprint.lua:21`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core/Blueprints/EntityBlueprint.lua#L21) / [`:92–94`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core/Blueprints/EntityBlueprint.lua#L92-L94) | физический размер/форма | Коллизия выравнивается до `max(Size, skirtExtent)` ([`UnitCollision.inl:17–24`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/unit/core/UnitCollision.inl#L17-L24), по реконструкции) | O(1) | — | Санитайзер коллизий: `SizeX/Z ≥ 0.1·speed`, `SizeY ≥ 0.5` ([`blueprints-units.lua:307–336`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/blueprints-units.lua#L307-L336)) |
 
-**Важно про единицы.** `Footprint.SizeX/SizeZ/SizeMax` — целые «слоты» (огриды формаций).
+**Важно про единицы.** `Footprint.SizeX/SizeZ/SizeMax` — целые «слоты» (формации).
 Мировая ширина слота формации = `maxFoot + 2` **wu** — это фундаментальный масштаб FAF
 ([`formations.lua:814`](https://github.com/FAForever/fa/blob/0cd0b45/lua/formations.lua#L814),
 [`categorizeUnits.lua:298–301`](https://github.com/FAForever/fa/blob/0cd0b45/lua/shared/formations/categorizeUnits.lua#L298-L301);
@@ -83,12 +90,12 @@
 
 | API | Где | Что реально возвращает | Гарантии / неизвестное | Стоимость | Сеть | Мод-юниты |
 |---|---|---|---|---|---|---|
-| `Unit:GetCommandQueue()` | [`engine/Sim/Unit.lua:166`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L166) | `UnitCommand[]` (позиции/цели) | Без ID команд в стоке. **С FA-Binary-Patches** очередь дополняется `commandType, x, y, z, targetId, blueprintId` ([`SimGetCommandQueue.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/SimGetCommandQueue.cpp)) — этого достаточно для `queueIsOurMove`-сверок | O(длина очереди) | sim | — |
+| `Unit:GetCommandQueue()` | [`engine/Sim/Unit.lua:166`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L166) | `UnitCommand[]` (позиции/цели) | Без ID команд в стоке. **С FA-Binary-Patches** очередь дополняется `commandType, x, y, z, targetId, blueprintId` ([`SimGetCommandQueue.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/SimGetCommandQueue.cpp)) | O(длина очереди) | sim | — |
 | `UserUnit:GetCommandQueue()` (UI) | [`engine/User/UserUnit.lua:132`](https://github.com/FAForever/fa/blob/0cd0b45/engine/User/UserUnit.lua#L132) | очередь наблюдения | С патчем — поле `ID` ([`OrderIDOutput.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/OrderIDOutput.cpp)) — для UI-наблюдений; **в sim ID нет** | — | через репликацию наблюдения | — |
 | `IsCommandDone(command)` | [`engine/Sim.lua:722`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L722) | bool | По реконструкции [`:916`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L916): `command == nullptr` — «хэндл истёк», **не «прибыл»**. Для групповой `FormMove` приходится подтверждать прибытие самому (см. §3.7) | O(1) | sim | — |
-| `IssueFormMove/FormPatrol/FormAttack/FormAggressiveMove(units, pos, formation, degrees)` | [`engine/Sim.lua:880–908`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L880-L908) | ничего (`Does NOT return SimCommand`) | `degrees` — ориентация прибытия (юг=0°, восток=90°). Стационарные фабрики исключаются из состава ([`IssueFormCommandWithFormation:381`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L381)). Формация движка масштабируется `SetScale(unk4C=1.0)` ([`PackFormCommandOrientationLanes:366–381`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L366-L381)) | O(n) | sim | Любые подвижные юниты |
-| `IssueClearCommands(units)` / `IssueStop(units)` | [`Sim.lua:818`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L818) / [`:1041`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L1041) | — | `IssueClearCommands` снимает всю очередь (в т.ч. чужие ручные приказы — применять только к своим новым сквадам!) | O(n) | sim | — |
-| `Unit:GetRallyPoint()` | [`engine/Sim/Unit.lua:262`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L262) | `Vector` | Главный ориентир модели | O(1) | sim | — |
+| `IssueFormMove/FormPatrol/FormAttack/FormAggressiveMove(units, pos, formation, degrees)` | [`engine/Sim.lua:880–908`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L880-L908) | ничего (`Does NOT return SimCommand`) | `degrees` — ориентация прибытия (юг=0°, восток=90°). Стационарные фабрики исключаются из состава ([`IssueFormCommandWithFormation:381`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L381)). Формация движка масштабируется `SetScale(unk4C=1.0)` ([`PackFormCommandOrientationLanes:366–381`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L366-L381)). **Фактические места, которые юниты займут, движок пересчитывает сам** — соответствие нашим оценкам §1.5 в игре не подтверждено | O(n) | sim | Любые подвижные юниты |
+| `IssueClearCommands(units)` / `IssueStop(units)` | [`Sim.lua:818`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L818) / [`:1041`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim.lua#L1041) | — | `IssueClearCommands` снимает всю очередь (в т.ч. чужие ручные приказы — применять только к своим **неотправленным** сквадам) | O(n) | sim | — |
+| `Unit:GetRallyPoint()` | [`engine/Sim/Unit.lua:262`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L262) | `Vector` | Главный и единственный ориентир модели | O(1) | sim | — |
 | `Unit:GetNavigator()` | [`engine/Sim/Unit.lua:234`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L234) | `CAiNavigatorImpl` либо **nil** для immobile | Методы `HasGoodPath`, `GetStatus` (0 Idle/1 Thinking/2 Steering), `AtGoal`, `GetGoalPos` — готовые признаки «движется/застрял» ([`src/moho/ai/`](https://github.com/Draiget/scfa-re/tree/5272103b/src/moho/ai) — по реконструкции) | O(1) | sim | — |
 | `Unit:GetCurrentLayer()` / `GetCurrentMoveLocation()` / `IsMoving()` / `IsIdleState()` | [`Unit.lua:183`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L183) / [`:188`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L188) / [`:381–391`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Sim/Unit.lua#L381-L391) | слой / текущая цель движения / bool | Слой кэшируется при `OnLayerChanged` | O(1) | sim | — |
 | `SetCollisionShape('None')` + `DisallowCollisions = true` | [`lua/SimUtils.lua:680–684`](https://github.com/FAForever/fa/blob/0cd0b45/lua/SimUtils.lua#L680-L684), [`lua/sim/Unit.lua:3154–3156`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/Unit.lua#L3154-L3156), [`:1771–1775`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/Unit.lua#L1771-L1775) | — | Так движок **снимает коллизию** у обломков при перестройке, у достроенных апгрейдов и у мёртвых. Чтение чужого состояния законно; самим снимать коллизии чужим объектам **нельзя** (это вмешательство) | O(1) | sim | — |
@@ -96,14 +103,15 @@
 | `IsAlly/IsEnemy/IsDestroyed` | [`Core.lua:271/283/277`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core.lua#L271) | bool | `IsDestroyed` — «C-side destroyed/de-allocated»; фильтр мёртвых для §3.2 | O(1) | sim | — |
 | `EntityCategoryContains/FilterDown` | [`Core.lua:162/177`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core.lua#L162) | bool / отфильтрованный список | Категорийная фильтрация без ID-хардкода — работает с мод-юнитами | O(n) | sim | — |
 
-### 1.5. Размеры группы: как FAF считает «пятно» формации
+### 1.5. Размеры группы: как FAF считает пятно формации
 
-Готовый масштаб (не своя сетка — используем движковые константы):
+Готовый масштаб (не своя сетка — используем движковые константы). Это **рабочие данные** отчёта:
+они оценивают, сколько места вокруг rally занимает собранная группа.
 
 | Факт | Где | Значение |
 |---|---|---|
 | Мировой шаг сетки формации = `maxFoot + 2` wu | [`formations.lua:814`](https://github.com/FAForever/fa/blob/0cd0b45/lua/formations.lua#L814), [`categorizeUnits.lua:298–301`](https://github.com/FAForever/fa/blob/0cd0b45/lua/shared/formations/categorizeUnits.lua#L298-L301) | e.g. `SizeMax=1` → шаг 3 wu |
-| Ширина сетки `GrowthFormation` | [`categorizeUnits.lua:294`](https://github.com/FAForever/fa/blob/0cd0b45/lua/shared/formations/categorizeUnits.lua#L294) | 3..8 колонок (зап. [`Lua:233–251`](https://github.com/FAForever/fa/blob/0cd0b45/lua/shared/formations/categorizeUnits.lua#L233-L251): Land `2.75/2/2.25`, Air `1.3/2/1`, Sea `1.75/4/1.15`) |
+| Ширина сетки `GrowthFormation` | [`categorizeUnits.lua:294`](https://github.com/FAForever/fa/blob/0cd0b45/lua/shared/formations/categorizeUnits.lua#L294) | 3..8 колонок (константы [`:233–251`](https://github.com/FAForever/fa/blob/0cd0b45/lua/shared/formations/categorizeUnits.lua#L233-L251): Land `2.75/2/2.25`, Air `1.3/2/1`, Sea `1.75/4/1.15`) |
 | `mMaxSize` формации | [по реконструкции `:2893`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/ai/CAiFormationInstance.cpp#L2893) | `max(SizeX,SizeZ)`; воздух — среднее |
 | Масштаб RunScript-смещений | [по реконструкции `:2554–2570`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/ai/CAiFormationInstance.cpp#L2554-L2570) | `×mScale(=1.0) × поворот × (mMaxSize + 2)` |
 | Спираль подмены слота | [по реконструкции `FindSlotFor:3879–3907`](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/ai/CAiFormationInstance.cpp#L3879-L3907) | ≤2000 проб квадратной спиралью; air/Guard/mScale<1 — мимо слотов |
@@ -121,85 +129,84 @@
 | 12 × UAA0203 (воздух, foot=2) | ≈ 4.12×2.75 слота ≈ **16.5×11 wu** | ≈ 38.5×5.5 слота ≈ **154×22 wu** |
 
 Мок — оценка (трансляция LuaPlus→5.2 + эмуляция категорий), множитель `maxFoot+2` подтверждён
-реконструкцией движка; игровые замеры — по плану §4. Ключевой следствие: **пятно стоянки группы
-растёт как √n по площади** (компактный рост), а нелинейно — `stagingRadius` v82 (`max(5, largest·√n·0.9+3)`)
-уже использует эту природу.
+реконструкцией движка; игровые замеры — по плану §4 (**не проводились**). Фактические места,
+занимаемые формацией при `IssueFormMove`, движок пересчитывает сам — спаны дают порядок величины
+пятна группы вокруг rally, а не точный расклад.
 
 ---
 
-## 2. Оценка кандидатов стоянки: три варианта
+## 2. Оценка позиций сбора у rally: три варианта
 
-Общая рамка (без своей сетки слотов): кандидаты — конечный набор точек вокруг rally; для каждой
-оценивается «влезает ли пятно группы», «свободно ли от чужих», «достижимо ли»; победитель
-ранжируется, группа удерживается на выбранной точке с локальными **резервами** (только своих
-сквадов, без глобального состояния). Пятно группы = bbox из §1.5 плюс юнит-отступы
-(`max(Size, skirtExtent)` по каждому юниту — читать `GetCollisionExtents`, не строить свою сетку).
+Общая рамка (без своей сетки слотов и **без отдельной площадки**): группа постепенно собирается
+**вокруг rally** штатной формацией — движок сам рассчитывает строй группового приказа (§1.5),
+собственную сетку слотов строить не нужно. Кандидаты — только позиции в малой зоне вокруг rally.
+Если у rally тесно, группа **ждёт и подъезжает частями** — не переезжает в сторону и не расширяет
+зону поиска. Занятость бинарна и консервативна: любое чужое пятно (мобильное или статичное) =
+занято; на «расталкивание» и уход чужих не рассчитываем.
 
-### Вариант A — «Радиальные кандидаты + прямоугольный тест» (базовый, дешёвый)
+### Вариант A — «Радиальные кандидаты у rally + прямоугольный тест»
 
-- **Кандидаты:** до 8 фиксированных смещений по кругу радиуса `R = min(30, r_group·2 + 4)` вокруг
-  rally + центр (как v82 [`STAGE_OFFSETS:228`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L228),
-  [`stagingRadius:238`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L238));
-  при `includeCenter` — до 25 точек (сгущение к центру).
-- **Тест точки:** (1) `GetUnitsInRect(rect пятна + margin)` — чужие/любые юниты → штраф по числу и
-  «важности» (стройка/фабрика > мобильные); (2) `GetReclaimablesInRect` — обломки как мягкий штраф;
-  (3) вода (`Surface−Terrain > 0.25`) — стоп-фактор для сухопутных; (4) `Unit:CanPathTo` лидера —
-  достижимость (комплемент: `NavUtils.CanPathTo`, если меш есть).
-- **Ранжирование:** `score = w1·занятость + w2·дистанция(rally→точка) + w3·проход фабрики (dist до
-  roll-off) + w4·вода/уклон`. Побеждает минимум; при полной занятости — минимум штрафа, не отказ.
-- **Стоимость:** ≤1 `GetUnitsInRect` + ≤1 `GetReclaimablesInRect` + ≤1 `CanPathTo` на кандидата;
-  ≤25 кандидатов на группу; path-проверки из бюджета `PATH_CHECKS_PER_TICK = 8`
-  ([`:257`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L257)).
-- **Минус:** прямоугольник группы грубее поэлементного AABB (пустые углы считаются занятыми).
+- **Кандидаты:** до 8 фиксированных смещений вокруг rally на **малом** радиусе порядка пятна самой
+  группы (например `r_group·√n·0.9+3`, как `stagingRadius` v82, но без его верхней границы 30 wu —
+  радиус здесь ограничен самим rally, а не поиском отдельной площадки) + центр.
+- **Тест точки:** (1) `GetUnitsInRect(rect пятна группы в кандидате)` — любые чужие юниты → точка
+  занята; (2) `GetReclaimablesInRect` — обломки/камни → занято (или строгий штраф; на «протолкнётся»
+  не полагаемся); (3) вода (`Surface−Terrain > 0.25`) — стоп-фактор для сухопутных;
+  (4) `Unit:CanPathTo` лидера — достижимость (комплемент: `NavUtils.CanPathTo`, если меш есть).
+- **Ранжирование:** минимум занятости → близость к rally → отсутствие перекрытия прохода фабрики.
+  При полной занятости — **не выбирать точку и не расширять зону**: переходить к порционному
+  сбору (вариант C).
+- **Стоимость:** ≤1–2 rect-запроса на кандидата; кандидатов ≤ 8–16 на группу; path-проверки из
+  бюджета `PATH_CHECKS_PER_TICK = 8` ([v82 `:257`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L257)).
+- **Минус:** прямоугольник пятна группы грубее поэлементного AABB (пустые углы считаются занятыми).
 
 ### Вариант B — «Поэлементный AABB по юнитам группы» (точный, средний)
 
-- Как A, но вместо одного rect пятна — по каждому юниту группы его AABB в позиции-кандидата
-  (позиция = `точка + смещение юнита в формации`; смещения можно получить из готового прогона
-  `GrowthFormation` — Lua-функция [`formations.lua:698`](https://github.com/FAForever/fa/blob/0cd0b45/lua/formations.lua#L698),
-  уже прогнана моком §1.5; это **не** своя сетка, а переиспользование движковой).
+- Как A, но вместо одного rect пятна — по каждому юниту группы его AABB в позиции-кандидате
+  (позиция = `точка + смещение юнита в формации`; смещения — из готового прогона `GrowthFormation`
+  ([`formations.lua:698`](https://github.com/FAForever/fa/blob/0cd0b45/lua/formations.lua#L698)),
+  мок §1.5; это **не** своя сетка, а переиспользование движковой).
 - Пересечение «AABB юнита группы» × «AABB чужого из `GetUnitsInRect`» — попадание; дальше то же
-  ранжирование.
+  ранжирование; при пустом результате — порционный сбор, не расширение зоны.
 - **Стоимость:** 1 `GetUnitsInRect` по bbox пятна + O(n·m) парных тестов (n ≤ 20, m ≤ 30 → ≤600
   сравнений — дёшево, без дополнительных запросов мира).
 - **Плюс:** убирает «ложную занятость» пустых углов; минус — нужен стабильный порядок юнитов для
-  сопоставления со смещениями (сортировка по EntityId).
+  сопоставления со смещениями (сортировка по EntityId). Соответствие этих смещений фактическим
+  местам формации в игре **не проверено** (движок пересчитывает слоты сам).
 
-### Вариант C — «Мягкий скоринг с кольцами расширения» (для плотной базы)
+### Вариант C — «Порционный сбор у rally» (без расширения зоны)
 
-- Как B, но при `score_min > порога` не отказ, а **расширение радиуса** следующим кольцом
-  (`R, R+8, R+16`, максимум 3 кольца), с штрафом `+distance`; итоговая точка может легально
-  перекрывать чужих **мобильных** (они растолкаются), но никогда — фабрики, стоящих/строящихся,
-  и проход фабрики.
-- Резервы соседей: `stagingReservations` v82 ([`:220`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L220))
-  с сепарацией `r1+r2+2` — два сквада не возьмут одну точку; запись резерва — **до** отправки
-  приказа (v82 уже пишет `'staging'` до `IssueFormMove`, `StageFactoryExit:462–521`).
-- Это единственный вариант, где «занято» — не бинарный стоп.
+- Сбор идёт **порциями**: каждая следующая группа юнитов подъезжает к rally, когда предыдущая
+  заняла свои места штатной формацией либо когда чужое пятно у rally освободилось. Ориентир лимита
+  порции — `STAGE_MAX_BATCH = 8` юнитов (v82 [`:225`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L225)):
+  это **максимум юнитов в одной промежуточной группе, не число сквадов/групп за тик**.
+- Чужие мобильные считаются занятыми наравне со статичными; **никаких** допущений «они растолкаются»
+  и «они уедут» — при сомнении группа задерживает сбор и остаётся на подходе/у фабрики, не мешая.
+- Резервы позиций — только среди своих **неотправленных** сквадов (локальная таблица, сепарация
+  `r1+r2+2`); отправленные сквады в резервах не участвуют и не трогаются.
+- **Ничего не блокирует:** задержка сбора — штатное состояние; rally и очередь фабрики не меняются
+  никогда; отправка по маршруту — как обычно, когда набрана нужная порция.
 
-### Бюджет и верхние границы (норматив)
+### Бюджет и верхние границы
 
-| Лимит | Значение | Источник/обоснование |
+| Лимит | Значение | Статус |
 |---|---|---|
-| Кандидатов на группу | ≤ 25 (8 смещений + центр + уплотнение) | v82 `includeCenter`→25; спираль движка ограничена 2000 пробами, нам хватает порядка меньше |
-| Групп в обработке за тик | ≤ 8 | v82 `STAGE_MAX_BATCH:225` |
-| Path-проверок за тик (все группы) | ≤ 8 | `PATH_CHECKS_PER_TICK:257`; сертификат пути живёт 900 тиков (`PATH_CERTIFICATE_TICKS:258`) |
-| Запросов мира за тик | ≤ 8 групп × (1–2 rect) = ≤ 16 `GetUnitsInRect`-класса вызовов | rect-запросы дешёвые (§1.1); **никаких** сканов всей карты |
-| Зонирование | группа не уезжает дальше `min(30, r·2+4)` от rally; `>30` → отказ `oversized` | v82 `stagingRadius:238`; ТЗ «нельзя уезжать далеко» |
-| Переоценка | каждые 30 тиков, резерв `expires = tick+150` | v82 `STAGE_INTERVAL:222`, dispatch `:1387` |
+| Path-проверок за тик | ≤ 8; сертификат пути 900 тиков | из v82 (`PATH_CHECKS_PER_TICK:257`, `PATH_CERTIFICATE_TICKS:258`) — **реализовано** |
+| Юнитов в промежуточной группе (порции) | ≤ 8 | из v82 (`STAGE_MAX_BATCH:225`) — **лимит юнитов на порцию, НЕ число сквадов за тик** |
+| Общий лимит rect-запросов за тик | не установлен | **требуется ввести и проверить отдельно** — готового общего лимита в v82 нет; проектировать отдельно от лимитов сквадов |
+| Позиций-кандидатов на группу | ≤ 8–16 (малая зона вокруг rally) | проектное решение; при полной занятости — задержка, не расширение |
+| Зонирование | группа не отъезжает от rally; никакого «переезда в сторону» | уточнение цели; v82-параметры отдельной площадки (`stagingRadius` до 30 wu, `STAGE_OFFSETS`, `STAGE_EXIT_RADIUS`) в этой модели **не переносятся** — остаются только численные ориентиры радиуса пятна |
 
 ### Почему плотная база не блокирует всё
 
-1. **Мягкий скоринг, а не «стоп при occupied>0»** (вариант C): при полной занятости выбирается
-   наименьшее из зол, а не отказ.
-2. **Статичные и мобильные взвешены по-разному**: чужие мобильные, стоящие у нашей rally, —
-   временное явление (они уедут); штраф за них ниже, чем за стройку/фабрику.
-3. **Фолбэк без смены rally**: если ни один кандидат не прошёл порог — группа остаётся в
-   `held`/продолжает отъезд от фабрики (`STAGE_DELAY=30`, `STAGE_TIMEOUT=600`), rally **не**
-   переносится и очередь фабрики **не** трогается.
-4. **Локальные резервы** предотвращают взаимные наезды сквадов без глобальных сканов —
-   сложность константна на группу.
-5. **Воздух не соревнуется за землю** (разные слои `FormationSlotIsFree`) — плотность земли не
-   блокирует авиа-сквады.
+1. Сбор у rally **не требует свободной «площадки»**: группа встаёт штатной формацией вокруг rally;
+   при тесноте — порционный сбор (вариант C) и задержка вместо переезда.
+2. Занятость бинарна и консервативна: чужое пятно (даже мобильное, даже «временное») = занято;
+   никаких допущений о чужом перемещении.
+3. Резервы только среди своих неотправленных сквадов — константная сложность на группу, без
+   глобальных сканов.
+4. Воздух — свой слой, не конкурирует с землёй ([`FormationSlotIsFree` per layer](https://github.com/Draiget/scfa-re/blob/5272103b/src/moho/ai/CAiFormationInstance.cpp#L1105)).
+5. Rally и очередь фабрики не меняются никогда → нет новых циклов пересчёта и нет лавины событий.
 
 ---
 
@@ -213,46 +220,50 @@
   мёртвый [`:1771–1775`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/Unit.lua#L1771-L1775) — но они *наоборот* не мешают);
   юнит в трюме транспорта; недостроенное здание малого footprint, но большой `SkirtSize`
   ([`UnitBlueprint.lua:1256–1259`](https://github.com/FAForever/fa/blob/0cd0b45/engine/Core/Blueprints/UnitBlueprint.lua#L1256-L1259)).
-- **Делает:** назначает точку → формация приходит и толкается/встаёт вплотную.
-- **Не знает:** содержимое обломков и «пустых» коллизий. **Компенсация:** добавить
-  `GetReclaimablesInRect` мягким штрафом (0.5× от юнита), учитывать `SkirtSize` для строящихся.
+- **Делает (целевая модель):** считает место занятым/штрафует его и **ждёт** (порционный сбор) —
+  не заезжает в чужое пятно в надежде «протолкнуться».
+- **Не знает:** содержимое обломков и «пустых» коллизий. **Компенсация:** добавлять
+  `GetReclaimablesInRect` в занятость, учитывать `SkirtSize` для строящихся.
 
 ### 3.2. Ложная «занятость»
 
 - **Видит:** в rect — юнит (например, мёртвый ещё не удалён из выборки, `IsDestroyed` уже true;
   или со снятой коллизией при апгрейде).
-- **Делает:** штрафует точку, уходит от rally (нарушение ТЗ «нельзя далеко»).
+- **Делает:** штрафует точку → сбор задерживается (но группа **не** уезжает от rally — это и есть
+  требование).
 - **Не знает:** что коллизия снята (`DisallowCollisions=true`) и место физически свободно.
 - **Компенсация:** фильтровать `IsDestroyed(u) or u.Dead` и юниты с `GetFractionComplete < 1`
   **в фазе чтения** (не трогая их); вес строящихся — ниже стоящих.
 
-### 3.3. Два соседних сквада
+### 3.3. Два соседних сквада (смежные фабрики, близкие rally)
 
-- **Видит:** оба сквада у одной rally (смежные фабрики), оба ищут стоянку в один тик.
-- **Гонка:** если резерв пишется после отправки приказа — оба выбирают одну точку.
+- **Видит:** оба сквада собираются у своих rally, зоны пятна пересекаются.
+- **Гонка:** если резерв пишется после отправки приказа — обе порции займут одно место.
 - **Не знает:** о планах соседа вне общего состояния.
-- **Компенсация:** атомарный порядок «резерв → приказ» (v82 пишет `'staging'` ДО `IssueFormMove`,
-  `StageFactoryExit:462–521`); сепарация резервов `r1+r2+2`; при конфликте второй сквад берёт
-  следующий кандидат (курсор `STAGE_OFFSETS` со сдвигом по group-индексу — без глобального скана).
+- **Компенсация:** атомарный порядок «резерв → приказ» среди **неотправленных** сквадов; сепарация
+  резервов `r1+r2+2`; при конфликте вторая порция ждёт (не переезжает в сторону).
 
 ### 3.4. Помощники с разными заводами
 
 - **Видит:** у чужой/своей фабрики стоят ассистенты (инженеры, стоящие юниты), рядом — их
   собственные сквады с другой rally.
 - **Делает (по ТЗ-запретам):** **не рекрутирует** стоящих у фабрики и инженеров; их считает
-  препятствием; чужих не трогает; свои отправленные сквады не переназначает.
-- **Не знает:** уедут ли стоящие (roll-off) через 5 тиков или стоят навсегда.
-- **Компенсация:** стоящие у фабрики — «мягкое» препятствие с коротким горизонтом (переоценка
-  через `STAGE_INTERVAL=30`); стоянка группы не должна перекрывать roll-off-направление
-  (`CalculateRollOffPoint`, [`FactoryUnit.lua:314`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/units/FactoryUnit.lua#L314)).
+  занятостью; чужих не трогает; свои отправленные сквады не трогает никогда.
+- **Не знает:** уедут ли стоящие (roll-off) через 5 тиков или стоят навсегда. **На уход не
+  рассчитываем** — пятно считается занятым до фактического освобождения (переоценка по
+  интервалу, без веры в «они скоро уедут»).
+- **Компенсация:** стоянка/сбор группы не должна перекрывать roll-off-направление
+  (`CalculateRollOffPoint`, [`FactoryUnit.lua:314`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/units/FactoryUnit.lua#L314));
+  при занятости — задержка сбора.
 
 ### 3.5. Динамический объект
 
-- **Видит:** снимок занятости в момент оценки; патруль/транзитный сквад пересекает зону через
-  20 тиков.
+- **Видит:** снимок занятости в момент оценки; патруль/транзитный сквад пересекает зону сбора
+  через 20 тиков.
 - **Не знает:** будущих траекторий чужих; знает только `IsMoving`/`bp.Physics.MaxSpeed`.
-- **Компенсация:** для движущихся (`IsMoving`) — запас `0.5 · MaxSpeed · horizon(30 тиков)` на
-  каждую сторону rect теста; резерв `expires=tick+150` → переоценка точки, если она «протухла».
+- **Компенсация:** для движущихся (`IsMoving`) — запас `0.5 · MaxSpeed · horizon` на каждую
+  сторону теста; движущееся пятно = занято с запасом; **никаких** допущений «растолкаются» —
+  при сомнении группа ждёт (порционный сбор) и переоценивает место по интервалу.
 
 ### 3.6. Гора и вода
 
@@ -262,9 +273,8 @@
   `0.05`, [`footprints.lua:30–32`](https://github.com/FAForever/fa/blob/0cd0b45/lua/footprints.lua#L30-L32));
   для смешанных групп (амфибия + лодка) единой «сухопутной» точки нет.
 - **Компенсация:** тест точки — по **худшему** юниту группы (фильтр по слоям/спекам), либо
-  раздельные стоянки по слоям (`FormationSlotIsFree` тоже layer-раздельный). Для «высокой» точки —
-  `Unit:CanPathTo` каждого слоя представителя; NavUtils-меш при отсутствии AI-мозгов недоступен —
-  фолбэк на `Unit:CanPathTo` (§1.3).
+  раздельные позиции сбора по слоям (`FormationSlotIsFree` тоже layer-раздельный). NavUtils-меш при
+  отсутствии AI-мозгов недоступен — фолбэк на `Unit:CanPathTo` (§1.3).
 
 ### 3.7. Ручной Stop (и вообще ручные приказы)
 
@@ -272,16 +282,20 @@
   [v82 `:118–150`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L118-L150);
   сток-очередь без ID — сравниваем типы/позиции; с FA-Binary-Patches — `commandType/x/y/z`).
 - **Делает:** отпускает группу (`playerOverride` [v82 `:139`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L139)),
-  освобождает резерв; **не** тянет юнитов обратно; при смене rally — отпускает все `g.units`
-  (`native_rally_adopted`, [v82 `:1162–1193`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L1162-L1193)).
+  освобождает резерв; **не** тянет юнитов обратно; **не трогает отправленные сквады**.
 - **Не знает:** намерений игрока; `IsCommandDone` не равен «прибыл» (§1.4) — прибытие подтверждаем
-  дистанцией/`GetCurrentMoveLocation`, как v82 (`settle`, `departure age≥20∧dist≥36`, таймаут 600).
+  дистанцией/`GetCurrentMoveLocation`.
+- **Непроверено (открытый вопрос):** точное соответствие ручного Stop/других ручных приказов
+  нашему приказу в сток-очереди без ID — ложные срабатывания/пропуски сверки не исключены; это
+  одна из причин, почему «готовность модом» не утверждается (§5).
 - **Закон ТЗ:** ручные приказы не перехватываются и очередь фабрики не перестраивается — модель
-  живёт только со своими сквадами и своим отправлением.
+  работает только с **неотправленными** сквадами.
 
 ---
 
 ## 4. План проверок
+
+**Статус: проверки не проводились.** Игровых подтверждений выводов этого отчёта нет; ниже — план.
 
 ### 4.1. Mock-регрессии (быстрые, без игры)
 
@@ -289,9 +303,9 @@
    зафиксировать таблицу §1.5 как регрессию; добавить составы: 20 UEL0201, 8+4 смешанный,
    12 UAA0203, 20×UEL0303 (foot=1.2→2), UEL0401 (foot 5, `SizeMax=5`); критерий опровержения
    модели спана — расхождение с игровым замером > 25% (тогда множитель `maxFoot+2` пересматривается).
-2. **Геометрия кандидатов** (чистый Python, без Lua): сетка занятости 100×100 wu, фикстуры
-   «фабрика у обрыва», «2 сквада», «плотная база» — проверить выбор точки, лимиты (25 кандидатов,
-   8/тик) и неизменность rally.
+2. **Геометрия кандидатов** (чистый Python, без Lua): фикстуры «фабрика у обрыва», «2 сквада»,
+   «плотная база» — проверить выбор позиций вокруг rally, бинарную занятость, порционный сбор
+   и неизменность rally; отдельно — отсутствие реакций на «ожидаемый уход» чужих.
 3. **Существующие 545 тестов мода** — прогнать после любых правок
    (`cd tests && PYTHONPATH=/tmp/pylib:. python3 -m unittest discover -s . -p 'test_*.py'`;
    без `lupa` — 37 ImportError, это ожидаемо).
@@ -302,81 +316,101 @@
 
 | # | Сценарий | Критерий успеха |
 |---|---|---|
-| 1 | Обломки/камни на предполагаемой стоянке | точка смещается, юниты не толкаются > 30 тиков |
-| 2 | Мёртвый/апгрейд-юнит в зоне | точка не уходит от rally > допуска (12 wu) |
-| 3 | Две смежные фабрики, одновременный выпуск | резервы не пересекаются (`r1+r2+2`), обе группы у своих rally |
+| 1 | Обломки/камни у rally | место считается занятым, порция ждёт; юниты не толкаются > 30 тиков |
+| 2 | Мёртвый/апгрейд-юнит в зоне | ложная занятость отфильтрована; группа остаётся у rally |
+| 3 | Две смежные фабрики, одновременный выпуск | резервы неотправленных не пересекаются (`r1+r2+2`), обе группы у своих rally |
 | 4 | Ассистенты у чужой фабрики | ни один ассистент не рекрутирован, очередь фабрики не изменена |
-| 5 | Патруль через зону стоянки | переоценка в `STAGE_INTERVAL`, без зацикливания приказов |
+| 5 | Патруль через зону сбора | занятость с запасом по скорости; переоценка по интервалу; без зацикливания приказов |
 | 6 | Rally у воды/склона, смешанная группа | вода исключена; `CanPathTo` подтверждён для худшего юнита |
-| 7 | Ручной Stop в момент стейджа | группа отпущена, резерв освобождён, повторных приказов нет |
+| 7 | Ручной Stop в момент сбора | группа отпущена, резерв освобождён, повторных приказов нет; сверка очереди не даёт ложных срабатываний (проверка §3.7) |
 
-**Критерии опровержения (гипотеза «staging улучшает» отвергается, если):**
+**Критерии опровержения (гипотеза «порционный сбор у rally работает» отвергается, если):**
+- группа хотя бы раз переезжает в сторону от rally (любое устойчивое отклонение пути сбора от
+  rally-зоны);
 - в ≥3 из 5 replays группа стоит на проходе фабрики > 30 тиков;
-- rally «уплывает»: расстояние группы до rally > 12 wu более 10% времени наблюдения;
-- смен стейджа > 5 на группу за 600 тиков (зацикливание приказов);
+- смен позиций/приказов > 5 на группу за 600 тиков (зацикливание);
+- выявлены ложные срабатывания сверки ручных приказов (§3.7) — сценарий 7;
 - расхождение MP-клиентов по итоговому положению (sim-состояние должно быть детерминированным —
   replay-воспроизводимость обязательна).
 
-**Диагностика — ограниченная (ТЗ):** одна строка лога на событие стейджа (выбор точки, конфликт
-резерва, таймаут), без дампов позиций; только собственные тестовые игры; чужие логи не публикуются.
+**Диагностика — ограниченная (ТЗ):** одна строка лога на событие (выбор позиции, конфликт резерва,
+задержка/таймаут), без дампов позиций; только собственные тестовые игры; чужие логи не публикуются.
 
-**Производительность:** профиль по бюджетам §2 (≤8 path/тик, ≤16 rect-запросов/тик, ≤8 групп/тик);
-замер на 3-минутном сценарии «6 фабрик, непрерывный выпуск» — суммарное время Lua-тиков мода не
-растёт с числом чужих юнитов на карте (иначе есть скрытый скан).
+**Производительность:** замер на 3-минутном сценарии «6 фабрик, непрерывный выпуск» — суммарное
+время Lua-тиков мода не растёт с числом чужих юнитов на карте (иначе есть скрытый скан); отдельно
+ввести и замерить общий лимит rect-запросов за тик (§2 — в v82 его нет).
 
 ### 4.3. MP/replay
 
-- То же, что SP, но 2 игрока: синхронность (staging работает только в sim — клиентские
-  наблюдения не участвуют), реплей воспроизводим побитово по логам событий.
-- Отдельно: игрок с более слабым ПК не должен влиять на выбор точек (никаких UI-вызовов в логике).
+- То же, что SP, но 2 игрока: синхронность (логика только в sim — клиентские наблюдения не
+  участвуют), реплей воспроизводим по логам событий.
+- Отдельно: игрок с более слабым ПК не должен влиять на выбор позиций (никаких UI-вызовов в логике).
 
 ---
 
 ## 5. Реализуемость: мод против патча движка
 
-### 5.1. Модом в текущем FAF — да, с оговорками
+### 5.1. Предпосылки модом доступны; готовность не доказана
 
-| Нужно | Мод-API | Оговорка |
-|---|---|---|
-| Размеры юнитов/группы | `GetBlueprint().Footprint.SizeMax`, `GetCollisionExtents` + готовые спаны формаций | Свою сетку слотов строить не нужно (и запрещено) — переиспользуем `GrowthFormation`/константы `maxFoot+2` |
-| Занятость | `GetUnitsInRect` + `GetReclaimablesInRect` | Нет кругового запроса — работаем rect-ами пятна (это и есть бюджет) |
-| Достижимость | `Unit:CanPathTo` (+ `NavUtils`, если меш есть) | Без AI-мозгов меша нет — обязателен фолбэк |
-| Резервы сквадов | sim-таблица мода (`stagingReservations`) | Локальная, без глобальных сканов |
-| Своя очередь приказов | `IssueFormMove` и др. | **Не** трогать очередь фабрики и ручные приказы — только свои отправленные сквады |
-| Идентичность приказов | сток-очередь без ID | Сверка по типам/позициям (`queueIsOurMove`); это уже работает в v82 |
-| Прибытие/остановка | `GetCurrentMoveLocation`, дистанции, `GetNavigator().AtGoal` | `IsCommandDone` ≠ «прибыл» (§1.4) — детектор прибытия свой, по дистанции |
+Утверждение «всё ТЗ реализуемо обычным модом» из предыдущей версии **снято как преждевременное**.
+API-предпосылки (§1) действительно доступны моду; но ключевые механизмы не проверены.
 
-**Всё, что требует ТЗ, реализуемо модом.** v82 уже содержит каркас: `stagingReservations`
-([`:220`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L220)),
-`pathProbe` с бюджетом [`:257–328`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L257-L328),
-`safeStagingPoint` [`:329–461`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L329-L461),
-`StageFactoryExit` [`:462–521`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L462-L521),
-`Tick`-бюджет [`:1808+`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L1808).
+**Проверено чтением исходников (без игры):**
 
-### 5.2. Патч движка — только для точности/диагностики
+| Факт | Где |
+|---|---|
+| Наличие нужных read-only API (размеры, занятость rect-ами, коллизии, вода, очередь) | §1 |
+| Формулы размеров формаций (`maxFoot+2`, сетка 3..8, `mMaxSize`) | §1.5 |
+| `SizeMax` добавляется всем блюпринтам (включая модовые) | [`blueprints-units.lua:371–372`](https://github.com/FAForever/fa/blob/0cd0b45/lua/system/blueprints-units.lua#L371-L372) |
+| Движок сам считает строй группового приказа (своя сетка слотов не нужна) | [`FormationCommands.lua:88`](https://github.com/FAForever/fa/blob/0cd0b45/lua/sim/FormationCommands.lua#L88), §1.5 |
 
-FA-Forever/FA-Binary-Patches (`b8f962b5`) даёт: `commandType/x/y/z/targetId/blueprintId` в sim-очереди
+**Не проверено (требует игр) — до проверки реализуемость утверждать нельзя:**
+
+| Вопрос | Почему важно |
+|---|---|
+| Точное соответствие ручного Stop/приказов игрока нашему приказу в сток-очереди без ID (`queueIsOurMove`) | без него нельзя надёжно «отпускать» группы (§3.7) |
+| Поведение динамических препятствий на реальной карте (запас по скорости, переоценка) | §3.5 — компенсации не подтверждены |
+| Фактические места, которые занимает формация при `IssueFormMove` | движок пересчитывает слоты сам; спаны §1.5 — оценка, не факт |
+| Мод-юниты с необычными footprint/collision | §1.2 — постпроцессинг есть, но игровые следствия не замерены |
+| Детектор прибытия (`IsCommandDone` ≠ «прибыл») в групповом движении | §1.4 — открытый вопрос |
+
+**Про v82-каркас:** `safeStagingPoint`/`stagingReservations`/`StageFactoryExit`
+([`:329–521`](https://github.com/IntenceResearching/PlatoonSquadGenerator/blob/7e30aac2/mods/current/PlatoonSquadGenerator/lua/runtime.lua#L329-L521))
+реализуют **модель отдельной площадки с отъездом до 30 wu** — под уточнённую цель он **не подходит
+целиком**. Переиспользовать можно только: бюджет path-проверок, сверки очереди/`playerOverride`,
+порядок «резерв → приказ» и порционные лимиты (`STAGE_MAX_BATCH` как лимит юнитов на порцию).
+Лимиты сквадов/запросов за тик из v82 **не выводятся** — их нужно проектировать и проверять
+отдельно.
+
+### 5.2. Патч движка — только если сверки очереди не выдержат проверку
+
+FA-Binary-Patches (`b8f962b5`) даёт: `commandType/x/y/z/targetId/blueprintId` в sim-очереди
 ([`SimGetCommandQueue.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/SimGetCommandQueue.cpp)),
 `ID` в UI-очереди ([`OrderIDOutput.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/OrderIDOutput.cpp)),
 `ForceAltFootprint` ([`EntityGetFootprint.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/EntityGetFootprint.cpp)),
 `SetNavigatorPersonalPosMaxDistance` ([`PathfindingTweaks.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b5/section/PathfindingTweaks.cpp);
 в FAF он уже алиасится — [`simInit.lua:602–603`](https://github.com/FAForever/fa/blob/0cd0b45/lua/simInit.lua#L602-L603) ставит 9999).
-Но: патч требует форка/обновления клиента, а ТЗ-функционал от него не зависит — очереди и так
-достаточно для `queueIsOurMove`. Патч оправдан позже, если mock/игровые тесты покажут, что сверка
-по позициям ложно срабатывает (§4, критерии опровержения).
+Патч требует форка/обновления клиента. Оправдан, если игровые проверки §4 (сценарий 7) покажут
+ложные срабатывания сверки очереди по позициям — тогда точные поля команд снимают открытый
+вопрос §3.7.
 
 ### 5.3. Рекомендация следующего шага
 
-1. **Взять вариант A (+ элементы C) и встроить в v82-каркас**: `safeStagingPoint` дополнить
-   мягким скорингом (обломки, движущиеся, строящиеся), сохраняя лимиты §2 и порядок
-   «резерв → приказ». Без новых тиков и глобальных сканов.
-2. **Прогнать mock-регрессии §4.1** (спаны + геометрия) — они дешёвые и сразу проверяют
-   «пятно группы».
-3. **Сыграть 7 сценариев §3** (SP, потом MP/replay), сверить с критериями опровержения.
-4. **И только затем** — вопрос точности (`ID` команд, `ForceAltFootprint`) через FA-Binary-Patches.
+1. **В работу из этого отчёта — только данные:** карта API (§1) и размеры/спаны (§1.5). Алгоритмы
+   §2 целиком **не переносить** — особенно расширение радиуса и любые допущения о «расталкивании»
+   чужих.
+2. **Следующий вариант проектировать вокруг постепенного сбора у rally и штатной формации**
+   (движок сам считает строй): позиции — только вокруг rally; при тесноте — задержка и порционный
+   сбор, не переезд в сторону и не отдельная площадка.
+3. **Сначала — игровые проверки открытых вопросов** (§5.1): ручной Stop/сверка очереди,
+   динамические препятствия, фактические места формации — по сценариям §4. До их результатов
+   ни один алгоритм не считать готовым.
+4. **Лимиты запросов** (в т.ч. общий лимит rect-запросов за тик) — ввести и замерить отдельно:
+   готовых лимитов сквадов/запросов в v82 нет.
 
-Не делать: свою сетку слотов, свой pathfinding, глобальные сканы, перехват ручных приказов,
-перестройку очереди фабрики, вмешательство в отправленные сквады.
+Не делать: свою сетку слотов, свой pathfinding, глобальные сканы, расширение зоны поиска в сторону
+от rally, перехват ручных приказов, перестройку очереди фабрики, любые действия с отправленными
+сквадами, лог-лавину.
 
 ---
 
