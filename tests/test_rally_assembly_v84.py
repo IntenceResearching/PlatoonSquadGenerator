@@ -311,3 +311,76 @@ class RallyAssemblyTests(unittest.TestCase):
           now=30; rt:Tick(); assert(attempts==1 and g.fault and table.getn(g.units)==0)
           for i=1,100 do now=now+1; rt:Tick() end; assert(attempts==1)
         ''')
+
+    def test_preassembled_dispatch_waits_for_obstacle_and_recovers(self):
+        self.runlua('''setup(); blocker=make(900,false); blocker.q={{commandType=25}}
+          reads=0; function GetUnitsInRect() reads=reads+1; return {blocker} end
+          a=build(root,101); b=build(root,102); a.pos={50,0,50}; b.pos={50,0,50}
+          now=30; rt:Tick(); assert(g.sent==0 and reads==1 and table.getn(calls)==0)
+          assert(blocker.q[1].commandType==25 and not g.fault)
+          for t=31,59 do now=t; rt:Tick() end; assert(reads==1)
+          function GetUnitsInRect() reads=reads+1; return nil end
+          now=60; rt:Tick(); assert(g.sent==1 and reads==2 and table.getn(calls)==2)
+        ''')
+
+    def test_occupancy_screen_reaches_beyond_old_four_by_four(self):
+        self.runlua('''setup(); outsider=make(900,false); outsider.pos={55,0,50}; outsider.q={{commandType=25}}
+          reads=0; function GetUnitsInRect(x1,z1,x2,z2)
+            reads=reads+1; if x1<=55 and x2>=55 and z1<=50 and z2>=50 then return {outsider} end
+          end
+          a=build(root,101); b=build(root,102); a.pos={50,0,50}; b.pos={50,0,50}
+          now=30; rt:Tick(); assert(reads==1 and g.sent==0 and table.getn(calls)==0)
+          assert(outsider.q[1].commandType==25)
+        ''')
+
+    def test_seen_live_route_is_not_replaced_with_old_unit_baseline(self):
+        self.runlua('''setup(); g.route={}; for _,p in ipairs(g.plans) do p.route=nil end
+          factoryRoute({{100,0,100}}); a=build(root,101); b=build(root,102)
+          for _,u in ipairs({a,b}) do u.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100}} end
+          now=30; rt:Tick(); assert(a.moveTo and b.moveTo and g.sent==0)
+          factoryRouteClear(); drive(a); drive(b); now=34; rt:Tick()
+          assert(g.sent==0 and table.getn(calls)==1 and not g.fault)
+          factoryRoute({{200,0,200}}); now=35; rt:Tick()
+          assert(g.sent==1 and calls[2][1]=='patrol' and calls[2][3][1]==200)
+        ''')
+
+    def test_severely_displaced_arrived_member_is_released_not_redirected(self):
+        self.runlua('''setup(); a=build(root,101); now=30; rt:Tick(); drive(a)
+          now=34; rt:Tick(); assert(g.units[1].staged); a.pos={400,0,400}; a.q={}
+          b=build(root,102); now=60; rt:Tick(); assert(g.released==1 and g.sent==0)
+          assert(a.q[1]==nil and b.moveTo); drive(b); now=64; rt:Tick()
+          assert(g.sent==0 and not g.fault)
+          for _,c in ipairs(calls) do if c[3][1]~=50 then for _,u in ipairs(c[2]) do assert(u~=a) end end end
+        ''')
+
+    def test_fresh_empty_ui_observation_blocks_inherited_old_route(self):
+        self.runlua('''setup(); g.route={}; for _,p in ipairs(g.plans) do p.route=nil end
+          a=build(root,101); b=build(root,102)
+          for _,u in ipairs({a,b}) do u.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100}} end
+          g.nativeObservation={status='empty',route={},observedTick=30}; now=30; rt:Tick()
+          assert(g.sent==0 and table.getn(calls)==0 and not g.fault)
+        ''')
+
+    def test_other_group_is_detected_after_its_arrival_and_until_it_leaves(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=3}},repeats=1}},true)
+          first=g; other=Runtime.New(); f2=make(40,true); template(f2); f2.rally={50,0,50}
+          assert(other:Configure(1,f2)); second=other.current[1]
+          other:SavePlans(second,{{items={{blueprint='tank',count=3}},repeats=1}},true); second.route=first.route
+          a=build(root,101); b=build(f2,201); a.pos={40,0,40}; b.pos={30,0,20}
+          function GetUnitsInRect(x1,z1,x2,z2)
+            local found={}; for _,u in ipairs({a,b}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(found,u) end
+            end; return found
+          end
+          now=30; rt:Tick(); other:Tick(); assert(table.getn(calls)==1)
+          drive(a); now=31; rt:Tick(); assert(first.units[1].staged)
+          now=60; other:Tick(); assert(table.getn(calls)==1 and not second.units[1].stage)
+          a.pos={100,0,100}; now=90; other:Tick()
+          assert(table.getn(calls)==2 and second.units[1].stage and not second.fault)
+        ''')
+
+    def test_small_air_drift_does_not_release_arrived_member(self):
+        self.runlua('''setup(); a=build(root,101); a.air=true; a.land=false
+          now=30; rt:Tick(); drive(a); now=34; rt:Tick(); assert(g.units[1].staged)
+          a.pos={60,0,50}; now=35; rt:Tick(); assert(g.released==0 and g.units[1].staged)
+        ''')

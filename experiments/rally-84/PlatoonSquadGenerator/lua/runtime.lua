@@ -265,10 +265,10 @@ local function rallySafety(g,target,radius,units)
     if tick~=queryTick then queryTick=tick; queryCount=0 end
     if queryCount>=MAX_RALLY_QUERIES_PER_TICK then return false,'query_budget' end
     queryCount=queryCount+1
-    -- Narrow guard around the actual rally, not a demand for an empty
-    -- squad-sized circle. Check friendly outsiders, never command them. This
-    -- is not a proof that the formation or its path is unobstructed.
-    local margin=2
+    -- Bounded conservative screening, not an exact formation footprint:
+    -- object bounds and the engine's final slot placement are not known here.
+    -- Only same-army outsiders are screened; never command them.
+    local margin=radius+6
     local ok,near=pcall(function() return GetUnitsInRect(target[1]-margin,target[3]-margin,target[1]+margin,target[3]+margin) end)
     if not ok or (near~=nil and type(near)~='table') then return false,'query_unknown' end
     if near then
@@ -834,6 +834,7 @@ function Methods:Route(g)
     -- the fallback when it is empty.
     local factory=self:FactoryRoute(g)
     if factory and size(factory)>0 then
+        g.seenLiveFactoryRoute=true
         g.nativeRouteCache=self:Copy(factory)
         return factory
     end
@@ -847,6 +848,14 @@ function Methods:Route(g)
         g.nativeRouteCache=self:Copy(obs.route)
         return obs.route
     end
+    -- A fresh explicit empty UI sample is stronger evidence than an old
+    -- inherited unit queue. An unavailable or stale observation is not.
+    if obs and obs.status=='empty'
+        and GetGameTick()-obs.observedTick<=UI_ROUTE_STALE_TICKS then return {} end
+    -- Once a live sim route was observed, a later empty/unreadable queue and
+    -- no fresh UI route are ambiguous. Do not resurrect an older unit route.
+    -- Waiting may delay production when a real route is temporarily invisible.
+    if g.seenLiveFactoryRoute then return {} end
     -- Inherited unit queue (baseline): a snapshot captured at collection time.
     -- Does NOT reflect factory route changes made after the unit rolled off
     -- the pad. Last resort.
@@ -1251,7 +1260,7 @@ function Methods:TickGroup(g)
                     if distance(position(u),e.stage.target)<=((e.stage.radius+3)*(e.stage.radius+3)) then
                         local elapsed=GetGameTick()-e.stage.started
                         local remaining=math.sqrt(distance(position(u),e.stage.target))
-                        e.phase='held'; e.staged=true; e.stage=nil
+                        e.phase='held'; e.staged=true; e.arrivalRadius=e.stage.radius; e.stage=nil
                         assemblyLog(g,'approach_ended','unit='..tostring(u:GetEntityId())..' elapsed='..tostring(elapsed)..' distance='..tostring(remaining))
                         self:Trace(g,'stage_arrived',u)
                     else
@@ -1274,6 +1283,18 @@ function Methods:TickGroup(g)
                         assemblyLog(g,'approach_timeout','unit='..tostring(u:GetEntityId()))
                         self:Trace(g,'stage_timeout_released',u)
                     end
+                end
+            end
+            if keep and e.staged and not e.stage and g.rally then
+                -- Arrival is not permanent. Do not reissue an ambiguous order:
+                -- release severely displaced members, leaving their queue alone.
+                -- The margin permits ordinary local drift; it is not an engine
+                -- contract and needs separate air testing.
+                local limit=math.max(20,(e.arrivalRadius or 5)+10)
+                if distance(position(u),g.rally)>limit*limit then
+                    keep=false; g.released=g.released+1
+                    if g.production and g.production.enabled then g.production.blocked='candidate_released' end
+                    assemblyLog(g,'displaced_release','unit='..tostring(u:GetEntityId()))
                 end
             end
             if keep and e.departed and not e.stage then
@@ -1336,6 +1357,23 @@ function Methods:TickGroup(g)
             return
         end
     end
+    -- Even preassembled members bypassing approach must not bypass this
+    -- bounded world screening. Do not poll a blocked rally every tick.
+    local tick=GetGameTick()
+    if g.dispatchSafetyRetryAt and tick<g.dispatchSafetyRetryAt then return end
+    local radius=stagingRadius(chosen)
+    local safe,reason
+    if radius then safe,reason=rallySafety(g,g.rally,radius,chosen)
+    else safe,reason=false,'unknown_size' end
+    if not safe then
+        g.dispatchSafetyRetryAt=tick+30
+        if not g.lastDispatchSafetyLog or tick-g.lastDispatchSafetyLog>=100 then
+            g.lastDispatchSafetyLog=tick
+            assemblyLog(g,'dispatch_wait','reason='..tostring(reason))
+        end
+        return
+    end
+    g.dispatchSafetyRetryAt=nil
     assemblyLog(g,'composition_ready','units='..tostring(size(chosen)))
     -- No re-check needed: the keep loop above already released any unit whose
     -- queue was not ours. Skipping the check avoids reading the queue twice.
