@@ -90,15 +90,45 @@ class ManagerProductionTests(unittest.TestCase):
         self.runlua("""
           function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
           rt:Tick(); assert(g.production.blocked=='unknown_result' and g.production.issued.tank==2)
+          assert(g.production.uncertainIssued.tank==2 and not g.fault)
           for i=1,200 do now=now+10; rt:Tick() end
           -- The unknown tank obligation remains reserved, but this empty-queue
           -- mock still permits the independently confirmed scout deficit.
           assert(table.getn(orders)==2 and orders[2].bp=='scout')
           assert(g.production.issued.tank==2 and g.production.issued.scout==1)
-          -- Starts consume matching reservations exactly once; mocks cannot
-          -- prove source provenance or native queue completeness.
+          assert(g.production.uncertainIssued.scout==1 and not g.fault)
+          -- Build callbacks have no order provenance; same-type builds cannot
+          -- consume ambiguous reservations or silently release the duplicate guard.
           a=build(root,101); b=build(root,102); c=build(root,103,'scout')
-          assert(g.production.issued.tank==0 and g.production.issued.scout==0)
+          assert(g.production.issued.tank==2 and g.production.issued.scout==1)
+          assert(g.production.uncertainIssued.tank==2 and g.production.uncertainIssued.scout==1)
+        """)
+
+    def test_nil_result_retains_blueprint_reservation_without_hidden_fault(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick()
+          assert(g.production.blocked=='unknown_result')
+          assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          assert(g.production.uncertainTypes.tank and not g.fault)
+          assert(table.getn(orders)==1)
+        """)
+
+    def test_lost_unknown_unit_does_not_release_reservation_or_duplicate_request(self):
+        self.prepare()
+        self.runlua("""
+          rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.issued.tank==1 and g.production.uncertainIssued.tank==1)
+          unit=build(root,101); unit.pos={50,0,50}
+          assert(table.getn(g.units)==1 and g.production.issued.tank==1)
+          unit.q={{commandType=10,x=333,z=333}}
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(table.getn(g.units)==0)
+          assert(g.production.issued.tank==1 and g.production.uncertainIssued.tank==1)
+          assert(table.getn(orders)==1 and g.production.blocked=='unknown_result')
+          assert(not g.fault)
         """)
 
     def test_18_of_20_and_19_of_20_keep_per_type_reservations_without_repeats(self):
@@ -108,20 +138,21 @@ class ManagerProductionTests(unittest.TestCase):
           function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
           rt:Tick(); assert(table.getn(orders)==1 and orders[1].count==20)
           for i=1,18 do local u=build(root,200+i); u.pos={50,0,50} end
-          assert(table.getn(g.units)==18 and g.production.issued.tank==2)
+          assert(table.getn(g.units)==18 and g.production.issued.tank==20)
+          assert(g.production.uncertainIssued.tank==20)
           for i=1,100 do now=now+10; rt:Tick() end
-          assert(table.getn(orders)==1 and g.production.issued.tank==2)
+          assert(table.getn(orders)==1 and g.production.issued.tank==20)
           local last=build(root,219); last.pos={50,0,50}
-          assert(table.getn(g.units)==19 and g.production.issued.tank==1)
+          assert(table.getn(g.units)==19 and g.production.issued.tank==20)
           for i=1,100 do now=now+10; rt:Tick() end
-          assert(table.getn(orders)==1 and g.production.issued.tank==1)
-          -- Exact manual release removes this member; a measured one-unit
-          -- deficit may be requested once without retiring the old reservation.
+          assert(table.getn(orders)==1 and g.production.issued.tank==20)
+          -- Excluding a same-blueprint build is not proof that the unknown native
+          -- order disappeared. Keep the full reservation; do not reorder.
           local victim=g.units[1].object; victim.q={{commandType=10,x=333,z=333}}
           local before=table.getn(cleared)
-          rt:Tick(); assert(table.getn(orders)==2 and orders[2].count==1)
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==1 and g.production.issued.tank==20)
           assert(victim.q[1].commandType==10 and table.getn(cleared)==before)
-          assert(g.production.issued.tank==2)
         ''')
 
     def test_native_handle_timeout_keeps_its_type_reserved_but_allows_other_type(self):
@@ -131,6 +162,7 @@ class ManagerProductionTests(unittest.TestCase):
           now=30010; rt:Tick()
           assert(g.production.blocked=='unknown_result')
           assert(g.production.issued.tank==2 and g.production.issued.scout==1)
+          assert(g.production.uncertainIssued.tank==2)
           assert(table.getn(orders)==2 and orders[2].bp=='scout')
         ''')
 
@@ -138,7 +170,8 @@ class ManagerProductionTests(unittest.TestCase):
         self.prepare()
         self.runlua("""
           function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
-          rt:Tick(); a=build(root,101); assert(table.getn(g.units)==1 and g.production.issued.tank==1)
+          rt:Tick(); a=build(root,101); assert(table.getn(g.units)==1 and g.production.issued.tank==2)
+          assert(g.production.uncertainIssued.tank==2)
           request('production_disable'); assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
           assert(request('production_enable',{nativeRepeat=false,resolveLock=true}).key=='production_started')
           assert(table.getn(g.units)==1 and g.units[1].object==a)

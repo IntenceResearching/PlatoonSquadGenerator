@@ -645,6 +645,7 @@ function Methods:Fail(g, reason)
     g.paused = true
     WARN('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' fault=' .. tostring(reason))
 end
+local markUncertainReservations
 function Methods:GuardValid(rec)
     local g, f = rec.group, rec.object
     if rec.retired or not g.enabled or not own(g.root, g.army) or not own(f, g.army) then return false end
@@ -670,7 +671,7 @@ function Methods:Install(g, f, automatic)
     table.insert(g.factories, rec)
     if rec.watched then return true end
     rec.watched=true
-    local function safe(fn)
+    local function safe(fn, settlePendingAfterRetire)
         return function(a, b)
             local g=rec.group
             -- Native callback APIs do not expose removal. A retired helper's
@@ -684,7 +685,13 @@ function Methods:Install(g, f, automatic)
                 or (g.fault and not currentPending) or self.bindings[f] ~= rec then return end
             local ok, err = pcall(function()
                 if rec.automatic and not rec.retired and not rec.upgradePending and not rec.upgradeWaiting
-                    and not self:GuardValid(rec) then self:RetireHelper(g,rec); return end
+                    and not self:GuardValid(rec) then
+                    self:RetireHelper(g,rec)
+                    -- A Guard change retires future starts, but the exact build
+                    -- already observed by this watcher must still settle. Keep
+                    -- its matching built/failed callback alive, then allow rebind.
+                    if not (settlePendingAfterRetire and currentPending) then return end
+                end
                 fn(a,b)
                 if rec.retired and rec.pending==nil and g.retiredWatchers then g.retiredWatchers[rec]=nil end
                 local okDead,dead=pcall(function() return rec.object.Dead end)
@@ -715,15 +722,23 @@ function Methods:Install(g, f, automatic)
         local p=g.production
         if p then
             local bp=u:GetBlueprint().BlueprintId
-            if (p.issued[bp] or 0)>0 then
-                p.issued[bp]=p.issued[bp]-1
-                if p.issued[bp]==0 then p.uncertainTypes[bp]=nil end
+            local reserved=p.issued[bp] or 0
+            local uncertain=p.uncertainIssued and (p.uncertainIssued[bp] or 0) or 0
+            -- A build-start callback has no order provenance. Never let an
+            -- ambiguous same-blueprint build consume the part of a reservation
+            -- whose native IssueBuildFactory result was unknown.
+            if reserved>uncertain then
+                p.issued[bp]=reserved-1
+                if p.issued[bp]==0 then
+                    p.uncertainTypes[bp]=nil
+                    if p.uncertainIssued then p.uncertainIssued[bp]=nil end
+                end
             end
-            -- A matching start from a currently connected producer is valid
-            -- evidence regardless of who queued it. The callback establishes
-            -- identity and generation; queue provenance is not available.
-            -- Count it once as active rather than freezing all production as
-            -- "unattributed" or issuing a duplicate of the same blueprint.
+            -- A matching start from a connected producer can satisfy only a
+            -- non-ambiguous reservation. Callback identity does not establish
+            -- who queued it, so uncertain counts stay reserved even when a
+            -- same-blueprint manual build starts and is later excluded.
+            -- Track the actual object as active without spending that lock.
             if self:Wanted(g,bp) then
                 if p.active[u]==nil then p.activeOrder=p.activeOrder or {}; table.insert(p.activeOrder,u) end
                 p.active[u]=bp
@@ -794,7 +809,7 @@ function Methods:Install(g, f, automatic)
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
             phase='exit', tick=GetGameTick(),memberActive=true})
         self:Trace(g,'collected_waiting_exit',u)
-    end), categories.ALLUNITS)
+    end, true), categories.ALLUNITS)
     local invalidate = safe(function(source)
         if not rawequal(source, f) then error('factory_identity_unknown') end
         if rec.upgradeWaiting then return end
@@ -821,10 +836,12 @@ function Methods:Install(g, f, automatic)
             if p.blocked=='build_cancelled' then p.blocked=nil; p.status='ready' end
         elseif p and p.enabled then
             -- Missing identity is not proof that any particular reservation
-            -- vanished. Preserve the ledger and require explicit resolution.
+            -- vanished. Preserve and mark the ledger ambiguous; a later
+            -- same-blueprint callback cannot infer its missing provenance.
+            for bp,n in pairs(p.issued or {}) do if n>0 then markUncertainReservations(p,bp) end end
             p.blocked='unknown_result'
         end
-    end), 'OnFailedToBuild')
+    end, true), 'OnFailedToBuild')
     f:AddUnitCallback(invalidate, 'OnKilled')
     f:AddUnitCallback(invalidate, 'OnGiven')
     f:AddUnitCallback(invalidate, 'OnCaptured')
@@ -1594,7 +1611,7 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
     for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
     if resolveLock then self.productionLocks[g.root]=nil end
     g.production={enabled=true,issued={},issuedAt={},active={},
-        uncertainTypes={},activeOrder={},nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
+        uncertainTypes={},uncertainIssued={},activeOrder={},nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1
     return Msg('production_started')
 end
@@ -1612,6 +1629,17 @@ end
 -- 'unknown_result' is NOT here: it is re-evaluated every tick and clears as soon
 -- as the ledger drains (see ProductionTick).
 local STICKY = { unattributed_build=true, build_cancelled=true }
+markUncertainReservations=function(p,bp,count)
+    if bp==nil then return end
+    p.uncertainTypes=p.uncertainTypes or {}
+    p.uncertainIssued=p.uncertainIssued or {}
+    local issued=math.max(0,p.issued[bp] or 0)
+    local already=math.max(0,p.uncertainIssued[bp] or 0)
+    local unmarked=math.max(0,issued-already)
+    local mark=count==nil and unmarked or math.min(unmarked,math.max(0,count))
+    if mark>0 then p.uncertainIssued[bp]=already+mark end
+    if (p.uncertainIssued[bp] or 0)>0 then p.uncertainTypes[bp]=true end
+end
 function Methods:ClearProductionBlock(g, cause)
     local p = g.production
     if not p or not p.blocked then return false end
@@ -1833,8 +1861,7 @@ function Methods:ProductionTick(g)
         end
         if stillPending and expired then
             p.blocked='unknown_result'; p.status=p.blocked
-            p.uncertainTypes=p.uncertainTypes or {}
-            for bp,n in pairs(p.issued) do if n>0 then p.uncertainTypes[bp]=true end end
+            for bp,n in pairs(p.issued) do if n>0 then markUncertainReservations(p,bp) end end
             -- Preserve every reservation, but keep evaluating other blueprint
             -- deficits after the normal empty-queue preflight.
         elseif not stillPending then
@@ -1852,8 +1879,7 @@ function Methods:ProductionTick(g)
             end
             self:Trace(g,'production_handle_timeout',g.root)
             p.handleTimeout=(p.handleTimeout or 0)+1
-            p.uncertainTypes=p.uncertainTypes or {}
-            if p.waitingBlueprint then p.uncertainTypes[p.waitingBlueprint]=true end
+            if p.waitingBlueprint then markUncertainReservations(p,p.waitingBlueprint) end
             p.blocked='unknown_result'; p.status=p.blocked
             p.waiting=nil; p.waitingBlueprint=nil
         else
@@ -1897,7 +1923,7 @@ function Methods:ProductionTick(g)
                     self:Trace(g,'production_issue_expired',g.root)
                     p.expiredTypes[bp]=true
                 end
-                p.uncertainTypes=p.uncertainTypes or {}; p.uncertainTypes[bp]=true
+                markUncertainReservations(p,bp)
                 p.blocked='unknown_result'; p.status=p.blocked
             end
             counts[bp]=(counts[bp] or 0)+n
@@ -1944,11 +1970,10 @@ function Methods:ProductionTick(g)
             end
             if not ok or not handle or handle==0 then
                 -- Nil/zero/exception is not proof of rejection. Preserve this
-                -- type's reservation permanently until a confirming callback
-                -- or explicit user risk override; later safe deficits of other
-                -- types may still be considered on a future scheduler tick.
-                p.uncertainTypes=p.uncertainTypes or {}
-                p.uncertainTypes[bp]=true
+                -- type's reservation until explicit user risk override: build
+                -- callbacks have no order identity and cannot confirm which
+                -- native request they settle. Other safe types may still proceed.
+                markUncertainReservations(p,item.blueprint,n)
                 p.blocked='unknown_result'; p.status=p.blocked; return
             end
             p.waiting=handle; p.waitingBlueprint=item.blueprint
@@ -2126,7 +2151,12 @@ function Methods:Tick()
         local g=self.groups[self.productionCursor]
         if g.production and g.production.enabled then
             local ok=pcall(function() self:ProductionTick(g) end)
-            if not ok then g.production.blocked='unknown_result'; g.production.status='unknown_result' end
+            if not ok then
+                for bp,n in pairs(g.production.issued or {}) do
+                    if n>0 then markUncertainReservations(g.production,bp) end
+                end
+                g.production.blocked='unknown_result'; g.production.status='unknown_result'
+            end
             break
         end
     end

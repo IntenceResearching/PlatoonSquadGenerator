@@ -223,6 +223,21 @@ class ManagerGuardTests(unittest.TestCase):
         self.assertTrue(self.ev('unit.q==unitQueue'))
         self.assertEqual(self.ev('table.getn(cleared)'), 0)
 
+    def test_build_completion_after_guard_change_settles_and_allows_rebind(self):
+        self.prepare()
+        self.runlua('''
+          a=helper(11); rt:Tick(); pending=make(113,false)
+          a:Event('start',pending); assert(rt.bindings[a].pending==pending)
+          a.guard=nil; pending.fraction=1; a:Event('built',pending)
+          assert(not g.fault and rt.bindings[a].pending==nil)
+          assert(rt.bindings[a].retired and table.getn(g.units)==1)
+          assert(g.units[1].object==pending and table.getn(g.factories)==1)
+          a.guard=root; rt:Tick()
+          assert(rt.bindings[a] and not rt.bindings[a].retired)
+          assert(table.getn(g.factories)==2 and table.getn(a.callbacks.built)==1)
+        ''')
+        self.assertEqual(self.ev('table.getn(cleared)'), 0)
+
     def test_helper_rebind_waits_for_exact_inflight_build_callback(self):
         self.prepare()
         self.runlua('''
