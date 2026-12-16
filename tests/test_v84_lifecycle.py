@@ -329,3 +329,68 @@ class V84ProductionLifecycleTests(production_tests.ManagerProductionTests):
           assert(not rt.possibleUpgradeLocks[helper]); now=110; rt:Tick()
           assert(table.getn(orders)==1)
         ''')
+
+    def test_lost_root_group_remains_visible_read_only_and_removable(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); local old=root; local id=g.id; local revision=g.revision
+          -- Simulate a handle throwing before the Dead flag has propagated.
+          old.Dead=false
+          function old:GetEntityId() error('destroyed') end
+          function old:GetBlueprint() error('destroyed') end
+          function old:GetArmy() error('destroyed') end
+          function old:GetPosition() error('destroyed') end
+          function old:GetCommandQueue() error('destroyed') end
+          local groups=rt:Groups(1); assert(table.getn(groups)==1)
+          assert(groups[1].id==id and groups[1].rootLost and groups[1].status=='fault')
+          assert(groups[1].rootEntityId==10 and groups[1].rootBlueprintId=='factory')
+          assert(table.getn(rt:Groups(2))==0 and table.getn(rt:Counters(1))==0)
+          assert(rt:Action(2,'group_open',{},nil,{groupId=id}).key=='group_unavailable')
+          assert(rt:Action(1,'group_open',{},nil,{groupId=id}).key=='opened')
+          local snap=rt:Snapshot(1,id)
+          assert(snap.id==id and snap.revision==revision and snap.rootLost and snap.state=='fault')
+          assert(rt:Action(1,'plans_delete',{},nil,{groupId=id,expectedRevision=revision}).key=='group_unavailable')
+          assert(rt:Action(1,'move',{}, {300,0,300}).key=='group_unavailable')
+          assert(rt:Action(1,'power',{}).key=='group_unavailable')
+          assert(rt:Action(1,'disable',{},nil,{groupId=id,expectedRevision=revision}).key=='m09')
+          assert(table.getn(rt:Groups(1))==0 and rt.productionLocks[old] and table.getn(orders)==1)
+          assert(rt:Snapshot(1).state=='none' and not rt.current[1])
+        ''')
+
+    def test_service_publishes_lost_group_then_removes_it_without_status_failure(self):
+        from pathlib import Path
+        service = Path(__file__).resolve().parents[1] / 'mods/current/PlatoonSquadGenerator/lua/service.lua'
+        self.lua.execute(service.read_text())
+        self.runlua('''
+          Request(Runtime,1,'configure',{root})
+          local id=Sync.SquadAssemblyPlaytest.armies[1].snapshot.id
+          local revision=Sync.SquadAssemblyPlaytest.armies[1].snapshot.revision
+          root.Dead=false
+          function root:GetArmy() error('destroyed') end
+          function root:GetEntityId() error('destroyed') end
+          function root:GetBlueprint() error('destroyed') end
+          Request(Runtime,1,'group_open',{},nil,{groupId=id})
+          local publication=Sync.SquadAssemblyPlaytest.armies[1]
+          assert(publication.message.key=='opened' and publication.snapshot.id==id)
+          assert(publication.snapshot.rootLost and publication.groups[1].rootLost)
+          Request(Runtime,1,'disable',{},nil,{groupId=id,expectedRevision=revision})
+          publication=Sync.SquadAssemblyPlaytest.armies[1]
+          assert(publication.message.key=='m09' and publication.snapshot.state=='none')
+          assert(table.getn(publication.groups)==0 and table.getn(calls)==0 and table.getn(cleared)==0)
+        ''')
+
+    def test_repeated_lost_root_teardown_frees_active_group_slots(self):
+        self.runlua('''
+          -- The initial setup group is also retired; no production is started.
+          assert(rt:Action(1,'disable',{},nil,{groupId=g.id}).key=='m09')
+          for i=1,270 do
+            local f=make(1000+i,true); template(f)
+            assert(rt:Configure(1,f).key=='m05')
+            local lost=rt.current[1]; f.Dead=true
+            local rows=rt:Groups(1); assert(table.getn(rows)==1 and rows[1].rootLost)
+            assert(rt:Action(1,'group_open',{},nil,{groupId=lost.id}).key=='opened')
+            assert(rt:Action(1,'disable',{},nil,{groupId=lost.id,expectedRevision=lost.revision}).key=='m09')
+            assert(table.getn(rt.groups)==0 and not rt.current[1])
+          end
+          assert(table.getn(calls)==0 and table.getn(cleared)==0)
+        ''')

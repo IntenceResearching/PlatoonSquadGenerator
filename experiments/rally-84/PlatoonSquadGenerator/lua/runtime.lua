@@ -6,6 +6,22 @@ local Methods = {}
 Methods.__index = Methods
 local function size(t) return table.getn(t) end
 local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
+-- A destroyed engine handle can throw even before Dead becomes observable.
+local function rootOwned(g,army)
+    local ok,owned=pcall(function()
+        if not own(g.root,army) then return false end
+        local id,bp=g.root:GetEntityId(),g.root:GetBlueprint()
+        return type(id)=='number' and type(bp)=='table'
+    end)
+    return ok and owned==true
+end
+local function rememberRoot(g,unit)
+    local ok,id,bp=pcall(function() return unit:GetEntityId(),unit:GetBlueprint() end)
+    if not ok or type(id)~='number' or type(bp)~='table' or type(bp.BlueprintId)~='string' then return end
+    local hash=type(bp.CategoriesHash)=='table' and bp.CategoriesHash or {}
+    g.rootIdentity={id=id,blueprint=bp.BlueprintId,
+        tier=hash.EXPERIMENTAL and 'EXP' or hash.TECH3 and 'T3' or hash.TECH2 and 'T2' or 'T1'}
+end
 local function factory(u) return EntityCategoryContains(categories.FACTORY, u) end
 -- Automatic Guard enrollment is conservative: do not infer that a mobile or
 -- non-structure unit independently produces units merely from a FACTORY tag.
@@ -1173,6 +1189,7 @@ function Methods:Configure(army, f)
         required={}, template=template, units={}, factories={}, route={},
         sent=0, released=0, skipped=0, formation='GrowthFormation',
         cycleList=true, completed=false, revision=1}
+    rememberRoot(g,f)
     g.plans={}
     if size(template)>0 then g.plans={{items=template,repeats=1,formation=g.formation}} end
     g.planIndex=1; g.planRepeat=1
@@ -1242,6 +1259,7 @@ function Methods:FinishFactoryUpgrade(g)
     for i=size(g.factories),1,-1 do if g.factories[i]==rec then table.remove(g.factories,i) end end
     if isRoot then
         g.root=new
+        rememberRoot(g,new)
         if self.productionLocks[old] then
             self.productionLocks[new]=self.productionLocks[old]
             self.productionLocks[old]=nil
@@ -2095,7 +2113,7 @@ end
 function Methods:FindGroup(army,id,allowLostRoot)
     if type(id)~='number' or id~=math.floor(id) then return nil end
     for _,g in ipairs(self.groups) do
-        if g.id==id and g.army==army and g.enabled and (allowLostRoot or own(g.root,army)) then return g end
+        if g.id==id and g.army==army and g.enabled and (allowLostRoot or rootOwned(g,army)) then return g end
     end
 end
 function Methods:ClearSquads(g)
@@ -2212,7 +2230,7 @@ function Methods:Action(army, action, units, point, data)
     if data.groupId~=nil then
         -- Teardown is safe even after the root dies or changes owner. All
         -- other addressed operations still require the live original owner.
-        addressed=self:FindGroup(army,data.groupId,action=='disable' or action=='production_disable')
+        addressed=self:FindGroup(army,data.groupId,action=='disable' or action=='production_disable' or action=='group_open')
         if not addressed then return Msg('group_unavailable') end
         if data.expectedRevision~=nil and data.expectedRevision~=addressed.revision then return Msg('revision_conflict') end
     end
@@ -2285,6 +2303,7 @@ function Methods:Action(army, action, units, point, data)
         end
         local current=self.current[army]
         if not current or not current.enabled then return Msg('m07') end
+        if not rootOwned(current,army) then return Msg('group_unavailable') end
         if current.fault then return Msg('fault',{current.fault}) end
         if current.completed then return Msg('restart_unavailable') end
         current.paused=not current.paused
@@ -2303,6 +2322,7 @@ function Methods:Action(army, action, units, point, data)
     end
     local g = addressed or self.current[army]
     if not g or not g.enabled then return Msg('m08') end
+    if action~='disable' and not rootOwned(g,army) then return Msg('group_unavailable') end
     if action == 'disable' then
         if g.production then g.production.enabled=false; g.production.status='off' end
         self:UnblockAll(g)
@@ -2337,6 +2357,7 @@ function Methods:Action(army, action, units, point, data)
         end
         g.factories={}
         for i=size(self.groups),1,-1 do if rawequal(self.groups[i],g) then table.remove(self.groups,i) end end
+        if rawequal(self.current[army],g) and not rootOwned(g,army) then self.current[army]=nil end
         return Msg('m09')
     end
     if action=='repair' then
@@ -2505,10 +2526,21 @@ function Methods:Metrics(g)
 end
 function Methods:Snapshot(army,groupId)
     local g=self.current[army]
-    if groupId~=nil then g=self:FindGroup(army,groupId) end
+    if groupId~=nil then g=self:FindGroup(army,groupId,true) end
     local scan=self:AutoScanState()
     local scanStatus=not scan.enabled and 'off' or scan.exhausted and 'limit' or 'on'
     if not g then return {state='none',step='step_configure',route={},items={},autoScan=scanStatus} end
+    if g.enabled and not rootOwned(g,army) then
+        -- Read-only tombstone: no methods called on the destroyed or captured
+        -- root or on its former units. Only group_open/disable are accepted.
+        return {id=g.id,revision=g.revision,tick=GetGameTick(),rootLost=true,
+            state='fault',step='step_fault',fault=g.fault or 'root_unavailable',
+            entityId=0,root={0,0,0},height=7,autoScan=scanStatus,
+            route={},sharedRoute={},items={},catalogue={},plans={},
+            factories=0,sent=g.sent,released=g.released,skipped=g.skipped,
+            production={enabled=false,status='off'},diagnosticUnits={},
+            nativeRoute={status='waiting',route={},canIntercept=false}}
+    end
     local step='step_running'
     if not g.enabled then step='step_configure'
     elseif g.fault then step='step_fault'
@@ -2568,7 +2600,13 @@ end
 function Methods:Groups(army)
     local out={}
     for _,g in ipairs(self.groups) do
-        if g.army==army and g.enabled and own(g.root,army) then
+        if g.army==army and g.enabled and not rootOwned(g,army) then
+            local identity=g.rootIdentity or {}
+            table.insert(out,{id=g.id,revision=g.revision,rootLost=true,status='fault',
+                rootEntityId=identity.id or 0,rootBlueprintId=identity.blueprint or '',
+                rootTier=identity.tier or '?',factories={},assistants=0,
+                squads=size(g.pendingPlans or g.plans),sent=g.sent})
+        elseif g.army==army and g.enabled and rootOwned(g,army) then
             local factories={}
             for _,rec in ipairs(g.factories) do
                 if own(rec.object,army) then
@@ -2606,7 +2644,7 @@ end
 function Methods:Counters(army)
     local counters={}
     for _,g in ipairs(self.groups) do
-        if g.army==army and g.enabled and own(g.root,army) then
+        if g.army==army and g.enabled and rootOwned(g,army) then
             local okEid, eid = pcall(function() return g.root:GetEntityId() end)
             local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
             if not okEid or not okBp or not bp then
