@@ -394,3 +394,105 @@ class V84ProductionLifecycleTests(production_tests.ManagerProductionTests):
           end
           assert(table.getn(calls)==0 and table.getn(cleared)==0)
         ''')
+
+    def test_parallel_build_callbacks_do_not_lose_active_commitment_to_gc(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); assert(table.getn(orders)==1 and orders[1].count==2)
+          a=make(101,false); a.fraction=0.5; root:Event('start',a)
+          b=make(102,false); b.fraction=0.5; root:Event('start',b)
+          assert(g.production.issued.tank==0 and g.production.active[a] and g.production.active[b])
+          local weak=setmetatable({a},{__mode='v'}); a=nil
+          collectgarbage('collect'); collectgarbage('collect')
+          assert(weak[1] and g.production.active[weak[1]]=='tank')
+          b.fraction=1; root:Event('built',b); handles[1].done=true
+          now=30; rt:Tick(); assert(table.getn(orders)==1 and not g.fault)
+          -- An observed death, unlike GC or an empty queue, opens one deficit.
+          weak[1].Dead=true; now=40; rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==1)
+        ''')
+
+    def test_retired_production_lock_survives_gc_but_observed_death_releases_it(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          rt:Tick(); a=make(101,false); a.fraction=0.5; root:Event('start',a)
+          handles[1].done=true; local lock=g.production; local weak=setmetatable({a},{__mode='v'})
+          assert(lock.active[a]=='tank' and lock.issued.tank==0)
+          assert(rt:Action(1,'disable',{},nil,{groupId=g.id}).key=='m09')
+          a=nil; collectgarbage('collect'); collectgarbage('collect')
+          assert(weak[1] and lock.active[weak[1]]=='tank')
+          template(root); assert(rt:Configure(1,root).key=='m05'); g=rt.current[1]; root.q={}
+          function root:GetNumBuildOrders() return table.getn(self.q) end
+          assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          weak[1].Dead=true
+          assert(request('production_enable',{nativeRepeat=false}).key=='production_started')
+          assert(next(lock.active)==nil and table.getn(orders)==1)
+        ''')
+
+    def test_retired_active_with_unreadable_death_stays_unresolved(self):
+        self.prepare()
+        self.runlua('''
+          local active=setmetatable({}, {__index=function(_,key) if key=='Dead' then error('unavailable') end end})
+          rt.productionLocks[root]={issued={},active={[active]='tank'}}
+          request('production_disable')
+          assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          assert(rt.productionLocks[root].active[active]=='tank' and table.getn(orders)==0)
+        ''')
+
+    def test_overlapping_observed_builds_settle_by_unit_in_either_order(self):
+        for order in ('ab', 'ba'):
+            with self.subTest(order=order):
+                self.setUp(); self.prepare()
+                self.lua.globals().completionOrder=order
+                self.runlua('''
+                  rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+                  rt:Tick(); a=make(101,false); b=make(102,false)
+                  a.fraction=0.5; b.fraction=0.5; root:Event('start',a); root:Event('start',b)
+                  root:Event('start',a) -- delayed duplicate of the first callback
+                  assert(rt.bindings[root].pending==b and g.production.issued.tank==0)
+                  a.fraction=1; b.fraction=1
+                  if completionOrder=='ab' then root:Event('built',a); root:Event('built',b)
+                  else root:Event('built',b); root:Event('built',a) end
+                  assert(not g.fault and next(g.production.active)==nil and table.getn(g.units)==2)
+                  handles[1].done=true; now=30; rt:Tick()
+                  assert(table.getn(orders)==1 and not g.fault)
+                ''')
+
+    def test_forwarded_duplicate_start_does_not_debit_a_second_reservation(self):
+        self.prepare()
+        self.runlua('''
+          helper=make(44,true); helper.guard=root; assert(rt:Install(g,helper))
+          rt:Tick(); a=make(101,false); a.fraction=0.5
+          root:Event('start',a); helper:Event('start',a)
+          assert(g.production.issued.tank==1 and g.production.active[a]=='tank')
+          assert(not rt.bindings[helper].pending and not g.fault)
+          a.fraction=1; helper:Event('built',a) -- forwarded, not the owning producer
+          assert(g.production.active[a]=='tank' and table.getn(g.units)==0)
+          root:Event('built',a)
+          assert(not g.production.active[a] and table.getn(g.units)==1 and not g.fault)
+        ''')
+
+    def test_overlapping_started_unit_is_not_collected_after_squad_clear(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); a=make(101,false); b=make(102,false)
+          root:Event('start',a); root:Event('start',b)
+          assert(request('squads_clear').key=='squads_cleared')
+          rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          root:Event('built',a); root:Event('built',b)
+          assert(next(g.production.active)==nil and table.getn(g.units)==0 and not g.fault)
+        ''')
+
+    def test_duplicate_finished_callbacks_do_not_disrupt_a_new_pending_build(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); a=make(101,false); b=make(102,false)
+          root:Event('start',a); root:Event('built',a)
+          root:Event('start',b); root:Event('built',a); root:Event('start',a)
+          assert(not g.fault and rt.bindings[root].pending==b)
+          assert(g.production.active[b]=='tank' and g.production.issued.tank==0)
+          root:Event('built',b)
+          assert(not g.fault and table.getn(g.units)==2 and next(g.production.active)==nil)
+        ''')

@@ -778,7 +778,11 @@ function Methods:Install(g, f, automatic)
         local g=rec.group
         if not rawequal(source, f) or not self:GuardValid(rec) then error('factory_changed') end
         if not own(u, g.army) then error('build_owner_unknown') end
-        if rawequal(rec.pending,u) then return end
+        if self.seen[u] then return end
+        local p=g.production
+        -- The same start may be forwarded or repeated after another start.
+        -- An already-accounted object must never debit a second reservation.
+        if rawequal(rec.pending,u) or (p and p.active and p.active[u]) then return end
         local previousPending=rec.pending
         rec.pending = u; rec.collectPending=true
         -- A factory-shaped result may be an in-place upgrade. Its build-start
@@ -791,11 +795,11 @@ function Methods:Install(g, f, automatic)
             self:Trace(g,'factory_upgrade_candidate',u)
             return
         end
-        local p=g.production
         if p then
             local bp=u:GetBlueprint().BlueprintId
             if (p.issued[bp] or 0)>0 then
                 p.issued[bp]=p.issued[bp]-1; p.active[u]=bp
+                p.activeProducer=p.activeProducer or {}; p.activeProducer[u]=f
                 if p.retired then rec.collectPending=false end
             elseif p.enabled then p.blocked='unattributed_build' end
         end
@@ -805,16 +809,25 @@ function Methods:Install(g, f, automatic)
     f:AddOnUnitBuiltCallback(safe(function(source, u)
         local g=rec.group
         if not rawequal(source,f) then error('factory_changed') end
+        if self.seen[u] then return end
         -- FAF can change the Guard relationship as part of an upgrade. The
         -- paired factory result still needs validation below; do not discard
         -- its completion just because Guard has changed in the meantime.
         if not rec.upgradePending and not self:GuardValid(rec) then error('factory_changed') end
         if rec.upgradePending and not own(f,g.army) then error('factory_changed') end
-        -- An in-progress build at enrollment was never observed: do not claim it.
-        if not rec.pending then g.skipped = g.skipped + 1; return end
-        if not rawequal(rec.pending, u) then error('build_pair_mismatch') end
-        rec.pending = nil
-        if rawequal(rec.upgradePending,u) then
+        -- A known ledger object can complete after a later start superseded
+        -- rec.pending. Match only the exact object and its original producer;
+        -- an unseen pre-enrollment build remains unclaimable.
+        local p=g.production
+        local latest=rawequal(rec.pending,u)
+        local older=p and p.active and p.active[u] and p.activeProducer
+            and rawequal(p.activeProducer[u],f)
+        if not latest and not older then
+            if not rec.pending then g.skipped=g.skipped+1; return end
+            error('build_pair_mismatch')
+        end
+        if latest then rec.pending=nil end
+        if latest and rawequal(rec.upgradePending,u) then
             self:UpgradeDiagnostic(g,'upgrade_complete',f,u,nil)
             rec.upgradePending=nil; rec.collectPending=nil
             local ok,upgrading=pcall(function() return f:IsUnitState('Upgrading') end)
@@ -834,10 +847,12 @@ function Methods:Install(g, f, automatic)
             end
             return
         end
-        local collect=rec.collectPending~=false; rec.collectPending=nil
-        local p=g.production
+        local collect
+        if latest then collect=rec.collectPending~=false; rec.collectPending=nil
+        else collect=not p.retired end
         if p and p.active[u] then
             p.active[u]=nil
+            if p.activeProducer then p.activeProducer[u]=nil end
             if not own(u,g.army) or u:GetFractionComplete()~=1 then p.blocked='build_cancelled' end
         end
         if not collect then g.skipped=g.skipped+1; return end
@@ -1686,7 +1701,17 @@ local function unresolvedProductionLock(lock)
     if not lock then return false end
     if lock.blocked~=nil then return true end
     for _,n in pairs(lock.issued or {}) do if n>0 then return true end end
-    for _ in pairs(lock.active or {}) do return true end
+    local activeUnresolved=false
+    for unit in pairs(lock.active or {}) do
+        -- Positive destruction is enough to drop this exact active object.
+        -- Errors, missing fields and living units stay unresolved; never use
+        -- garbage collection or an empty queue as evidence of completion.
+        local ok,dead=pcall(function() return unit.Dead end)
+        if ok and dead==true then
+            lock.active[unit]=nil; if lock.activeProducer then lock.activeProducer[unit]=nil end
+        else activeUnresolved=true end
+    end
+    if activeUnresolved then return true end
     if lock.waiting then
         if not IsCommandDone then return true end
         local ok,done=pcall(IsCommandDone,lock.waiting)
@@ -1738,7 +1763,9 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
         self.possibleUpgradeLocks[g.root]=nil
         for _,rec in ipairs(g.factories or {}) do self.possibleUpgradeLocks[rec.object]=nil end
     end
-    g.production={enabled=true,issued={},issuedAt={},active=setmetatable({}, {__mode='k'}),
+    -- Live reservations must not disappear according to Lua GC timing: a
+    -- callback race can remove every other Lua reference before completion.
+    g.production={enabled=true,issued={},issuedAt={},active={},activeProducer={},
         nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1
     return Msg('production_started')
@@ -1838,7 +1865,7 @@ function Methods:ProductionTick(g)
         for _,n in pairs(p.issued) do if n>0 then outstanding=true end end
         for unit in pairs(p.active) do
             if own(unit,g.army) then outstanding=true
-            else p.active[unit]=nil; p.lost=(p.lost or 0)+1 end
+            else p.active[unit]=nil; if p.activeProducer then p.activeProducer[unit]=nil end; p.lost=(p.lost or 0)+1 end
         end
         if p.waiting and IsCommandDone then
             local ok,done=pcall(IsCommandDone,p.waiting)
@@ -1975,7 +2002,7 @@ function Methods:ProductionTick(g)
     -- dead/lost object here must not be an error either - it is a deficit.
     for u,bp in pairs(p.active) do
         if own(u,g.army) then counts[bp]=(counts[bp] or 0)+1
-        else p.active[u]=nil; p.lost=(p.lost or 0)+1 end
+        else p.active[u]=nil; if p.activeProducer then p.activeProducer[u]=nil end; p.lost=(p.lost or 0)+1 end
     end
     -- An old reservation is not proof that the engine rejected an order.
     -- Keep it and stop instead of reopening the deficit and risking duplicates.

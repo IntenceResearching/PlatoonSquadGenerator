@@ -170,3 +170,16 @@ Move. При наблюдаемом чужом приказе кандидат �
 проверяет выборку, stale/чужой ID и сценарий ручного Move; реальное поведение
 Maui и очередей движка не проверено. Автоматический безопасный способ, как и
 пересечения независимых подходов, остаётся открытым.
+
+### Production callback accounting
+
+The production ledger keeps strong references to observed active builds instead
+of letting Lua garbage collection decide whether a native commitment exists.
+An exact active object is removed on its completion callback or an observed
+`Dead == true`; a retired lock with an unreadable/live object remains unresolved.
+Known overlapping starts are paired by exact unit and original producer, and
+repeated starts/completions of already-accounted objects do not debit another
+reservation. Clearing squads still prevents these older objects from being
+collected. Mock tests exercise both completion orders, GC, forwarding, clearing,
+retired locks, and explicit death. These defensive cases do not establish that
+FAF actually overlaps or forwards factory callbacks, nor prove game behavior.
