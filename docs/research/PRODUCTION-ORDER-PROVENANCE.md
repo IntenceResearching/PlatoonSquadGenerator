@@ -2,9 +2,11 @@
 
 ## Finding
 
-The repository's FAF source review is pinned to `FAForever/fa` commit
-`c22b0048e8f6ce7672ef9f12e4dcfe01783d68ee`. It does not expose a reliable
-ordinary-factory-order identity that can be joined to a completed unit.
+The repository's primary FAF Lua/API review is pinned to `FAForever/fa` commit
+`c22b0048e8f6ce7672ef9f12e4dcfe01783d68ee`. The public sim-Lua surfaces
+reviewed so far have not established a reliable ordinary-factory-order identity
+that can be joined to a completed unit; the wider alternative search remains
+open.
 
 - `Unit.OnStartBuild(self, built, order)` receives an `order` argument, but the
   public factory callback path calls `DoOnStartBuildCallbacks(built)`: the
@@ -47,27 +49,72 @@ unattributed request. The two-batch mock regression verifies this stop for both
 nil and non-nil handles, and that a second batch proceeds only after explicit
 risk confirmation; it does not claim that FAF has validated the behavior.
 
-## Required engine-side change for automatic safe repetition
+## Additional alternatives checked; investigation remains open
 
-Add a stable production request token allocated before enqueueing, and propagate
-it through the ordinary build lifecycle:
+A request token is one plausible design, not an established sole solution.
+This pass checked several existing FAF/reconstructed-engine signals and found
+one internal relation worth further investigation:
 
-1. `IssueBuildFactory` returns or emits the request token even when its usual
-   return value is nil.
-2. `OnStartBuild` and `OnStopBuild`/failure/cancellation callbacks expose that
-   token (plus producer identity) for each resulting unit/order.
-3. The token remains stable when a Guard helper performs the work, and upgrade
-   transitions explicitly distinguish an upgrade successor from an ordinary
-   mobile build.
-4. The engine signals cancellation/removal of that exact token. An empty or
-   partial visible queue is not a substitute.
+- **Factory task → originating command (RE evidence, not Lua API).** In the
+  [`Draiget/faf-re` reconstruction at
+  `9ac977f`](https://github.com/Draiget/faf-re/tree/9ac977fb45366896bd6cc0d47f92fa23118efee6),
+  [`CFactoryBuildTask`](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.h)
+  is constructed with a `CUnitCommand*` and retains it in a weak `mCommand`
+  field. Its task executes the factory build lifecycle and creates the resulting
+  unit. This is evidence that the native task layer may retain an exact command
+  association; it is not evidence that sim Lua can read the task or join that
+  pointer to a callback's `built` object. The current exposed sim API review has
+  not found a getter for the active factory task or its originating command.
+  This is a concrete alternative to investigate before proposing any new token
+  API.
+- **Guard helpers.** Public Guard methods expose current graph membership; the
+  RE task structure also has a `mRallyPointUnit` alongside `mCommand`. Neither
+  reviewed interface exposes to Lua which root order a helper's active build
+  task is executing. Whether the internal command pointer remains the same
+  across root/helper work needs source and runtime confirmation.
+- **Upgrade.** `OnStartBuild(self, built, order)` distinguishes the special
+  `Upgrade` operation and its successor. It is useful for detecting producer
+  replacement, but ordinary factory builds carry an operation kind such as
+  `FactoryBuild`, not a per-order identifier. Upgrade evidence therefore does
+  not settle a mobile-unit reservation.
+- **IssueBuildFactory handle.** The [public FAF annotation](https://github.com/FAForever/fa/blob/a68486dd8b2606f4f03a1337360160c520dc73d2/engine/Sim.lua#L772-L782)
+  declares a `SimCommand` return. In the cited RE reconstruction,
+  [`cfunc_IssueBuildFactoryL`](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L3803-L3859)
+  dispatches build commands and returns zero Lua values. This is a
+  source/version discrepancy, not proof of the retail runtime's return behavior.
+  It makes a non-nil handle an unsafe basis for attribution unless its semantics
+  and a callback join are independently established. The nil and non-nil test
+  cases remain required.
+- **Current state and observer alternatives.** `GetFocusUnit`,
+  `UnitBeingBuilt`, `GetNumBuildOrders`, queue snapshots, and callback timing
+  report focus, state, or aggregate membership—not the originating order.
+  `OnCommandIssued` is a UI-side observer and has known gaps; it is not a
+  complete sim-side producer-order journal. None presently establishes exact
+  order-to-unit provenance.
 
-With that contract, the mod can keep `issued[bp]` reserved until every requested
-unit for that token reaches a verified terminal state, debit each token/member
-at most once, retain unresolved quantities after partial failure, and then
-allow the next same-blueprint batch. Before implementing this as an FAF
-assumption, validate the API change or discover an equivalent existing
-engine-provided identity on the pinned source and in-game.
+The next research step is to trace whether any *already available* sim-Lua
+method, task callback, script-object relation, or Guard-assist path exposes the
+native `CFactoryBuildTask` command association; then validate it on the target
+FAF build and with in-game probes. These checks are not complete. Do not infer
+that no alternative exists merely because the reviewed public queue fields lack
+an order ID.
+
+## Possible API/design fallback if no existing path is usable
+
+If further source/runtime investigation confirms that the native task relation
+cannot be observed from existing sim Lua, a stable production request token is
+one possible engine API contract, among others. Such a contract could allocate
+an identity before enqueueing, carry it through start/built/failure/cancellation
+and producer identity (including Guard assistance), and expose exact terminal
+state. Another option could be a supported accessor for the existing active
+task-to-command relation. Neither proposal is currently implemented or shown
+to be required as the only possible fix. Empty/partial visible queues and
+`IsCommandDone` alone are not substitutes for a proven order-to-unit join.
+
+With any proven join, the mod can retain each reservation until all requested
+members reach verified terminal states, debit each member at most once, retain
+unresolved quantities after partial failure, and only then allow another
+same-blueprint batch.
 
 ## Regression matrix once provenance exists
 
