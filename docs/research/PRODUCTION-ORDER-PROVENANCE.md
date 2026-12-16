@@ -357,6 +357,16 @@ orders as our batch's obligations (exclude by intent ledger, keep them as `UNATT
 close the batch on "our intents resolved + our members present") — while accepting that
 "resolved" here still means "a same-blueprint unit appeared", not provenance (see §3A.3).
 
+**What "exclude by intent ledger" does and does not do (the unproven part, flagged):** the
+ledger records only intents the mod itself registered, so a manual order never *enters* our
+batch as a debt — to that extent foreign orders are excluded from *what we owe*. But exclusion
+from the debt is not exclusion from *resolution*: start/completion events are source-blind, so a
+manual same-blueprint order that starts still decrements the same counters the ledger reads
+(§3A.3) and can therefore close our obligation without being attributable to it. Any stronger
+exclusion — inferring from queue shape, `GetCurrentCommand`, or count deltas that "this start
+was the manual one" — is exactly the unproven join; it must be treated as a hypothesis (E1/E2),
+never as part of the barrier. The Phase B race test measures this directly.
+
 #### 3C. Guard/queue RE invariants as *predictions* (candidate #6)
 
 Predictions to verify before any accounting rule depends on them:
@@ -370,12 +380,15 @@ Predictions to verify before any accounting rule depends on them:
 - **P3:** head of queue is left to the root unless `count>1` or single-command-with-repeat.
 - **P4:** repeat flag read for dispatch decisions is the *guarded* factory's, not the helper's.
 
-If P1/P2 hold simultaneously, the safest aggregate rule is: **batch complete ⇔ all of (our
-intents resolved by start+completion) ∧ (root+guards `GetNumBuildOrders` sum == 0) ∧ (no
-`Building`/`Busy` state anywhere in the observed guard graph)** for two consecutive polls — while
-acknowledging that the first conjunct is source-blind and the second can be held non-zero by
-foreign manual orders; the ledger (ours) and the aggregate (engine's) must be combined, never
-substituted for each other, and neither creates an order-to-unit join.
+If P1/P2 hold simultaneously, a **candidate** completion rule to be *tested* (not an established
+criterion — the ⇔ below is a hypothesis for E1/E2, not a proven equivalence): **batch complete ⇔
+all of (our intents resolved by start+completion) ∧ (root+guards `GetNumBuildOrders` sum == 0) ∧
+(no `Building`/`Busy` state anywhere in the observed guard graph)** for two consecutive polls —
+while acknowledging that the first conjunct is source-blind and the second can be held non-zero
+by foreign manual orders; the ledger (ours) and the aggregate (engine's) must be combined, never
+substituted for each other, and neither creates an order-to-unit join. Even if the probes support
+this rule on the tested scenarios, it remains a candidate until the source mechanism behind the
+first conjunct is understood (see the decision rule in §4).
 
 If P1 is false (entries persist until start), plain queue snapshots regain value and the M28
 reconciliation becomes safer. Either outcome is useful; neither is assumed.
@@ -422,14 +435,17 @@ snapshot (type/blueprint/coords + local `_c_object` labels, never serialized), `
 guard graph (`GetGuardedUnit`/`GetGuards`), pause and (UI-read, non-authoritative) repeat state,
 all start/stop/failed events with builder+built EntityId/blueprint/fraction, and a **manual-action
 log**: every player action observable from UI hints (`OnCommandIssued` — flagged as
-non-authoritative) plus before/after queue snapshots. Scripted scenarios must include **two
-identical orders from different sources** — e.g. the player queues the same blueprint twice (two
-entries / count 2), cancels one of them, re-adds it — and separately the same blueprint ordered on
-the root and through a shift-queued path, so that "identical bp, different origin" is always in
-the data. Purpose: establish whether counters and snapshots are *complete* under each enumerated
-condition set (A1: single root, no guards, no repeat, no upgrade; A2: +guards; A3: +upgrade;
-A4: +manual edits mid-flight) and whether any event fires when a queued entry is removed (expect:
-none — cf. candidate #11).
+non-authoritative) plus before/after queue snapshots. Scripted scenarios must include repeated
+identical-blueprint orders **from the same source** — e.g. the player queues the same blueprint
+twice (two entries / count 2), cancels one of them, re-adds it, and separately orders the same
+blueprint on the root and through a shift-queued path — to exercise queue-snapshot, count, and
+dedup semantics. This is deliberately **not** the two-source comparison: two entries from one
+player say nothing about origin attribution. The genuine "identical bp, different origin" race
+(sim-issued order vs the player's manual order) is reserved for Phase B, where issuance actually
+happens. Purpose of A: establish whether counters and snapshots are *complete* under each
+enumerated condition set (A1: single root, no guards, no repeat, no upgrade; A2: +guards;
+A3: +upgrade; A4: +manual edits mid-flight) and whether any event fires when a queued entry is
+removed (expect: none — cf. candidate #11).
 
 *Phase B — issuance tests (single-player, separate from A):* the harness issues exactly one order
 at a time through the normal sim API with read-back and full Phase-A logging; key variant: the
@@ -441,12 +457,17 @@ queue-shrink during helper dispatch is distinguishable from a cancel (tests P1/E
 identical diagnostic builds; compare event streams, watch for desync; re-watch saved replays
 divergence check.
 
-**Decision rule (explicit):** only if Phases A–B show that the counters/snapshots are **complete
-under a clearly enumerated condition set** (e.g. "single root, no guards, no repeat, no upgrade,
-one mod order in flight") may we design automatic repetition **for exactly those conditions** —
-with the ledger and barrier of §3A/§3B. Everything outside the proven envelope keeps the PR #32
-fallback (explicit risk confirmation). No condition set is assumed proven in advance; a result
-from one condition never licenses another.
+**Decision rule (explicit):** in-game probes can only **refute or support** counter/snapshot
+completeness **for the scenarios they actually run** — they cannot prove completeness for all
+cases by themselves. Designing automatic repetition therefore additionally requires (i) the
+*source mechanism* behind the counting rule (the static/RE facts of §2 and the §3C predictions,
+each marked as proven-static, RE-only, or hypothesis) and (ii) an explicitly enumerated,
+bounded condition set (e.g. "single root, no guards, no repeat, no upgrade, one mod order in
+flight"). Only when (i) is understood and (ii) is both enumerated **and** counters are shown
+complete within it may we design automatic repetition **for exactly those conditions** — with
+the ledger and barrier of §3A/§3B. Everything outside that envelope keeps the PR #32 fallback
+(explicit risk confirmation). No condition set is assumed proven in advance; a result from one
+condition never licenses another.
 
 **Network / replay:**
 
