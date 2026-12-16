@@ -68,7 +68,7 @@ class ProductionReadinessTests(unittest.TestCase):
           for _,u in ipairs({a,b,c}) do u.q={{commandType=16,x=100,y=0,z=100}} end
           now=2001; rt:Tick()
           for i=1,50 do now=now+10; rt:Tick() end
-          assert(g.production.blocked==nil)
+          assert(g.production.blocked=='unknown_result')
           assert(root.q==savedRootQueue and not g.fault)
         ''')
 
@@ -82,7 +82,7 @@ class ProductionReadinessTests(unittest.TestCase):
           a.q={{commandType=10,x=200,y=0,z=200}}; saved=a.q
           local before = table.getn(cleared)
           rt:Tick(); for i=1,100 do rt:Tick() end
-          assert(g.production.blocked==nil)
+          assert(g.production.blocked=='unknown_result')
           assert(a.q==saved)
           assert(table.getn(cleared)==before)
           assert(table.getn(orders)==2 and g.production.issued.tank==2)
@@ -124,7 +124,7 @@ class ProductionReadinessTests(unittest.TestCase):
           -- Rally is geometry only: exact live members remain registered and
           -- no replacement order is made merely because the marker moved.
           assert(table.getn(g.units)==3 and g.released==0)
-          assert(g.production.blocked==nil and table.getn(orders)==2)
+          assert(g.production.blocked=='unknown_result' and table.getn(orders)==2)
           assert(root.rally[1]==250)
         ''')
 
@@ -136,7 +136,7 @@ class ProductionReadinessTests(unittest.TestCase):
           assert(result.key=='released'); rt:Tick()
           assert(table.getn(orders)==2 and g.production.issued.tank==2)
           assert(g.production.observedCounts.tank==2)
-          assert(not g.production.blocked and table.getn(cleared)==0)
+          assert(g.production.blocked=='unknown_result' and table.getn(cleared)==0)
         ''')
 
     def test_request_is_logged_once_while_native_handle_is_pending(self):

@@ -161,6 +161,37 @@ class ManagerProductionTests(unittest.TestCase):
           assert(g.production.blocked=='unknown_result')
         ''')
 
+    def test_two_batches_after_nil_or_handle_require_explicit_risk_confirmation(self):
+        script = """
+          setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          outcome='OUTCOME'
+          function IssueBuildFactory(units,bp,n)
+            table.insert(orders,{bp=bp,count=n})
+            if outcome=='nil' then return nil end
+            local h={done=false}; table.insert(handles,h); return h
+          end
+          rt:Tick()
+          assert(table.getn(orders)==1 and g.production.issued.tank==2)
+          first=build(root,930); second=build(root,931)
+          if outcome=='handle' then handles[1].done=true; rt:Tick() end
+          arrive(first); arrive(second)
+          for i=1,150 do now=now+10; rt:Tick() end
+          assert(g.sent==1 and table.getn(g.units)==0)
+          assert(table.getn(orders)==1)
+          assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          assert(g.production.blocked=='unknown_result')
+          request('production_disable')
+          risk=request('production_enable',{nativeRepeat=false,resolveLock=true})
+          assert(risk.key=='production_started')
+          rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==2)
+        """
+        for outcome in ('nil', 'handle'):
+            with self.subTest(outcome=outcome):
+                self.setUp()
+                self.prepare()
+                self.runlua(script.replace('OUTCOME', outcome))
+
     def test_manual_dispatch_does_not_settle_unknown_nil_order_reservation(self):
         self.prepare()
         self.runlua("""

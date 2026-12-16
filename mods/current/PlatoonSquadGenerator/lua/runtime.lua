@@ -1885,15 +1885,18 @@ function Methods:ProductionTick(g)
             p.blocked='unknown_result'; p.status=p.blocked
             p.waiting=nil; p.waitingBlueprint=nil
         else
+            local completedBlueprint=p.waitingBlueprint
             p.waiting=nil; p.waitingBlueprint=nil
-            -- A completed handle plus a same-blueprint start still does not
-            -- prove provenance. Starts only suppress an immediate unmatched
-            -- timeout diagnosis; they never debit the outstanding reservation.
-            -- Do not label observed units unknown merely because they have not
-            -- yet dispatched, but retain the issue count until queue evidence.
-            -- Remember the tick: the grace window is measured from here, not
-            -- per-pass (the handle is consumed on this pass, so a per-pass
-            -- counter would only ever reach 1).
+            -- Handle completion and same-blueprint starts still do not link
+            -- these unit identities to that request. Without a native order ID,
+            -- retain the whole outstanding reservation as uncertain instead of
+            -- silently stalling a later repeat or spending it on a manual unit.
+            if completedBlueprint and (p.issued[completedBlueprint] or 0)>0 then
+                markUncertainReservations(p,completedBlueprint)
+                p.blocked='unknown_result'; p.status=p.blocked
+            end
+            -- Remember unmatched request ages for diagnostics/recovery; starts
+            -- are observations, not settlement evidence.
             for bp, n in pairs(p.issued) do
                 if unmatchedReservations(p,bp)>0 and (p.unmatchedAt == nil or p.unmatchedAt[bp] == nil) then
                     p.unmatchedAt = p.unmatchedAt or {}; p.unmatchedAt[bp] = GetGameTick()
