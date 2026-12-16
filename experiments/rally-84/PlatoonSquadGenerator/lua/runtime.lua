@@ -1213,6 +1213,24 @@ function Methods:FinishFactoryUpgrade(g)
     end
     if GetGameTick()<=upgrade.at then return false end
     local old,new,rec=upgrade.old,upgrade.new,upgrade.rec
+    -- Two independently recorded ledgers cannot be merged or replaced safely:
+    -- neither one establishes ownership of the other's native build orders.
+    -- Keep the pending transfer and both locks intact, and quarantine the
+    -- successor even if the old group is subsequently disabled/reconfigured.
+    local oldLock,newLock=self.productionLocks[old],self.productionLocks[new]
+    local newRec=self.bindings[new]
+    if rawequal(old,g.root) and newRec and not newRec.retired and newRec.group.enabled then
+        self.possibleUpgradeLocks[new]=true
+        assemblyLog(g,'upgrade_ledger_conflict','reason=successor_already_bound')
+        self:Fail(g,'upgrade_successor_bound')
+        return true
+    end
+    if rawequal(old,g.root) and newLock and not rawequal(oldLock,newLock) then
+        self.possibleUpgradeLocks[new]=true
+        assemblyLog(g,'upgrade_ledger_conflict','reason=distinct_successor_ledger')
+        self:Fail(g,'upgrade_ledger_conflict')
+        return true
+    end
     table.remove(upgrades,index); rec.upgradeWaiting=nil
     if not own(new,g.army) or not factory(new) or new:GetFractionComplete()~=1 then
         self:Fail(g,'factory_lifecycle_changed'); return true
@@ -1576,6 +1594,15 @@ local function unresolvedProductionLock(lock)
     end
     return false
 end
+-- Any connected producer may carry an unresolved inherited order. Check the
+-- complete enrolled set, not just the factory that issues our own requests.
+local function upgradeQuarantined(self,g)
+    if self.possibleUpgradeLocks[g.root] then return true end
+    for _,rec in ipairs(g.factories or {}) do
+        if self.possibleUpgradeLocks[rec.object] then return true end
+    end
+    return false
+end
 -- Production has one global work slot per service tick, regardless of groups.
 -- Ledger reservations survive uncertain calls: no timer-based re-issuance.
 function Methods:StartProduction(g,nativeRepeat,resolveLock)
@@ -1584,7 +1611,7 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
     -- A successor observed during a disabled root upgrade can inherit an
     -- unknown order. It is quarantined independently of any lock it already
     -- has; never overwrite another factory's existing ledger.
-    if (unresolvedProductionLock(lock) or self.possibleUpgradeLocks[g.root]) and not resolveLock then
+    if (unresolvedProductionLock(lock) or upgradeQuarantined(self,g)) and not resolveLock then
         return Msg('production_unresolved')
     end
     -- An explicit resolution takes effect only after every preflight succeeds.
@@ -1609,6 +1636,7 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
     if resolveLock then
         self.productionLocks[g.root]=nil
         self.possibleUpgradeLocks[g.root]=nil
+        for _,rec in ipairs(g.factories or {}) do self.possibleUpgradeLocks[rec.object]=nil end
     end
     g.production={enabled=true,issued={},issuedAt={},active=setmetatable({}, {__mode='k'}),
         nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
@@ -1676,6 +1704,10 @@ end
 function Methods:ProductionTick(g)
     local p=g.production
     if not p or not p.enabled then return end
+    -- A quarantine may be created after this production was enabled (for
+    -- example, another observed upgrade names the same successor). Never
+    -- continue issuing merely because StartProduction ran before that event.
+    if upgradeQuarantined(self,g) then p.status='upgrade_quarantine'; return end
     if g.pendingFactoryUpgrades and size(g.pendingFactoryUpgrades)>0 then p.status='waiting_upgrade'; return end
     for _,rec in ipairs(g.factories) do
         if rec.upgradePending then p.status='waiting_upgrade'; return end
@@ -2060,10 +2092,10 @@ function Methods:Tick()
     end
 end
 -- Explicit group addressing prevents delayed UI operations hitting current[army].
-function Methods:FindGroup(army,id)
+function Methods:FindGroup(army,id,allowLostRoot)
     if type(id)~='number' or id~=math.floor(id) then return nil end
     for _,g in ipairs(self.groups) do
-        if g.id==id and g.army==army and g.enabled and own(g.root,army) then return g end
+        if g.id==id and g.army==army and g.enabled and (allowLostRoot or own(g.root,army)) then return g end
     end
 end
 function Methods:ClearSquads(g)
@@ -2178,7 +2210,9 @@ function Methods:Action(army, action, units, point, data)
     if type(data)~='table' then return Msg('invalid_plan') end
     local addressed=nil
     if data.groupId~=nil then
-        addressed=self:FindGroup(army,data.groupId)
+        -- Teardown is safe even after the root dies or changes owner. All
+        -- other addressed operations still require the live original owner.
+        addressed=self:FindGroup(army,data.groupId,action=='disable' or action=='production_disable')
         if not addressed then return Msg('group_unavailable') end
         if data.expectedRevision~=nil and data.expectedRevision~=addressed.revision then return Msg('revision_conflict') end
     end
@@ -2484,7 +2518,7 @@ function Methods:Snapshot(army,groupId)
     elseif g.paused then step='step_start' end
     local out={id=g.id,tick=GetGameTick(),autoScan=scanStatus,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
         discoveryStatus=g.discoveryStatus or 'waiting',
-        production=g.production and {enabled=g.production.enabled,status=g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
+        production=g.production and {enabled=g.production.enabled,status=(g.production.enabled and upgradeQuarantined(self,g)) and 'upgrade_quarantine' or g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
         revision=g.revision,cycleList=g.cycleList~=false,completed=g.completed==true,
         step=step, fault=g.fault, faultFactory=g.faultFactory, faultRoot=g.faultRoot, factories=size(g.factories),sent=g.sent,released=g.released,skipped=g.skipped,
         formation=g.formation,radius=self:Radius(g),route={},items={},rally=nil,waiting_exit=0,waiting_distance=0}

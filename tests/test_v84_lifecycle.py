@@ -225,3 +225,107 @@ class V84ProductionLifecycleTests(production_tests.ManagerProductionTests):
           for t=50,300,10 do now=t; rt:Tick() end
           assert(table.getn(orders)==1 and not g.fault)
         ''')
+
+    def test_root_upgrade_preserves_conflicting_successor_ledger_and_quarantines(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); assert(table.getn(orders)==1)
+          old=root; local oldLock=rt.productionLocks[old]; assert(oldLock)
+          successor=make(44,true); successor.PSGNativeRepeat=false
+          local otherLock={issued={scout=1},active={},blocked='unknown_result'}
+          rt.productionLocks[successor]=otherLock
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; old:Event('OnKilled'); now=10; rt:Tick()
+          assert(g.fault=='upgrade_ledger_conflict')
+          assert(rt.productionLocks[old]==oldLock and rt.productionLocks[successor]==otherLock)
+          assert(rt.possibleUpgradeLocks[successor] and table.getn(orders)==1)
+          assert(rt:Action(2,'disable',{},nil,{groupId=g.id}).key=='group_unavailable')
+          assert(rt:Action(1,'disable',{},nil,{groupId=g.id}).key=='m09')
+          assert(not g.enabled and table.getn(rt.groups)==0)
+          template(successor); assert(rt:Configure(1,successor).key=='m05')
+          root=successor; g=rt.current[1]; root.q={}
+          function root:GetNumBuildOrders() return table.getn(self.q) end
+          assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          for t=20,200,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==1 and rt.productionLocks[successor]==otherLock)
+        ''')
+
+    def test_root_upgrade_cannot_adopt_independent_ledger_when_old_has_none(self):
+        self.prepare()
+        self.runlua('''
+          old=root; assert(not rt.productionLocks[old]); successor=make(44,true)
+          local otherLock={issued={scout=1},active={}}
+          rt.productionLocks[successor]=otherLock
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; old:Event('OnKilled'); now=10; rt:Tick()
+          assert(g.fault=='upgrade_ledger_conflict' and rt.possibleUpgradeLocks[successor])
+          assert(rt.productionLocks[successor]==otherLock and not rt.productionLocks[old])
+          assert(table.getn(orders)==0)
+        ''')
+
+    def test_root_upgrade_accepts_the_same_ledger_without_a_false_conflict(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); old=root; local lock=rt.productionLocks[old]; assert(lock)
+          successor=make(44,true); rt.productionLocks[successor]=lock
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; old:Event('OnKilled'); now=10; rt:Tick()
+          assert(g.root==successor and not g.fault and rt.productionLocks[successor]==lock)
+          assert(not rt.productionLocks[old] and not rt.possibleUpgradeLocks[successor])
+          assert(table.getn(orders)==1)
+        ''')
+
+    def test_upgrade_quarantine_stops_already_enabled_production(self):
+        self.prepare()
+        self.runlua('''
+          assert(g.production.enabled and table.getn(orders)==0)
+          rt.possibleUpgradeLocks[root]=true
+          for t=0,200,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==0 and g.production.status=='upgrade_quarantine')
+          assert(rt:Snapshot(1).production.status=='upgrade_quarantine')
+          assert(g.production.enabled and not g.fault)
+          request('production_disable')
+          assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          assert(table.getn(orders)==0 and rt.possibleUpgradeLocks[root])
+          assert(request('production_enable',{nativeRepeat=false,resolveLock=true}).key=='production_started')
+          now=210; rt:Tick()
+          assert(table.getn(orders)==1 and not rt.possibleUpgradeLocks[root])
+        ''')
+
+    def test_already_bound_upgrade_successor_is_quarantined_before_transfer(self):
+        self.prepare()
+        self.runlua('''
+          old=root; first=g; successor=make(44,true); successor.PSGNativeRepeat=false
+          successor.paused=false; template(successor); assert(rt:Configure(1,successor).key=='m05')
+          second=rt.current[1]; successor.q={}
+          function successor:GetNumBuildOrders() return table.getn(self.q) end
+          rt:SavePlans(second,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          assert(rt:Action(1,'production_enable',{},nil,{groupId=second.id,expectedRevision=second.revision,nativeRepeat=false}).key=='production_started')
+          assert(not rt.productionLocks[successor])
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor)
+          old.Dead=true; old:Event('OnKilled'); now=10; rt:Tick()
+          assert(first.fault=='upgrade_successor_bound' and rt.possibleUpgradeLocks[successor])
+          assert(first.root==old and rt.bindings[successor].group==second)
+          for t=20,200,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==0 and second.production.status=='upgrade_quarantine')
+        ''')
+
+    def test_quarantined_guard_blocks_enabled_and_restarted_production(self):
+        self.prepare()
+        self.runlua('''
+          helper=make(44,true); helper.guard=root; helper.q={}
+          function helper:GetNumBuildOrders() return table.getn(self.q) end
+          assert(rt:Install(g,helper)); rt.possibleUpgradeLocks[helper]=true
+          for t=0,100,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==0 and rt:Snapshot(1).production.status=='upgrade_quarantine')
+          request('production_disable')
+          assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          assert(rt.possibleUpgradeLocks[helper] and table.getn(orders)==0)
+          assert(request('production_enable',{nativeRepeat=false,resolveLock=true}).key=='production_started')
+          assert(not rt.possibleUpgradeLocks[helper]); now=110; rt:Tick()
+          assert(table.getn(orders)==1)
+        ''')
