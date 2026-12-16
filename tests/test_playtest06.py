@@ -31,7 +31,7 @@ class NativeRallyTests(unittest.TestCase):
         # both units, to the rally point.
         self.assertEqual(self.ev('dispatchCalls()[1][1]'),'move')
         self.assertEqual(self.ev('table.getn(dispatchCalls()[1][2])'),2)
-        self.assertGreater(self.ev('dispatchCalls()[1][3][1]'),50)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'),50)
         self.assertEqual(self.ev('dispatchCalls()[1][3][3]'),50)
 
     def test_external_order_before_first_tick_never_overwritten(self):

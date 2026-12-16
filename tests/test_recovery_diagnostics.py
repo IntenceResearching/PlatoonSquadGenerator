@@ -17,10 +17,10 @@ class OccupancyDiagnosticsTests(unittest.TestCase):
           function countOcc()
             local n=0; for _,s in ipairs(logs) do if string.find(s,'[PSG_OCCUPANCY]',1,true) then n=n+1 end end; return n
           end
-          first=countOcc(); assert(first>0 and first<=9)
+          first=countOcc(); assert(first>0 and first<=25)
           assert(obstacle.q[1].commandType==25 and table.getn(calls)==0)
           now=60; rt:Tick(); assert(countOcc()==first)
-          now=130; rt:Tick(); assert(countOcc()>first and countOcc()<=first+9)
+          now=130; rt:Tick(); assert(countOcc()>first and countOcc()<=first+25)
         ''')
 
     def test_missing_diagnostic_attributes_do_not_fault(self):

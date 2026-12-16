@@ -50,7 +50,7 @@ class NativeFormationDispatchTests(unittest.TestCase):
         self.assertGreaterEqual(self.ev('table.getn(dispatchCalls())'), 1)
         self.assertEqual(self.ev('dispatchCalls()[1][1]'), 'move')
         self.assertEqual(self.ev('table.getn(dispatchCalls()[1][2])'), 2)
-        self.assertGreater(self.ev('dispatchCalls()[1][3][1]'), 50)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'), 50)
         self.assertEqual(self.ev('dispatchCalls()[1][3][3]'), 50)
 
     def test_patrol_queued_after_formmove_with_route_coordinates(self):
@@ -62,7 +62,7 @@ class NativeFormationDispatchTests(unittest.TestCase):
         # dispatchCalls: [1]=move to rally {50,0,50},
         # [2]=move to {100,0,100}, [3]=patrol to {120,0,120}
         self.assertEqual(self.ev('dispatchCalls()[1][1]'), 'move')
-        self.assertGreater(self.ev('dispatchCalls()[1][3][1]'), 50)
+        self.assertEqual(self.ev('dispatchCalls()[1][3][1]'), 50)
         self.assertEqual(self.ev('dispatchCalls()[2][1]'), 'move')
         self.assertEqual(self.ev('dispatchCalls()[2][3][1]'), 100)
         self.assertEqual(self.ev('dispatchCalls()[2][3][3]'), 100)
@@ -82,7 +82,7 @@ class NativeFormationDispatchTests(unittest.TestCase):
         """)
         pts=[(self.ev(f'points[{i}][1]'),self.ev(f'points[{i}][3]')) for i in range(1,4)]
         self.assertEqual(len(set(pts)),3)
-        self.assertGreater(((pts[0][0]-50)**2+(pts[0][1]-50)**2)**0.5, 6)
+        self.assertEqual(pts[0], (50, 50))
 
     def test_destination_stays_inside_playable_area_near_corner(self):
         self.runlua("""setup(); ScenarioInfo.PlayableArea={10,10,100,100}

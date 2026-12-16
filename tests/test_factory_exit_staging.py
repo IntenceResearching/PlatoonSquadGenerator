@@ -103,11 +103,11 @@ class FactoryExitStagingTests(unittest.TestCase):
     def test_unreachable_candidate_advances_to_another_without_ordering_it(self):
         self.runlua("""setup(); function GetUnitsInRect() return nil end
           a=build(root,101); b=build(root,102); tried={}
-          function a:CanPathTo(p) table.insert(tried,{p[1],p[3]}); return p[1]<=50 end
-          function b:CanPathTo(p) return p[1]<=50 end
+          function a:CanPathTo(p) table.insert(tried,{p[1],p[3]}); return p[1]>50 end
+          function b:CanPathTo(p) return p[1]>50 end
           now=30; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0 and table.getn(tried)==1)
           now=60; rt:Tick(); assert(g.sent==1 and table.getn(tried)>=2)
-          assert(calls[1][3][1]<=50)
+          assert(calls[1][3][1]>50)
         """)
 
     def test_unknown_or_errored_path_never_issues_orders(self):
@@ -170,10 +170,30 @@ class FactoryExitStagingTests(unittest.TestCase):
         self.runlua("""setup(); blocker=make(900,false); blocker.bp='engineer'; count=0
           function GetUnitsInRect() count=count+1; return {blocker} end
           a=build(root,101); b=build(root,102); now=30; rt:Tick()
-          assert(g.sent==0 and table.getn(g.units)==2 and count==9)
+          assert(g.sent==0 and table.getn(g.units)==2 and count==25)
           assert(table.getn(calls)==0 and blocker.q[1]==nil)
           function GetUnitsInRect() return nil end
           now=60; rt:Tick(); assert(g.sent==1)
+        """)
+
+    def test_dispatch_finds_clear_intermediate_point_near_rally(self):
+        self.runlua("""setup(); blocker=make(900,false); blocker.bp='engineer'
+          blocker.q={{commandType=25}}; queries=0
+          function GetUnitsInRect(x1,z1,x2,z2)
+            queries=queries+1
+            local x=(x1+x2)/2; local z=(z1+z2)/2
+            -- Only the first inner-ring candidate is free. The old outer-ring
+            -- and center-only search would reject every candidate.
+            if x>50 and x<56 and math.abs(z-50)<0.01 then return nil end
+            return {blocker}
+          end
+          a=build(root,101); b=build(root,102); now=30; rt:Tick()
+          assert(g.sent==1 and queries==2)
+          local target=calls[1][3]
+          assert(target[1]>50 and target[1]<56 and math.abs(target[3]-50)<0.01)
+          assert((target[1]-50)^2+(target[3]-50)^2<=30^2)
+          assert(blocker.q[1].commandType==25)
+          for _,c in ipairs(calls) do for _,u in ipairs(c[2]) do assert(u~=blocker) end end
         """)
 
     def test_stage_targets_producer_neighborhood_even_with_distant_root_rally(self):

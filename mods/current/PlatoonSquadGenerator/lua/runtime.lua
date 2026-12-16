@@ -346,8 +346,19 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
     local center=origin or g.rally
     local dist=math.min(LOCAL_MOVE_LIMIT,radius*2+4)
     local offsets={}
-    for _,offset in ipairs(STAGE_OFFSETS) do table.insert(offsets,offset) end
-    if includeCenter then table.insert(offsets,{0,0}) end
+    if includeCenter then
+        -- Search close to the player's rally first, including intermediate
+        -- distances. The outer ring and the 30-unit cap do not expand. This
+        -- is a bounded set of 25 candidates, not a pathfinding grid.
+        table.insert(offsets,{0,0})
+        for _,scale in ipairs({1/3,2/3,1}) do
+            for _,offset in ipairs(STAGE_OFFSETS) do
+                table.insert(offsets,{offset[1]*scale,offset[2]*scale})
+            end
+        end
+    else
+        for _,offset in ipairs(STAGE_OFFSETS) do table.insert(offsets,offset) end
+    end
     local kind=includeCenter and 'dispatch' or 'stage'
     -- Bounded, read-only sample: the first blocking object for each rejected
     -- candidate. Identity is evidence, never an eligibility or ordering rule.
@@ -411,7 +422,7 @@ local function safeStagingPoint(self,g,units,ignored,allowWater,airOnly,origin,i
                                     end
                                     LOG('[PSG_OCCUPANCY] tick='..tick..' army='..tostring(g.army)
                                         ..' group='..tostring(g.id)..' kind='..kind..' candidate='..index
-                                        ..' x='..x..' z='..z..' radius='..radius..' dist='..dist
+                                        ..' x='..x..' z='..z..' radius='..radius..' dist='..(dist*math.sqrt(d[1]*d[1]+d[2]*d[2]))
                                         ..' entity='..value(function() return u:GetEntityId() end)
                                         ..' owner='..value(function() return u:GetArmy() end)
                                         ..' bp='..value(function() return u:GetBlueprint().BlueprintId end)

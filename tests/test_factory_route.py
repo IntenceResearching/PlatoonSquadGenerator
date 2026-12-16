@@ -205,7 +205,7 @@ class FactoryRouteTests(unittest.TestCase):
         # First call: group FormMove near rally with ALL units.
         self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
         self.assertEqual(self.ev('table.getn(%s[1][2])' % dc), 2)
-        self.assertGreater(self.ev('%s[1][3][1]' % dc), 50)
+        self.assertEqual(self.ev('%s[1][3][1]' % dc), 50)
         self.assertEqual(self.ev('%s[1][3][3]' % dc), 50)
         # Second call: patrol to first route point.
         self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')

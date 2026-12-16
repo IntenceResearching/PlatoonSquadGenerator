@@ -1,3 +1,13 @@
+# v82 test: local rally search
+
+Experimental v78-based build. Dispatch checks the rally and two intermediate
+rings before the existing outer local ring, never farther than 30 map units.
+Occupancy, playable bounds, reservations and per-unit native path checks remain
+mandatory. If none passes, the group waits. Factory-exit staging is unchanged.
+This does not solve uncertain production-order provenance; v78 production
+accounting can still stall or produce an extra unit after manual intervention.
+Single-player test only; gameplay, networking and pathing are not verified.
+
 # Platoon Squad Generator · 78
 
 **Автор мода: [MacJoystick](https://github.com/IntenceResearching)** · [Репозиторий](https://github.com/IntenceResearching/PlatoonSquadGenerator) · [MIT](LICENSE)
