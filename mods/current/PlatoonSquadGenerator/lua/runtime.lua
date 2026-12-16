@@ -16,7 +16,6 @@ local function denseArray(t,limit)
     return entries==n
 end
 local markUncertainReservations
-local consumeIssueEvidence, recordIssueEvidence, verifyIssueEvidence
 local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
 local function removeActive(p,u)
     if not p or not p.active or p.active[u]==nil then return false end
@@ -63,38 +62,6 @@ local function queue(u)
     local q = u:GetCommandQueue()
     if type(q) ~= 'table' then error('queue_unavailable') end
     return q
-end
-local function nativeBuildQueueSnapshot(root)
-    local okN,total=pcall(function() return root:GetNumBuildOrders(categories.ALLUNITS) end)
-    local okQ,q=pcall(function() return queue(root) end)
-    if not okN or type(total)~='number' or total~=total or total<0 or total>64
-        or not okQ or not denseArray(q,64) then return nil end
-    local counts,sum={},0
-    for _,c in ipairs(q) do
-        if type(c)~='table' or c.commandType~=7
-            or type(c.blueprintId)~='string' or c.blueprintId=='' then return nil end
-        counts[c.blueprintId]=(counts[c.blueprintId] or 0)+1
-        sum=sum+1
-    end
-    if sum~=total then return nil end
-    return {total=total,counts=counts}
-end
-local function sameBuildQueue(a,b)
-    if not a or not b or a.total~=b.total then return false end
-    for bp,n in pairs(a.counts) do if n~=(b.counts[bp] or 0) then return false end end
-    for bp,n in pairs(b.counts) do if n~=(a.counts[bp] or 0) then return false end end
-    return true
-end
-local function consumedOneBuild(a,b,bp)
-    if not a or not b or a.total~=b.total+1
-        or (a.counts[bp] or 0)~=(b.counts[bp] or 0)+1 then return false end
-    for other,n in pairs(a.counts) do
-        if other~=bp and n~=(b.counts[other] or 0) then return false end
-    end
-    for other,n in pairs(b.counts) do
-        if other~=bp and n~=(a.counts[other] or 0) then return false end
-    end
-    return true
 end
 -- Snapshot of a unit's command queue at the moment the squad first sees it.
 -- Used to detect player overrides (baseline comparison) and to recover the
@@ -756,16 +723,13 @@ function Methods:Install(g, f, automatic)
         if p then
             local bp=u:GetBlueprint().BlueprintId
             if self:Wanted(g,bp) then
-                local accounted=(p.observedCounts and p.observedCounts[bp] or 0)
-                if (p.issued[bp] or 0)-(p.issueEvidence and p.issueEvidence[bp] or 0)>accounted then
+                local accounted=p.observedCounts and p.observedCounts[bp] or 0
+                if (p.issued[bp] or 0)>accounted then
                     p.observedCounts=p.observedCounts or {}
                     p.observedCounts[bp]=accounted+1
                 end
-                -- A callback alone has no order provenance. Spend a reservation
-                -- only when the complete native queue snapshot shows that this
-                -- exact blueprint's queued order was consumed since the prior
-                -- observation. Missing/partial snapshots never grant credit.
-                consumeIssueEvidence(p,g.root,bp)
+                -- Same-blueprint callbacks are observations only. Neither a
+                -- start nor any visible queue delta proves order provenance.
                 if p.active[u]==nil then p.activeOrder=p.activeOrder or {}; table.insert(p.activeOrder,u) end
                 p.active[u]=bp
             end
@@ -812,9 +776,6 @@ function Methods:Install(g, f, automatic)
         local collect=rec.collectPending~=false; rec.collectPending=nil
         local p=g.production
         local bp=u:GetBlueprint().BlueprintId
-        if p and g.enabled and not g.fault and collect and self:Wanted(g,bp) then
-            consumeIssueEvidence(p,g.root,bp)
-        end
         if p and p.active[u] then
             removeActive(p,u)
             if not own(u,g.army) or u:GetFractionComplete()~=1 then p.blocked='build_cancelled' end
@@ -1639,7 +1600,7 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
     end
     for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
     if resolveLock then self.productionLocks[g.root]=nil end
-    g.production={enabled=true,issued={},issuedAt={},active={},issueEvidence={},observedCounts={},queueEvidence=nil,
+    g.production={enabled=true,issued={},issuedAt={},active={},observedCounts={},
         uncertainTypes={},uncertainIssued={},activeOrder={},nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1
     return Msg('production_started')
@@ -1658,11 +1619,11 @@ end
 -- 'unknown_result' is NOT here: it is re-evaluated every tick and clears as soon
 -- as the ledger drains (see ProductionTick).
 local STICKY = { unattributed_build=true, build_cancelled=true }
-local function unrepresentedReservations(p,bp)
-    return math.max(0,(p.issued[bp] or 0)-(p.issueEvidence and p.issueEvidence[bp] or 0))
+local function reservedForDemand(p,bp)
+    return math.max(0,p.issued[bp] or 0)
 end
 local function unmatchedReservations(p,bp)
-    return math.max(0,unrepresentedReservations(p,bp)-(p.observedCounts and p.observedCounts[bp] or 0))
+    return math.max(0,reservedForDemand(p,bp)-(p.observedCounts and p.observedCounts[bp] or 0))
 end
 markUncertainReservations=function(p,bp,count)
     if bp==nil then return end
@@ -1675,56 +1636,6 @@ markUncertainReservations=function(p,bp,count)
     if mark>0 then p.uncertainIssued[bp]=already+mark end
     if (p.uncertainIssued[bp] or 0)>0 then p.uncertainTypes[bp]=true end
 end
-local function invalidateIssueEvidence(p)
-    for bp,n in pairs(p.issueEvidence or {}) do
-        if n>0 then markUncertainReservations(p,bp,n) end
-    end
-    p.issueEvidence={}; p.queueEvidence=nil
-end
-recordIssueEvidence=function(p,root,bp,requested)
-    for _,n in pairs(p.issueEvidence or {}) do
-        if n>0 then invalidateIssueEvidence(p); break end
-    end
-    local snapshot=nativeBuildQueueSnapshot(root)
-    local visible=snapshot and snapshot.total or 0
-    if snapshot and visible>0 and visible<=requested and snapshot.counts[bp]==visible then
-        p.issueEvidence={[bp]=visible}; p.queueEvidence=snapshot
-        return visible
-    end
-    p.issueEvidence={}; p.queueEvidence=nil
-    return 0
-end
-consumeIssueEvidence=function(p,root,bp)
-    local tickets=p.issueEvidence and (p.issueEvidence[bp] or 0) or 0
-    if tickets<=0 then return false end
-    local issued=math.max(0,p.issued[bp] or 0)
-    local uncertain=math.max(0,p.uncertainIssued and p.uncertainIssued[bp] or 0)
-    if issued<=uncertain then invalidateIssueEvidence(p); return false end
-    local before=p.queueEvidence
-    local current=nativeBuildQueueSnapshot(root)
-    if sameBuildQueue(before,current) then return false end
-    if not consumedOneBuild(before,current,bp) then
-        invalidateIssueEvidence(p)
-        return false
-    end
-    p.queueEvidence=current
-    p.issueEvidence[bp]=tickets-1
-    if p.issueEvidence[bp]==0 then p.issueEvidence[bp]=nil end
-    p.issued[bp]=issued-1
-    if p.issued[bp]==0 then
-        p.issued[bp]=nil
-        if p.uncertainIssued then p.uncertainIssued[bp]=nil end
-        if p.uncertainTypes then p.uncertainTypes[bp]=nil end
-    end
-    return true
-end
-verifyIssueEvidence=function(p,root)
-    local pending=false
-    for _,n in pairs(p.issueEvidence or {}) do if n>0 then pending=true; break end end
-    if not pending then return end
-    local current=nativeBuildQueueSnapshot(root)
-    if not sameBuildQueue(p.queueEvidence,current) then invalidateIssueEvidence(p) end
-end
 function Methods:ClearProductionBlock(g, cause)
     local p = g.production
     if not p or not p.blocked then return false end
@@ -1735,7 +1646,8 @@ function Methods:ClearProductionBlock(g, cause)
     return true
 end
 -- Observe blocked production without clearing a reservation or changing a queue.
--- A queue snapshot is evidence only: nil/empty does not prove native absence.
+-- Queue snapshots are diagnostic/preflight observations only; they never settle
+-- an issued production reservation because visible counts may be incomplete.
 function Methods:ProductionDiagnostic(g,p)
     local tick=GetGameTick()
     if p.lastDiagnosticTick and tick-p.lastDiagnosticTick<100 then return end
@@ -1857,7 +1769,6 @@ function Methods:ProductionTick(g)
     for _,rec in ipairs(g.factories) do
         if rec.upgradePending then p.status='waiting_upgrade'; return end
     end
-    verifyIssueEvidence(p,g.root)
     if g.root.PSGNativeRepeat~=nil then p.nativeRepeat=g.root.PSGNativeRepeat end
     if not p.blocked and p.nativeRepeat~=false then p.blocked='native_repeat' end
     -- Re-evaluate transient latches every tick instead of freezing until the
@@ -1892,9 +1803,9 @@ function Methods:ProductionTick(g)
         -- Build observations help bound the unmatched-result diagnosis, but do
         -- not settle a reservation: same-blueprint manual units can be observed,
         -- canceled, lost, or dispatched without proving order provenance. Keep
-        -- unknown_result latched while any uncertain reservation remains. A
-        -- complete queue-evidence ticket can settle only its exact verified
-        -- queue decrement; unrelated blueprint deficits still proceed below.
+        -- unknown_result latched while any uncertain reservation remains.
+        -- Visible queue changes never settle it; unrelated blueprint deficits
+        -- still proceed below when their own preflight is safe.
         local pending, accounted, uncertain = 0, 0, false
         for bp,n in pairs(p.issued) do pending=pending+unmatchedReservations(p,bp) end
         for _,n in pairs(p.uncertainIssued or {}) do if n>0 then uncertain=true; break end end
@@ -2005,7 +1916,7 @@ function Methods:ProductionTick(g)
     -- Keep it and stop instead of reopening the deficit and risking duplicates.
     for bp,n in pairs(p.issued) do
         if n>0 then
-            local remaining=unrepresentedReservations(p,bp)
+            local remaining=reservedForDemand(p,bp)
             local since=p.issuedAt and p.issuedAt[bp]
             if remaining>0 and since and GetGameTick()-since>ISSUE_EXPIRY_TICKS then
                 p.expiredTypes=p.expiredTypes or {}
@@ -2055,7 +1966,6 @@ function Methods:ProductionTick(g)
                     .. ' count=' .. n .. ' plan=' .. g.planIndex .. ' repeat=' .. g.planRepeat)
             end
             local ok,handle=pcall(IssueBuildFactory,{g.root},item.blueprint,n)
-            local evidence=recordIssueEvidence(p,g.root,item.blueprint,n)
             -- Zero has been observed as a possible return, but its engine
             -- semantics are not established. Never infer rejection or retry.
             if p.issuedCalls<=256 then
@@ -2063,16 +1973,12 @@ function Methods:ProductionTick(g)
                     ..' type='..type(handle)..' zero='..tostring(handle==0))
             end
             if not ok or not handle or handle==0 then
-                -- Nil/zero/exception is not proof of rejection. Only a complete
-                -- positive queue snapshot creates tickets; the rest stays an
-                -- explicit unknown reservation and cannot be spent by a
-                -- same-blueprint callback alone.
-                local unknown=math.max(0,n-evidence)
-                if unknown>0 then
-                    markUncertainReservations(p,item.blueprint,unknown)
-                    p.blocked='unknown_result'; p.status=p.blocked
-                else p.status=p.blocked or 'waiting_queue' end
-                return
+                -- Nil/zero/exception is not proof of rejection. Visible queue
+                -- counts are not a complete order identity/completeness signal;
+                -- preserve the entire reservation and never auto-spend it from
+                -- same-blueprint callbacks or queue deltas.
+                markUncertainReservations(p,item.blueprint,n)
+                p.blocked='unknown_result'; p.status=p.blocked; return
             end
             p.waiting=handle; p.waitingBlueprint=item.blueprint
             p.waitingSince=GetGameTick(); p.status='waiting_native'; return

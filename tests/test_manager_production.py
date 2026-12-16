@@ -116,7 +116,29 @@ class ManagerProductionTests(unittest.TestCase):
           assert(table.getn(orders)==1)
         """)
 
-    def test_nil_result_with_complete_queue_evidence_settles_and_allows_next_cycle(self):
+    def test_queue_decrements_before_start_and_built_do_not_spend_twice(self):
+        self.prepare()
+        self.runlua("""
+          setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          function IssueBuildFactory(units,bp,n)
+            table.insert(orders,{bp=bp,count=n})
+            root.q={{commandType=7,blueprintId=bp},{commandType=7,blueprintId=bp}}
+            return nil
+          end
+          rt:Tick()
+          assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          candidate=make(911,false)
+          table.remove(root.q,1) -- queue changes before start
+          root:Event('start',candidate)
+          table.remove(root.q,1) -- unrelated queue change before built
+          root:Event('built',candidate)
+          assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(g.production.issued.tank==2 and table.getn(orders)==1)
+          assert(g.production.blocked=='unknown_result' and not g.fault)
+        """)
+
+    def test_equal_visible_queue_counts_do_not_prove_nil_order_completion(self):
         self.prepare()
         self.runlua('''
           setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
@@ -125,19 +147,18 @@ class ManagerProductionTests(unittest.TestCase):
             root.q={{commandType=7,blueprintId=bp},{commandType=7,blueprintId=bp}}
             return nil
           end
-          rt:Tick(); assert(table.getn(orders)==1 and not g.production.blocked)
-          assert(g.production.issueEvidence.tank==2 and g.production.issued.tank==2)
-          function acceptedBuild(id)
-            table.remove(root.q,1)
-            return build(root,id)
-          end
-          a=acceptedBuild(101); b=acceptedBuild(102)
-          assert((g.production.issued.tank or 0)==0 and (g.production.uncertainIssued.tank or 0)==0)
-          now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick(); rt:Tick()
-          assert(g.sent==1 and table.getn(g.units)==0)
-          assert((g.production.issued.tank or 0)==2)
-          assert(not g.production.uncertainTypes.tank)
-          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==2)
+          rt:Tick()
+          -- GetNumBuildOrders and GetCommandQueue agree in this mock, but that
+          -- does not establish that the visible snapshot contains every native
+          -- commitment. Same-type starts/builts cannot release this reservation.
+          assert(root:GetNumBuildOrders(categories.ALLUNITS)==table.getn(root.q))
+          a=build(root,921); b=build(root,922)
+          assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          now=30; rt:Tick(); arrive(a); arrive(b)
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(g.sent==1 and g.production.issued.tank==2)
+          assert(g.production.uncertainIssued.tank==2 and table.getn(orders)==1)
+          assert(g.production.blocked=='unknown_result')
         ''')
 
     def test_manual_dispatch_does_not_settle_unknown_nil_order_reservation(self):
