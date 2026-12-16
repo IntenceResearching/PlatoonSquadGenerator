@@ -76,9 +76,9 @@ class ProductionReadinessTests(unittest.TestCase):
         self.no_route()
         self.complete_demand()
         self.runlua('''
-          -- A recognized external command releases just this unit. Its
-          -- provisional credit is revoked, but the outstanding native tank
-          -- reservation remains while the prior order may still exist.
+          -- A recognized external command releases just this unit. It does
+          -- not settle or erase the outstanding native tank reservation while
+          -- the prior order may still exist.
           a.q={{commandType=10,x=200,y=0,z=200}}; saved=a.q
           local before = table.getn(cleared)
           rt:Tick(); for i=1,100 do rt:Tick() end
@@ -86,7 +86,7 @@ class ProductionReadinessTests(unittest.TestCase):
           assert(a.q==saved)
           assert(table.getn(cleared)==before)
           assert(table.getn(orders)==2 and g.production.issued.tank==2)
-          assert(g.production.provisionalCounts.tank==1)
+          assert(g.production.observedCounts.tank==2)
           assert(not g.fault)
         ''')
 
@@ -135,7 +135,7 @@ class ProductionReadinessTests(unittest.TestCase):
           result=rt:Action(1,'release',{a},nil,{groupId=g.id})
           assert(result.key=='released'); rt:Tick()
           assert(table.getn(orders)==2 and g.production.issued.tank==2)
-          assert(g.production.provisionalCounts.tank==1)
+          assert(g.production.observedCounts.tank==2)
           assert(not g.production.blocked and table.getn(cleared)==0)
         ''')
 

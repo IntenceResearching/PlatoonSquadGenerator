@@ -40,9 +40,9 @@ class ManagerProductionTests(unittest.TestCase):
           rt:Tick()
           a=make(101,false); root:Event('start',a)
           assert(g.production.issued.tank==2 and g.production.active[a]=='tank')
-          assert(g.production.provisionalCounts.tank==1)
+          assert(g.production.observedCounts.tank==1 and g.production.issued.tank==2)
           root:Event('start',a)
-          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==1)
+          assert(g.production.issued.tank==2 and g.production.observedCounts.tank==1)
           root:Event('built',a)
           assert(not g.production.active[a] and table.getn(g.units)==1)
           b=build(root,102); handles[1].done=true
@@ -116,20 +116,59 @@ class ManagerProductionTests(unittest.TestCase):
           assert(table.getn(orders)==1)
         """)
 
-    def test_nil_accepted_builds_settle_on_dispatch_and_next_cycle_is_requested(self):
+    def test_nil_result_with_complete_queue_evidence_settles_and_allows_next_cycle(self):
         self.prepare()
         self.runlua('''
           setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
-          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
-          rt:Tick(); assert(table.getn(orders)==1 and g.production.uncertainIssued.tank==2)
-          a=build(root,101); b=build(root,102)
-          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==2)
+          function IssueBuildFactory(units,bp,n)
+            table.insert(orders,{bp=bp,count=n})
+            root.q={{commandType=7,blueprintId=bp},{commandType=7,blueprintId=bp}}
+            return nil
+          end
+          rt:Tick(); assert(table.getn(orders)==1 and not g.production.blocked)
+          assert(g.production.issueEvidence.tank==2 and g.production.issued.tank==2)
+          function acceptedBuild(id)
+            table.remove(root.q,1)
+            return build(root,id)
+          end
+          a=acceptedBuild(101); b=acceptedBuild(102)
+          assert((g.production.issued.tank or 0)==0 and (g.production.uncertainIssued.tank or 0)==0)
           now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick(); rt:Tick()
           assert(g.sent==1 and table.getn(g.units)==0)
           assert((g.production.issued.tank or 0)==2)
-          assert(g.production.uncertainIssued.tank==2)
+          assert(not g.production.uncertainTypes.tank)
           assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==2)
         ''')
+
+    def test_manual_dispatch_does_not_settle_unknown_nil_order_reservation(self):
+        self.prepare()
+        self.runlua("""
+          setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          manualA=build(root,901); manualB=build(root,902); arrive(manualA); arrive(manualB)
+          for i=1,200 do now=now+10; rt:Tick() end
+          assert(g.sent==1 and table.getn(g.units)==0)
+          assert(g.production.issued.tank==2 and g.production.uncertainIssued.tank==2)
+          assert(table.getn(orders)==1 and g.production.blocked=='unknown_result')
+          assert(not g.fault)
+        """)
+
+    def test_manual_build_cancellation_does_not_settle_unknown_order_reservation(self):
+        self.prepare()
+        self.runlua("""
+          setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.issued.tank==1 and g.production.uncertainIssued.tank==1)
+          manual=make(902,false); root:Event('start',manual)
+          assert(g.production.active[manual]=='tank')
+          root:Event('OnFailedToBuild')
+          assert(not g.production.active[manual])
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(g.production.issued.tank==1 and g.production.uncertainIssued.tank==1)
+          assert(table.getn(orders)==1 and g.production.blocked=='unknown_result')
+          assert(not g.fault)
+        """)
 
     def test_lost_unknown_unit_does_not_release_reservation_or_duplicate_request(self):
         self.prepare()
@@ -154,11 +193,11 @@ class ManagerProductionTests(unittest.TestCase):
           rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
           rt:Tick(); assert(g.production.waiting and g.production.issued.tank==2)
           unit=build(root,121); unit.pos={50,0,50}
-          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==1)
+          assert(g.production.issued.tank==2 and g.production.observedCounts.tank==1)
           g.units[1].baseline={{commandType=2,x=50,y=0,z=50}}
           unit.q={{commandType=10,x=333,z=333}}
           rt:Tick(); assert(table.getn(g.units)==0)
-          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==nil)
+          assert(g.production.issued.tank==2 and g.production.observedCounts.tank==1)
           assert(g.production.waiting and table.getn(orders)==1)
           handles[1].done=true
           for i=1,100 do now=now+10; rt:Tick() end
@@ -323,7 +362,7 @@ class ManagerProductionTests(unittest.TestCase):
         self.prepare()
         self.runlua("rt:Tick(); request('production_disable'); a=build(root,101); b=build(root,102); handles[1].done=true")
         self.assertEqual(self.ev('g.production.issued.tank'), 2)
-        self.assertEqual(self.ev('g.production.provisionalCounts.tank'), 2)
+        self.assertEqual(self.ev('g.production.observedCounts.tank'), 2)
         self.assertEqual(self.ev('next(g.production.active)'), None)
         self.assertEqual(self.ev('table.getn(orders)'), 1)
 
@@ -351,19 +390,19 @@ class ManagerProductionTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('table.getn(orders)'), 0)
 
-    def test_confirmed_cancel_of_started_build_reopens_only_real_deficit(self):
+    def test_cancel_callback_does_not_spend_unattributed_same_blueprint_reservation(self):
         self.prepare()
         self.runlua('''
-          rt:Tick(); doomed=make(111,false); root:Event('start',doomed)
-          assert(g.production.issued.tank==2 and g.production.active[doomed]=='tank')
+          rt:Tick(); candidate=make(111,false); root:Event('start',candidate)
+          assert(g.production.issued.tank==2 and g.production.active[candidate]=='tank')
           root:Event('OnFailedToBuild')
-          assert(not g.production.active[doomed] and g.production.blocked==nil)
-          assert(g.production.issued.tank==1)
+          assert(not g.production.active[candidate] and g.production.issued.tank==2)
           handles[1].done=true
-          now=now+10; rt:Tick()
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(g.production.issued.tank==2 and table.getn(orders)==2)
+          assert(orders[2].bp=='scout') -- independent confirmed deficit may proceed
         ''')
-        self.assertEqual(self.ev('table.getn(orders)'), 2)
-        self.assertEqual(self.ev('orders[2].bp'), 'tank')
+        self.assertEqual(self.ev('orders[2].bp'), 'scout')
 
     def test_disabled_group_still_settles_exact_pending_callback_without_collection(self):
         self.prepare()
