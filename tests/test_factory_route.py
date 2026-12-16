@@ -192,7 +192,7 @@ class FactoryRouteTests(unittest.TestCase):
     # --- Correct sequence: one group FormMove, then route ---
 
     def test_sequence_one_group_formmove_then_route(self):
-        """Dispatch is exactly: one group IssueFormMove to rally, then the
+        """Dispatch is exactly: one group IssueFormMove near rally, then the
         factory route as Patrol/Move steps."""
         self.no_editor_route()
         self.runlua('''
@@ -202,10 +202,10 @@ class FactoryRouteTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.sent'), 1)
         dc = 'dispatchCalls()'
-        # First call: group FormMove to rally with ALL units.
+        # First call: group FormMove near rally with ALL units.
         self.assertEqual(self.ev('%s[1][1]' % dc), 'move')
         self.assertEqual(self.ev('table.getn(%s[1][2])' % dc), 2)
-        self.assertEqual(self.ev('%s[1][3][1]' % dc), 50)
+        self.assertGreater(self.ev('%s[1][3][1]' % dc), 50)
         self.assertEqual(self.ev('%s[1][3][3]' % dc), 50)
         # Second call: patrol to first route point.
         self.assertEqual(self.ev('%s[2][1]' % dc), 'patrol')

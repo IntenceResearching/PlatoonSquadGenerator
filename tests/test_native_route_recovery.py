@@ -56,6 +56,17 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.ev('rt:Route(g)[2].position[1]'), 238)
         self.assertEqual(self.ev('rt:Route(g)[3].position[1]'), 234)
 
+    def test_sim_queue_preserves_height_and_falls_back_to_surface(self):
+        self.no_editor_route()
+        self.runlua("""
+          function GetTerrainHeight(x,z) return 25 end
+          function GetSurfaceHeight(x,z) return 30 end
+          root.q={{commandType=16,x=50,y=41,z=50},
+                  {commandType=16,x=100,z=100}}
+          recovered=rt:Route(g)
+          assert(recovered[1].position[2]==41 and recovered[2].position[2]==30)
+        """)
+
     def test_no_route_is_not_the_reported_reason_when_native_route_exists(self):
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
@@ -164,6 +175,13 @@ class ProductionRecoveryTests(unittest.TestCase):
     def test_explicit_resolve_unlocks_and_starts(self):
         self.aborted_in_flight()
         self.assertEqual(self.enable(',resolveLock=true'), 'production_started')
+
+    def test_failed_confirmed_restart_does_not_discard_uncertain_lock(self):
+        self.aborted_in_flight()
+        self.runlua("""locked=rt.productionLocks[g.root]; root.q={{commandType=7,blueprintId='tank'}}""")
+        self.assertEqual(self.enable(',resolveLock=true'), 'production_queue_busy')
+        self.assertTrue(self.ev('rt.productionLocks[g.root]==locked'))
+        self.runlua('root.q={}'); self.assertEqual(self.enable(), 'production_unresolved')
 
     def test_resolve_flag_is_ignored_when_no_lock_exists(self):
         # prepare() already enabled production; the flag must not unlock or

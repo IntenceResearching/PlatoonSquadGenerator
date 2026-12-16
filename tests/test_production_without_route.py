@@ -25,7 +25,7 @@ class ProductionReadinessTests(unittest.TestCase):
           rt:Tick()
           assert(orders[1].bp=='tank' and orders[1].count==2)
           assert(g.production.issued.tank==2 and g.production.status=='waiting_native')
-          assert(table.getn(g.route)==0 and table.getn(cleared)==0 and table.getn(factoryCalls)==2)
+          assert(table.getn(g.route)==0 and table.getn(cleared)==0 and table.getn(factoryCalls)==1)
         ''')
 
     def test_user_log_composition_ten_url0107_orders_without_mod_route(self):
@@ -72,19 +72,20 @@ class ProductionReadinessTests(unittest.TestCase):
           assert(root.q==savedRootQueue and not g.fault)
         ''')
 
-    def test_unknown_queue_release_stops_orders_without_touching_player_command(self):
+    def test_player_order_releases_member_and_autofills_only_confirmed_deficit(self):
         self.no_route()
         self.complete_demand()
         self.runlua('''
-          -- A player order lands on an already-assembling unit: the squad must
-          -- drop it, stop refilling blindly and never clear that order.
-          local e = g.units[1]
+          -- A recognized external command releases just this unit. The manual
+          -- queue remains byte-for-byte untouched while the verified tank
+          -- deficit is requested once through the empty factory queue.
           a.q={{commandType=10,x=200,y=0,z=200}}; saved=a.q
           local before = table.getn(cleared)
           rt:Tick(); for i=1,100 do rt:Tick() end
-          assert(g.production.blocked=='candidate_released')
+          assert(g.production.blocked==nil)
           assert(a.q==saved)
           assert(table.getn(cleared)==before)
+          assert(table.getn(orders)==3 and orders[3].bp=='tank' and orders[3].count==1)
           assert(not g.fault)
         ''')
 
@@ -119,9 +120,10 @@ class ProductionReadinessTests(unittest.TestCase):
         self.runlua('''
           root.rally={250,0,250}
           for i=1,5 do now=now+10; rt:Tick() end
-          -- The rally moved: buffered units are dropped (their slots belong to
-          -- the old point) and blind refill stops.
-          assert(g.production.blocked=='rally_changed')
+          -- Rally is geometry only: exact live members remain registered and
+          -- no replacement order is made merely because the marker moved.
+          assert(table.getn(g.units)==3 and g.released==0)
+          assert(g.production.blocked==nil and table.getn(orders)==2)
           assert(root.rally[1]==250)
         ''')
 
@@ -174,20 +176,33 @@ class ProductionReadinessTests(unittest.TestCase):
           assert(table.getn(orders)>before, 'deficit must reopen')
         ''')
 
-    def test_an_order_the_factory_never_started_expires(self):
-        # If a request is never picked up, the deficit must reopen after a
-        # bounded window instead of staying closed for the rest of the match.
+    def test_zero_native_result_is_ambiguous_and_never_retried(self):
         self.no_route()
-        self.runlua('''
+        self.runlua("""
+          attempts=0
+          function IssueBuildFactory(units,bp,n) attempts=attempts+1; return 0 end
+          rt:Tick(); assert(attempts==1 and g.production.blocked=='unknown_result')
+          assert(g.production.issued.tank==2)
+          for i=1,50 do now=now+10; rt:Tick() end
+          -- The tank reservation is never repeated; the independent scout
+          -- deficit is allowed through once while the shared queue is empty.
+          assert(attempts==2 and g.production.issued.tank==2 and g.production.issued.scout==1)
+        """)
+
+    def test_old_unconfirmed_order_is_never_automatically_duplicated(self):
+        self.no_route()
+        self.runlua("""
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
           rt:Tick()
           g.production.waiting=nil
           g.production.issued.tank=3
           g.production.issuedAt.tank=GetGameTick()
-          local before=table.getn(orders)
+          local before=0; for _,o in ipairs(orders) do if o.bp=='tank' then before=before+1 end end
           for i=1,1900 do now=now+10; rt:Tick() end
-          assert(table.getn(orders)>before, 'expired order must be reissued')
-          assert(not g.fault)
-        ''')
+          local after=0; for _,o in ipairs(orders) do if o.bp=='tank' then after=after+1 end end
+          assert(after==before and g.production.issued.tank==3)
+          assert(g.production.blocked=='unknown_result' and not g.fault)
+        """)
 
     def test_transient_repeat_latch_clears_by_itself(self):
         # 'native_repeat' describes a live setting, not an unknown native result:
@@ -208,7 +223,7 @@ class ProductionReadinessTests(unittest.TestCase):
         self.runlua('''
           rt:Tick()
           for _,cause in ipairs({'unknown_result','unattributed_build','build_cancelled',
-                                 'rally_changed','plan_changed','guard_changed'}) do
+                                 'rally_changed','plan_changed'}) do
             g.production.blocked=cause; g.production.status=cause
             for i=1,50 do now=now+10; rt:Tick() end
             assert(g.production.blocked==cause, 'must stay latched: '..cause)

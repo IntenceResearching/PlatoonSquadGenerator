@@ -85,6 +85,67 @@ class ManagerProductionTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.production.blocked'), 'unknown_result')
 
+    def test_ambiguous_two_remaining_builds_are_not_automatically_reordered(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.blocked=='unknown_result' and g.production.issued.tank==2)
+          for i=1,200 do now=now+10; rt:Tick() end
+          -- The unknown tank obligation remains reserved, but this empty-queue
+          -- mock still permits the independently confirmed scout deficit.
+          assert(table.getn(orders)==2 and orders[2].bp=='scout')
+          assert(g.production.issued.tank==2 and g.production.issued.scout==1)
+          -- Starts consume matching reservations exactly once; mocks cannot
+          -- prove source provenance or native queue completeness.
+          a=build(root,101); b=build(root,102); c=build(root,103,'scout')
+          assert(g.production.issued.tank==0 and g.production.issued.scout==0)
+        """)
+
+    def test_18_of_20_and_19_of_20_keep_per_type_reservations_without_repeats(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=20}},repeats=1}},true)
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(table.getn(orders)==1 and orders[1].count==20)
+          for i=1,18 do local u=build(root,200+i); u.pos={50,0,50} end
+          assert(table.getn(g.units)==18 and g.production.issued.tank==2)
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==1 and g.production.issued.tank==2)
+          local last=build(root,219); last.pos={50,0,50}
+          assert(table.getn(g.units)==19 and g.production.issued.tank==1)
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==1 and g.production.issued.tank==1)
+          -- Exact manual release removes this member; a measured one-unit
+          -- deficit may be requested once without retiring the old reservation.
+          local victim=g.units[1].object; victim.q={{commandType=10,x=333,z=333}}
+          local before=table.getn(cleared)
+          rt:Tick(); assert(table.getn(orders)==2 and orders[2].count==1)
+          assert(victim.q[1].commandType==10 and table.getn(cleared)==before)
+          assert(g.production.issued.tank==2)
+        ''')
+
+    def test_native_handle_timeout_keeps_its_type_reserved_but_allows_other_type(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); assert(table.getn(orders)==1 and g.production.waiting)
+          now=30010; rt:Tick()
+          assert(g.production.blocked=='unknown_result')
+          assert(g.production.issued.tank==2 and g.production.issued.scout==1)
+          assert(table.getn(orders)==2 and orders[2].bp=='scout')
+        ''')
+
+    def test_confirmed_recovery_preserves_buffer_and_orders_only_deficit(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); a=build(root,101); assert(table.getn(g.units)==1 and g.production.issued.tank==1)
+          request('production_disable'); assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          assert(request('production_enable',{nativeRepeat=false,resolveLock=true}).key=='production_started')
+          assert(table.getn(g.units)==1 and g.units[1].object==a)
+          now=now+10; rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==1)
+        """)
+
     def test_repeat_event_overrides_stale_false_ui_observation(self):
         self.prepare()
         self.runlua('root.PSGNativeRepeat=true; rt:Tick()')
@@ -111,10 +172,11 @@ class ManagerProductionTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(orders)'), 1)
         self.assertEqual(self.ev('g.production.status'), 'waiting_native')
 
-    def test_failed_build_stops_orders_without_command_changes(self):
+    def test_failure_without_pending_identity_keeps_unknown_reservation(self):
         self.prepare()
         self.runlua("rt:Tick(); root:Event('OnFailedToBuild'); for i=1,100 do rt:Tick() end")
-        self.assertEqual(self.ev('g.production.status'), 'build_cancelled')
+        self.assertEqual(self.ev('g.production.blocked'), 'unknown_result')
+        self.assertEqual(self.ev('g.production.issued.tank'), 2)
         self.assertEqual(self.ev('table.getn(orders)'), 1)
         self.assertEqual(self.ev('table.getn(cleared)'), 0)
 
@@ -152,6 +214,18 @@ class ManagerProductionTests(unittest.TestCase):
         self.runlua('Unit.OnStartRepeatQueue(root); assert(root.PSGNativeRepeat==true and root.starts==1); Unit.OnStopRepeatQueue(root)')
         self.assertFalse(self.ev('root.PSGNativeRepeat'))
         self.assertEqual(self.ev('root.stops'), 1)
+
+    def test_upgrade_order_hook_observes_identity_before_delegated_callback(self):
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / 'mods/current/PlatoonSquadGenerator/hook/lua/sim/Unit.lua'
+        self.runlua("""Unit={OnStartBuild=function(self,built,order)
+          seen=self.PSGNativeUpgradeTarget; observedOrder=order; return 'native-result' end}""")
+        self.lua.execute(path.read_text())
+        self.runlua("""candidate=make(44,true); other=make(45,true)
+          result=Unit.OnStartBuild(root,candidate,'Upgrade')
+          assert(seen==candidate and observedOrder=='Upgrade' and result=='native-result')
+          Unit.OnStartBuild(root,other,'MobileBuild'); assert(seen==nil and root.PSGNativeUpgradeTarget==nil)
+        """)
 
     def test_unsupported_part_preflight_prevents_partial_order(self):
         self.prepare()
@@ -195,3 +269,49 @@ class ManagerProductionTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertEqual(self.ev('table.getn(orders)'), 1)
+
+    def test_connected_manual_build_start_is_counted_once_not_frozen_as_unattributed(self):
+        self.prepare()
+        self.runlua('''
+          manual=make(111,false); root:Event('start',manual)
+          assert(g.production.active[manual]=='tank')
+          assert(g.production.blocked==nil and (g.production.issued.tank or 0)==0)
+          root:Event('built',manual)
+          assert(not g.production.active[manual] and table.getn(g.units)==1)
+          assert(g.production.blocked==nil)
+        ''')
+        self.assertEqual(self.ev('table.getn(orders)'), 0)
+
+    def test_confirmed_cancel_of_started_build_reopens_only_real_deficit(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); doomed=make(111,false); root:Event('start',doomed)
+          assert(g.production.issued.tank==1 and g.production.active[doomed]=='tank')
+          root:Event('OnFailedToBuild')
+          assert(not g.production.active[doomed] and g.production.blocked==nil)
+          handles[1].done=true
+          now=now+10; rt:Tick()
+        ''')
+        self.assertEqual(self.ev('table.getn(orders)'), 2)
+        self.assertEqual(self.ev('orders[2].bp'), 'tank')
+
+    def test_disabled_group_still_settles_exact_pending_callback_without_collection(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); pending=make(112,false); root:Event('start',pending)
+          assert(g.production.active[pending]=='tank')
+          rt:Action(1,'disable',{})
+          root:Event('built',pending)
+          assert(g.production.active[pending]==nil and table.getn(g.units)==0)
+        ''')
+        self.assertEqual(self.ev('table.getn(orders)'), 1)
+        self.assertEqual(self.ev('table.getn(cleared)'), 0)
+
+    def test_dead_active_identity_is_pruned_even_after_group_disable(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); doomed=make(113,false); root:Event('start',doomed)
+          rt:Action(1,'disable',{}); doomed.Dead=true
+          rt:Tick(); assert(g.production.active[doomed]==nil)
+          assert(table.getn(g.production.activeOrder)==0)
+        ''')

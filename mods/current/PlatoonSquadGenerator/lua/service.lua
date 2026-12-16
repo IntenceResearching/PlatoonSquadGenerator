@@ -1,9 +1,9 @@
--- Multiplayer entry point. Each Human army gets its own runtime; the sim is
--- deterministic across all clients, so multiple independent runtimes — each
--- managing only its own army's units — cannot desync. The tick loop iterates
--- armies in index order (1..N) for deterministic processing. Survival/co-op
--- modes that mark extra armies as Human are handled the same way: each Human
--- army that sends a request gets its own runtime and its own Sync slot.
+-- Multiplayer entry point. Each Human army gets its own runtime. The tick loop
+-- iterates armies in index order (1..N), but this architecture and its mocks do
+-- not prove replay/client synchronization or absence of desync. Those require
+-- separate multiplayer/replay tests. Each accepted Human army has an isolated
+-- runtime and Sync slot; this is implementation detail, not a compatibility
+-- guarantee.
 local runtimes={}       -- army → {rt, saveReplies, message, requestId}
 local tickStarted=false
 local function Authorized(source)

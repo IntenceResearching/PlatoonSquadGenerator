@@ -62,6 +62,14 @@ class NativeCaptureTests(unittest.TestCase):
           assert(out.commands[1].ID==2)
         ''')
 
+    def test_capture_preserves_native_height_and_missing_height(self):
+        self.lua.execute("""
+          source={{type='Patrol',ID=1,position={10,43,20}},
+                  {type='Patrol',ID=2,position={30,nil,40}}}
+          out=capture(); assert(out.commands[1].position[2]==43)
+          assert(out.commands[2].position[2]==nil)
+        """)
+
     def test_getter_errors_are_bounded_unavailable_results(self):
         self.lua.execute("unit.GetCommandQueue=function() error('native error') end; assert(capture().status=='unavailable')")
 
@@ -88,12 +96,23 @@ class NativeObservationTests(unittest.TestCase):
           oldRevision=g.revision; oldRoute=g.route; oldRally=root.rally; oldQueue=root.q
           data=sample(); observe(data); data.commands[1].position[1]=1
           out=rt:Snapshot(1).nativeRoute
-          assert(out.status=='ok' and not out.canIntercept and out.route[1].position[1]==50 and out.route[1].position[2]==0)
+          assert(out.status=='ok' and not out.canIntercept and out.route[1].position[1]==50 and out.route[1].position[2]==999)
           assert(out.route[2].action=='patrol' and out.route[2].commandId==12)
           assert(g.revision==oldRevision and g.route==oldRoute and root.rally==oldRally and root.q==oldQueue)
           assert(table.getn(calls)==0 and table.getn(factoryCalls)==0 and table.getn(cleared)==0)
           out.route[1].position[1]=2; assert(rt:Snapshot(1).nativeRoute.route[1].position[1]==50)
         ''')
+
+    def test_native_height_and_missing_height_fallback(self):
+        self.prepare()
+        self.runlua("""
+          function GetTerrainHeight(x,z) return 25 end
+          function GetSurfaceHeight(x,z) return 30 end
+          data=sample(); data.commands[1].position={50,42,50}
+          data.commands[2].position={100,nil,100}; observe(data)
+          assert(g.nativeObservation.route[1].position[2]==42)
+          assert(g.nativeObservation.route[2].position[2]==30)
+        """)
 
     def test_wrong_group_revision_root_and_foreign_source_rejected(self):
         self.prepare()
@@ -221,7 +240,7 @@ class RoutePanelUITests(unittest.TestCase):
         self.runlua("""
           Update({army=1,groups={},snapshot={id=1,state='on',revision=1,items={},plans={},catalogue={},
             sharedRoute={}, route={{action='Patrol',position={100,0,100}}}}})
-          click(buttons['Маршрут'])
+          assert(buttons['Маршрут']==nil) -- route tab intentionally removed
         """)
         # The waypoint row must actually be rendered, not just the list created.
         signature = self.ev('S_pointSignature()') if False else self.ev(

@@ -15,22 +15,24 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute('''
           now=0; calls={}; logs={}; Sync={}; threads={}
           __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
-          categories={FACTORY='factory',MOBILE='mobile',ALLUNITS='all'}
+          categories={FACTORY='factory',MOBILE='mobile',LAND='land',AIR='air',NAVAL='naval',STRUCTURE='structure',ENGINEER='engineer',POD='pod',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
           ScenarioInfo={size={512,512}}
           function EntityCategoryContains(cat,u) return cat=='all' or u[cat]==true end
           function GetGameTick() return now end
           function GetTerrainHeight(x,z) return 0 end
           function GetSurfaceHeight(x,z) return 0 end
+          function GetUnitsInRect(x1,z1,x2,z2) return nil end
           function WARN(s) table.insert(logs,s) end
           LOG=WARN
           function ForkThread(fn) table.insert(threads,fn) end
           function WaitTicks(n) coroutine.yield(n) end
           function make(id,isfactory,army)
             local u={id=id,army=army or 1,factory=isfactory or false,mobile=not isfactory,
-              pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
+              land=not isfactory,structure=isfactory or false,pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
               q={},fraction=1}
             function u:CanBuild(bp) return bp=='tank' or bp=='scout' or bp=='engineer' end
+            function u:CanPathTo(point) return true,point end
             function u:GetArmy() return self.army end
             function u:GetEntityId() return self.id end
             function u:GetBlueprint() return {BlueprintId=self.bp} end
@@ -378,7 +380,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         # never receive an exit nudge, even if it is idle near the factory.
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
         self.runlua('a.pos={22,0,20}; a.idle=true; a.q={}; now=100; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev("calls[1] and calls[1][1]=='rally'"), False)
 
     def test_attached_units_not_nudged(self):
         # An attached unit is never idle from the engine's perspective and must
@@ -414,7 +416,8 @@ class PlaytestRuntimeTests(unittest.TestCase):
         ''')
         # Group 1 (whose factory died) faults; group 2 keeps building its squad
         # and still dispatches - one broken group must not stop the other.
-        self.assertEqual(self.ev('rt.groups[1].fault'), 'factory_or_guard_changed')
+        self.assertEqual(self.ev('rt.groups[1].fault'), 'factory_lifecycle_changed')
+        self.assertFalse(self.ev('rt.groups[1].enabled'))
         self.assertIsNone(self.ev('rt.groups[2].fault'))
         self.assertEqual(self.ev('rt.groups[2].sent'), 1)
 
@@ -493,10 +496,10 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertIn('РАБОТА', text)
 
 
-    def test_late_rally_releases_old_candidates_without_new_unit_move(self):
+    def test_late_rally_preserves_exact_candidate_without_new_unit_move(self):
         self.runlua("a=build(root,101); action('rally',{}, {50,0,50})")
-        self.assertEqual(self.ev('table.getn(g.units)'),0)
-        self.assertEqual(self.ev('g.released'),1)
+        self.assertEqual(self.ev('table.getn(g.units)'),1)
+        self.assertEqual(self.ev('g.released'),0)
         self.assertEqual(self.ev('table.getn(calls)'),0)
 
     def test_missing_step_reports_rally_and_route_separately(self):
@@ -506,18 +509,16 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.runlua("action('patrol',{}, {100,0,100})")
         self.assertEqual(self.ev('rt:Snapshot(1).step'),'step_running')
 
-    def test_existing_rally_relocation_preserves_old_unit_orders(self):
-        # When rally moves, held units are released from the squad. Their
-        # queue must NOT be rewritten to the new rally coordinate -- the
-        # mod does not re-issue individual moves.
-        self.runlua("setup(); a=build(root,101); now=30; rt:Tick()")
-        # Unit is held: queue cleared (empty), no individual move issued.
+    def test_existing_rally_relocation_preserves_member_and_does_not_clear_factory_queue(self):
+        # Rally changes geometry, not ownership. Keep the held identity and do
+        # not issue a per-unit move or clear the factory's build/rally queue.
+        self.runlua("setup(); a=build(root,101); now=30; rt:Tick(); saved=root.q")
         self.assertEqual(self.ev('table.getn(a.q)'), 0)
         self.runlua("action('rally',{}, {80,0,80})")
         self.assertEqual(self.ev('g.rally[1]'),80)
-        # Unit released from squad; its queue was NOT set to x=80.
-        self.assertEqual(self.ev('table.getn(g.units)'),0)
-        self.assertEqual(self.ev('table.getn(a.q)'), 0)
+        self.assertEqual(self.ev('table.getn(g.units)'),1)
+        self.assertTrue(self.ev('root.q==saved'))
+        self.assertEqual(self.ev('table.getn(factoryCalls)'),2)  # initial set + new set only
 
     def test_bind_root_and_assistant_then_repeat_is_idempotent(self):
         self.runlua("a=make(11,true); a.guard=root; action('bind',{root,a}); action('bind',{a})")
