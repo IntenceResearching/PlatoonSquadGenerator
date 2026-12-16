@@ -443,13 +443,180 @@ class RallyAssemblyTests(unittest.TestCase):
           drive(a); now=32; rt:Tick(); assert(g.units[1].staged and not g.fault)
         ''')
 
-    def test_known_lifetime_configuration_limit_after_256_disables(self):
-        # This asserts an observed limitation, not desired functionality.
-        self.runlua('''setup(); for i=1,255 do
-            action('disable'); template(root); local result=rt:Configure(1,root)
-            assert(result.key=='m05')
+    def test_reconfiguration_reuses_watch_without_reusing_group_ids(self):
+        self.runlua('''setup(); first=g.id
+          for i=1,300 do
+            local old=rt.current[1]; local oldid=old.id; action('disable')
+            assert(table.getn(rt.groups)==0 and not old.enabled)
+            template(root); local result=rt:Configure(1,root)
+            assert(result.key=='m05' and rt.current[1].id>oldid and table.getn(rt.groups)==1)
+            assert(rt:Action(1,'disable',{},nil,{groupId=oldid}).key=='group_unavailable')
+            assert(rt.current[1].enabled)
           end
-          action('disable'); template(root); result=rt:Configure(1,root)
-          assert(result.key=='m04' and table.getn(rt.groups)==256)
-          assert(table.getn(root.callbacks.start)==1 and table.getn(root.callbacks.built)==1)
+          assert(rt.current[1].id>256 and table.getn(root.callbacks.start)==1 and table.getn(root.callbacks.built)==1)
+          u=build(root,9999); assert(table.getn(rt.current[1].units)==1 and rt.current[1].units[1].object==u)
+        ''')
+
+    def test_retired_helper_callbacks_do_not_keep_or_modify_old_group(self):
+        self.runlua('''setup(); helper=make(40,true); helper.guard=root; assert(rt:Install(g,helper))
+          local prior=g; action('disable'); assert(table.getn(prior.factories)==0)
+          assert(rt.bindings[helper].group==rt.retiredGroup and rt.bindings[helper].retired)
+          u=build(helper,101); assert(table.getn(prior.units)==0 and not prior.fault)
+          template(root); rt:Configure(1,root); local replacement=rt.current[1]
+          assert(rt:Install(replacement,helper)); v=build(helper,102)
+          assert(table.getn(replacement.units)==1 and replacement.units[1].object==v)
+          assert(table.getn(helper.callbacks.start)==1 and table.getn(helper.callbacks.built)==1)
+        ''')
+
+    def test_active_group_limit_recovers_when_a_group_is_disabled(self):
+        self.runlua('''setup(); first=g.id
+          for i=2,256 do local f=make(1000+i,true); template(f)
+            assert(rt:Configure(1,f).key=='m05') end
+          local extra=make(2000,true); template(extra)
+          assert(rt:Configure(1,extra).key=='m04' and table.getn(rt.groups)==256)
+          assert(rt:Action(1,'disable',{},nil,{groupId=first}).key=='m09')
+          assert(rt:Configure(1,extra).key=='m05' and table.getn(rt.groups)==256)
+          assert(rt.current[1].id>256 and not rt:FindGroup(1,first))
+        ''')
+
+    def test_killed_inactive_factory_releases_binding_without_reissuing_orders(self):
+        self.runlua('''setup(); a=build(root,101); now=30; rt:Tick(); local n=table.getn(calls)
+          action('disable'); assert(rt.bindings[root] and rt.bindings[root].retired)
+          root.Dead=true; root:Event('OnKilled')
+          assert(not rt.bindings[root] and table.getn(calls)==n and not g.fault)
+        ''')
+
+    def test_query_budget_with_ten_tick_service_cadence(self):
+        self.runlua('''reads={}; seen={}; blocker=make(9999,false)
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads[now]=(reads[now] or 0)+1
+            local i=math.floor(((x1+x2)/2)/38+0.5); seen[i]=(seen[i] or 0)+1
+            return {blocker}
+          end
+          local runtimes={}; local groups={}
+          for i=1,12 do local r=Runtime.New(); local f=make(100+i,true); template(f)
+            f.rally={i*38,0,50}; assert(r:Configure(1,f)); local q=r.current[1]
+            r:SavePlans(q,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+            q.route={{action='move',position={400,0,400}}}; build(f,200+i)
+            table.insert(runtimes,r); table.insert(groups,q)
+          end
+          for t=30,130,10 do now=t; for _,r in ipairs(runtimes) do r:Tick() end end
+          assert(reads[30]==8); for _,n in pairs(reads) do assert(n<=8) end
+          for i,q in ipairs(groups) do assert((seen[i] or 0)>0 and not q.fault) end
+        ''')
+
+    def test_footprint_size_max_expands_obstacle_query(self):
+        self.runlua('''setup(); a=build(root,101)
+          function a:GetBlueprint() return {BlueprintId='tank',Footprint={SizeMax=12}} end
+          local margin=0; function GetUnitsInRect(x1,z1,x2,z2) margin=x2-50; return nil end
+          now=30; rt:Tick(); assert(a.moveTo and margin>19 and not g.fault)
+        ''')
+
+    def test_invalid_or_over_limit_known_dimensions_wait_without_orders(self):
+        for value in ("'broken'", 'false', '-1', '0/0', '1001', '100'):
+            with self.subTest(value=value):
+                self.setUp()
+                self.runlua("""setup(); a=build(root,101)
+                  function a:GetBlueprint() return {BlueprintId='tank',SizeX=""" + value + """} end
+                  now=30; rt:Tick(); assert(not g.fault and table.getn(calls)==0 and g.sent==0)
+                  local found=false; for _,s in ipairs(logs) do
+                    if string.find(s,'reason=unknown_size',1,true) then found=true end
+                  end; assert(found)
+                """)
+
+    def test_estimated_radius_must_fit_bounds_for_approach_and_dispatch(self):
+        self.runlua('''setup(); ScenarioInfo.MapData={PlayableRect={10,10,100,100}}
+          root.rally={10,0,10}; g.rally={10,0,10}; g.nativeRally={10,0,10}
+          a=build(root,101); now=30; rt:Tick(); assert(table.getn(calls)==0 and not g.fault)
+          ScenarioInfo.MapData.PlayableRect={0,0,100,100}
+          now=60; rt:Tick(); assert(a.moveTo and a.moveTo[1]==10)
+        ''')
+        self.setUp()
+        self.runlua('''setup(); ScenarioInfo.MapData={PlayableRect={10,10,100,100}}
+          root.rally={10,0,10}; g.rally={10,0,10}; g.nativeRally={10,0,10}
+          a=build(root,101); b=build(root,102); a.pos={10,0,10}; b.pos={10,0,10}
+          now=30; rt:Tick(); assert(g.sent==0 and table.getn(calls)==0 and not g.fault)
+          ScenarioInfo.MapData.PlayableRect={0,0,100,100}
+          now=60; rt:Tick(); assert(g.sent==1 and table.getn(calls)==2)
+        ''')
+
+    def test_unknown_playable_bounds_wait_without_fault(self):
+        self.runlua('''setup(); ScenarioInfo.MapData={PlayableRect={0,'bad',100,100}}
+          a=build(root,101); now=30; rt:Tick()
+          assert(g.sent==0 and table.getn(calls)==0 and not g.fault)
+        ''')
+
+    def test_disabled_groups_are_not_retained_by_live_factory_watches(self):
+        self.runlua('''setup(); weak=setmetatable({}, {__mode='v'}); g=nil
+          for i=1,40 do
+            local previous=rt.current[1]; weak[i]=previous
+            assert(rt:Action(1,'disable',{},nil,{groupId=previous.id}).key=='m09')
+            local f=make(3000+i,true); template(f); assert(rt:Configure(1,f).key=='m05')
+          end
+          collectgarbage('collect'); collectgarbage('collect')
+          for i=1,40 do assert(weak[i]==nil) end
+          assert(table.getn(rt.groups)==1 and rt.current[1].enabled)
+        ''')
+
+    def test_localized_active_group_limit_is_not_lifetime_limit(self):
+        path=Path(__file__).resolve().parents[1] / 'experiments/rally-84/PlatoonSquadGenerator/lua/localization.lua'
+        language=self.lua.execute(path.read_text(encoding='utf-8'))
+        self.assertIn('одновременно', language['ru']['m04'].lower())
+        self.assertIn('at once', language['en']['m04'].lower())
+
+    def test_assembly_diagnostics_correlate_runtime_and_attempt(self):
+        self.runlua('''setup(); a=build(root,101); now=30; rt:Tick(); drive(a); now=34; rt:Tick()
+          local submitting,returned,issued,ended=0,0,0,0
+          local prefix='runtime='..tostring(rt.runtimeId)..' group='..tostring(g.id)
+          for i,s in ipairs(logs) do
+            if string.find(s,'[PSG_ASSEMBLY]',1,true) and string.find(s,prefix,1,true)
+              and string.find(s,'attempt=1',1,true) then
+              if string.find(s,'event=approach_submitting',1,true) then submitting=i end
+              if string.find(s,'event=approach_command_returned',1,true) then returned=i end
+              if string.find(s,'event=approach_issued',1,true) then issued=i end
+              if string.find(s,'event=approach_ended',1,true) then ended=i end
+            end
+          end
+          assert(submitting>0 and submitting<returned and returned<issued and issued<ended)
+          local other=Runtime.New(); assert(other.runtimeId~=rt.runtimeId)
+        ''')
+
+    def test_partial_native_errors_log_unknown_without_retry(self):
+        for phase in ('approach', 'clear', 'route'):
+            with self.subTest(phase=phase):
+                self.setUp()
+                self.runlua("setup(); attempts=0; a=build(root,101)")
+                if phase == 'approach':
+                    self.runlua("function IssueFormMove() attempts=attempts+1; error('partial approach') end; now=30; rt:Tick()")
+                    event, detail = 'approach_failed', 'result=unknown_partial'
+                else:
+                    self.runlua("b=build(root,102); a.pos={50,0,50}; b.pos={50,0,50}; g.paused=true; now=30; rt:Tick(); g.paused=false")
+                    if phase == 'clear':
+                        self.runlua("function IssueClearCommands() attempts=attempts+1; error('partial clear') end")
+                        detail = 'phase=clear'
+                    else:
+                        self.runlua("function IssueFormPatrol() attempts=attempts+1; error('partial route') end")
+                        detail = 'phase=step step=2'
+                    self.runlua('now=31; rt:Tick()')
+                    event = 'route_failed'
+                self.lua.globals().wanted_event = event
+                self.lua.globals().wanted_detail = detail
+                self.runlua("""assert(attempts==1 and g.fault)
+                  for t=31,100 do now=t; rt:Tick() end; assert(attempts==1)
+                  local found=false; for _,s in ipairs(logs) do
+                    if string.find(s,'[PSG_ASSEMBLY]',1,true) and string.find(s,'event='..wanted_event,1,true)
+                      and string.find(s,wanted_detail,1,true) and string.find(s,'attempt=1',1,true) then found=true end
+                  end; assert(found)
+                """)
+
+    def test_inherited_route_fallback_expires_and_fresh_observation_recovers(self):
+        self.runlua('''setup(); g.route={}; for _,p in ipairs(g.plans) do p.route=nil end
+          root.q={{commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'}}
+          a=build(root,101); a.q={{commandType=2,x=50,y=0,z=50},{commandType=16,x=100,y=0,z=100}}
+          now=30; rt:Tick(); assert(a.moveTo); drive(a); now=34; rt:Tick()
+          assert(g.units[1].staged and g.sent==0)
+          now=160; b=build(root,102); rt:Tick(); assert(g.sent==0 and not b.moveTo)
+          g.nativeObservation={status='ok',observedTick=160,route={{action='patrol',position={200,0,200}}}}
+          now=180; rt:Tick(); assert(b.moveTo); drive(b); now=190; rt:Tick()
+          assert(g.sent==1 and calls[3][1]=='patrol' and calls[3][3][1]==200)
         ''')
