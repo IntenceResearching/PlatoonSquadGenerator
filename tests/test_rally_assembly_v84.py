@@ -756,3 +756,17 @@ class RallyAssemblyTests(unittest.TestCase):
             if string.find(s,'event=parallel_approaches',1,true) then count=count+1 end
           end; assert(count==1 and table.getn(calls)==2 and not g.fault)
         ''')
+
+    def test_mixed_approach_claims_do_not_overwrite_ground_reservation(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2},{blueprint='scout',count=1}},repeats=1}},true)
+          helper=make(40,true); helper.guard=root; assert(rt:Install(g,helper))
+          ground=build(root,101); air=build(helper,102,'scout'); air.air=true; air.land=false
+          other=Runtime.New(); f2=make(70,true); template(f2); f2.rally={50,0,50}
+          assert(other:Configure(1,f2)); h=other.current[1]; h.route=g.route
+          c=build(f2,201)
+          now=30; rt:Tick(); now=33; rt:Tick()
+          assert(ground.moveTo and air.moveTo and table.getn(calls)==2)
+          now=40; other:Tick(); assert(not c.moveTo and table.getn(calls)==2, 'unexpected early move: '..tostring(c.moveTo)..' calls='..table.getn(calls))
+          drive(ground); now=41; rt:Tick()
+          now=70; other:Tick(); assert(c.moveTo and table.getn(calls)==3, 'no later move calls='..table.getn(calls)..' logs='..table.concat(logs,'|'))
+        ''')

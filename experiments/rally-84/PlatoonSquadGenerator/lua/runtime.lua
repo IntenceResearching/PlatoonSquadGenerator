@@ -246,10 +246,14 @@ local function assemblyLog(g,event,detail)
             ..' event='..event..' '..(detail or ''))
     end)
 end
-local function claimActive(group)
-    if not group or not group.enabled or group.fault then return false end
-    for _,e in ipairs(group.units or {}) do if e.stage then return true end end
-    return false
+local function activeClaimAttempts(group)
+    local active={}
+    if group and group.enabled and not group.fault then
+        for _,e in ipairs(group.units or {}) do
+            if e.stage and e.stage.attempt then active[e.stage.attempt]=true end
+        end
+    end
+    return active
 end
 local function rallySafety(g,target,radius,units,dispatch)
     -- Screen the estimated radius against the physical and current playable
@@ -275,12 +279,20 @@ local function rallySafety(g,target,radius,units,dispatch)
         if not EntityCategoryContains(categories.AIR,u) or EntityCategoryContains(categories.LAND,u)
             or EntityCategoryContains(categories.NAVAL,u) then airOnly=false; break end
     end
-    for other,claim in pairs(rallyClaims) do
-        if not claimActive(other) then rallyClaims[other]=nil
-        elseif not rawequal(other,g) and other.army==g.army and airOnly==claim.airOnly then
-            local reach=radius+claim.radius
-            if distance(target,claim.target)<reach*reach then return false,'other_assembly' end
+    for other,claims in pairs(rallyClaims) do
+        local active=activeClaimAttempts(other)
+        local remaining=false
+        for attempt,claim in pairs(claims) do
+            if not active[attempt] then claims[attempt]=nil
+            else
+                remaining=true
+                if not rawequal(other,g) and other.army==g.army and airOnly==claim.airOnly then
+                    local reach=radius+claim.radius
+                    if distance(target,claim.target)<reach*reach then return false,'other_assembly' end
+                end
+            end
         end
+        if not remaining then rallyClaims[other]=nil end
     end
     local tick=GetGameTick()
     if tick~=queryTick then queryTick=tick; queryCount=0 end
@@ -539,9 +551,10 @@ function Methods:StageFactoryExit(g)
         return
     end
     g.lastStageAttempt=tick; g.stageRetryAt=nil
-    rallyClaims[g]={target=target,radius=radius,airOnly=reason}
     g.approachAttempt=(g.approachAttempt or 0)+1
     local attempt=g.approachAttempt
+    rallyClaims[g]=rallyClaims[g] or {}
+    rallyClaims[g][attempt]={target=target,radius=radius,airOnly=reason}
     for _,e in ipairs(entries) do
         e.phase='staging'
         e.stage={target=target,started=tick,radius=radius,baseline=nil,attempt=attempt,
@@ -1543,7 +1556,7 @@ function Methods:TickGroup(g)
         end
     end
     assemblyLog(g,'route_submitted','attempt='..tostring(attempt)..' units='..tostring(size(chosen))..' steps='..tostring(size(route)))
-    rallyClaims[g]=nil
+    -- Other in-flight approaches of this group may still hold claims.
     g.sent = g.sent+1
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' submitted_batch=' .. tostring(g.sent)
         .. ' units=' .. tostring(size(chosen)) .. ' template=' .. tostring(g.planIndex))
