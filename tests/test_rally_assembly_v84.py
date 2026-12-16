@@ -698,7 +698,7 @@ class RallyAssemblyTests(unittest.TestCase):
     def test_all_dispatch_wait_reasons_have_localized_text(self):
         path=Path(__file__).resolve().parents[1] / 'experiments/rally-84/PlatoonSquadGenerator/lua/localization.lua'
         language=self.lua.execute(path.read_text(encoding='utf-8'))
-        keys=('member','friendly','assembly','budget','unknown','crowded','bounds','size')
+        keys=('member','friendly','departure','assembly','budget','unknown','crowded','bounds','size')
         for lang in ('ru','en'):
             for key in keys:
                 text=language[lang]['dispatch_wait_'+key]
@@ -769,4 +769,133 @@ class RallyAssemblyTests(unittest.TestCase):
           now=40; other:Tick(); assert(not c.moveTo and table.getn(calls)==2, 'unexpected early move: '..tostring(c.moveTo)..' calls='..table.getn(calls))
           drive(ground); now=41; rt:Tick()
           now=70; other:Tick(); assert(c.moveTo and table.getn(calls)==3, 'no later move calls='..table.getn(calls)..' logs='..table.concat(logs,'|'))
+        ''')
+
+    def test_observed_departing_batch_rechecks_soon_after_it_clears_rally(self):
+        self.runlua('''setup(); first=g
+          other=Runtime.New(); f2=make(40,true); f2.pos={200,0,200}; f2.rally={50,0,50}; template(f2)
+          assert(other:Configure(1,f2)); second=other.current[1]; second.route=first.route
+          a=build(root,101); b=build(root,102); c=build(f2,201); c.pos={210,0,200}
+          a.pos={50,0,50}; b.pos={50,0,50}; reads=0
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads=reads+1; local result={}
+            for _,u in ipairs({a,b,c}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(result,u) end
+            end; return result
+          end
+          now=30; rt:Tick(); assert(first.sent==1 and table.getn(calls)==2)
+          local beforeA=a.q; local beforeB=b.q
+          other:Tick(); assert(not c.moveTo and second.stageRetryAt==36 and reads==2)
+          a.pos={90,0,90}; b.pos={90,0,90}
+          now=35; other:Tick(); assert(not c.moveTo and reads==2)
+          now=36; other:Tick(); assert(c.moveTo and reads==3 and table.getn(calls)==3)
+          assert(a.q==beforeA and b.q==beforeB and not second.fault)
+        ''')
+
+    def test_stationary_friendly_mixed_with_departures_keeps_slow_retry(self):
+        self.runlua('''setup(); first=g
+          other=Runtime.New(); f2=make(40,true); f2.pos={200,0,200}; f2.rally={50,0,50}; template(f2)
+          assert(other:Configure(1,f2)); second=other.current[1]; second.route=first.route
+          a=build(root,101); b=build(root,102); c=build(f2,201); c.pos={210,0,200}
+          a.pos={50,0,50}; b.pos={50,0,50}; obstacle=make(900,false); obstacle.pos={50,0,50}
+          obstacle.q={{commandType=25}}; includeObstacle=false; reads=0
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads=reads+1; local result={}
+            for _,u in ipairs({a,b,c}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(result,u) end
+            end
+            if includeObstacle then table.insert(result,obstacle) end
+            return result
+          end
+          now=30; rt:Tick(); assert(first.sent==1); includeObstacle=true; other:Tick()
+          assert(not c.moveTo and second.stageRetryAt==60 and obstacle.q[1].commandType==25)
+          for t=31,59 do now=t; other:Tick() end
+          assert(reads==2 and table.getn(calls)==2 and obstacle.q[1].commandType==25)
+        ''')
+
+    def test_departure_hint_expires_and_stopped_unit_is_never_commanded(self):
+        self.runlua('''setup(); first=g
+          other=Runtime.New(); f2=make(40,true); f2.pos={200,0,200}; f2.rally={50,0,50}; template(f2)
+          assert(other:Configure(1,f2)); second=other.current[1]; second.route=first.route
+          a=build(root,101); b=build(root,102); c=build(f2,201); c.pos={210,0,200}
+          a.pos={50,0,50}; b.pos={50,0,50}; reads=0
+          function GetUnitsInRect(x1,z1,x2,z2) reads=reads+1; return {a,b} end
+          now=30; rt:Tick(); assert(first.sent==1); a.q={}; b.q={{commandType=10,x=500,z=500}}
+          other:Tick(); assert(second.stageRetryAt==36)
+          now=126; other:Tick(); assert(second.stageRetryAt==132)
+          now=132; other:Tick(); assert(second.stageRetryAt==162)
+          assert(not c.moveTo and table.getn(calls)==2 and table.getn(a.q)==0 and b.q[1].x==500)
+        ''')
+
+    def test_dispatch_waiting_on_departures_reports_reason_and_rechecks(self):
+        self.runlua('''setup(); first=g
+          other=Runtime.New(); f2=make(40,true); f2.rally={50,0,50}; template(f2)
+          assert(other:Configure(1,f2)); second=other.current[1]; second.route=first.route
+          a=build(root,101); b=build(root,102); c=build(f2,201); d=build(f2,202)
+          a.pos={50,0,50}; b.pos={50,0,50}; c.pos={50,0,50}; d.pos={50,0,50}
+          local after=false; reads=0
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads=reads+1; local result={}
+            for _,u in ipairs(after and {a,b,c,d} or {a,b}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(result,u) end
+            end; return result
+          end
+          now=30; rt:Tick(); assert(first.sent==1); after=true; other:Tick()
+          assert(second.sent==0 and second.dispatchWaitReason=='departing_at_rally')
+          assert(other:Snapshot(1).reason=='dispatch_wait_departure' and second.dispatchSafetyRetryAt==36)
+          a.pos={100,0,100}; b.pos={100,0,100}; now=36; other:Tick()
+          assert(second.sent==1 and table.getn(calls)==4 and not second.fault)
+        ''')
+
+    def test_many_groups_rechecking_departures_still_make_bounded_progress(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102)
+          a.pos={50,0,50}; b.pos={50,0,50}; contenders={}; reads={}
+          for i=1,12 do
+            local r=Runtime.New(); local f=make(200+i,true); f.pos={200+i*3,0,200}; f.rally={50,0,50}
+            template(f); assert(r:Configure(1,f)); local h=r.current[1]; h.route=g.route
+            local u=build(f,1000+i); u.pos={f.pos[1]+10,0,f.pos[3]}
+            contenders[i]={runtime=r,unit=u}
+          end
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads[now]=(reads[now] or 0)+1
+            if now<50 then return {a,b} end
+            return nil
+          end
+          now=30; rt:Tick(); assert(g.sent==1)
+          for t=30,400 do
+            now=t
+            for _,entry in ipairs(contenders) do
+              entry.runtime:Tick()
+              if entry.unit.moveTo then drive(entry.unit) end
+            end
+          end
+          local total=0; for _,n in pairs(reads) do assert(n<=8); total=total+n end
+          assert(total>=13)
+          for _,entry in ipairs(contenders) do assert(entry.unit.moveTo and not entry.runtime.current[1].fault) end
+          assert(table.getn(calls)==14)
+        ''')
+
+    def test_departure_hint_cache_is_bounded_and_eviction_is_conservative(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=100}},repeats=1}},true)
+          local oldest,newest
+          -- Exercise capacity deterministically in one mock tick, rather than
+          -- relying on Lua GC or on a real engine producing 600 units at once.
+          for batch=1,6 do
+            now=0 -- mock-only: make each batch old enough at the same dispatch tick
+            local group={}
+            for i=1,100 do
+              local u=build(root,1000+(batch-1)*100+i); u.pos={50,0,50}; group[i]=u
+            end
+            if batch==1 then oldest=group[1] end
+            if batch==6 then newest=group[100] end
+            now=30; rt:Tick(); assert(g.sent==batch)
+          end
+          local other1=Runtime.New(); local f1=make(41,true); f1.rally={50,0,50}; template(f1)
+          assert(other1:Configure(1,f1)); local h1=other1.current[1]; h1.route=g.route; local u1=build(f1,2001)
+          local other2=Runtime.New(); local f2=make(42,true); f2.rally={50,0,50}; template(f2)
+          assert(other2:Configure(1,f2)); local h2=other2.current[1]; h2.route=g.route; local u2=build(f2,2002)
+          now=50; function GetUnitsInRect() return {oldest} end; other1:Tick()
+          assert(not u1.moveTo and h1.stageRetryAt==80)
+          function GetUnitsInRect() return {newest} end; other2:Tick()
+          assert(not u2.moveTo and h2.stageRetryAt==56)
         ''')

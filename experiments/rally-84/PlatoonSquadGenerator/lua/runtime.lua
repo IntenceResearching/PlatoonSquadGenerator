@@ -241,6 +241,35 @@ local STAGE_MAX_BATCH=8
 -- held only while an assembly command is still in flight; it never gives us
 -- authority to command any unit outside the requesting squad.
 local rallyClaims=setmetatable({}, {__mode='k'})
+-- A deterministic bounded hint cache, not a reservation or authority to
+-- command sent units. Never use weak keys for decisions: Lua GC timing can
+-- vary between clients. Eviction falls back to the normal, slower retry.
+local departingHints,departureSlots={},{}
+local departureCursor,departurePruneTick=0,-1
+local MAX_DEPARTURE_HINTS=512
+local DEPARTURE_HINT_TICKS=100
+local DEPARTURE_RECHECK_TICKS=6
+local function pruneDepartureHints(tick)
+    if departurePruneTick==tick then return end
+    departurePruneTick=tick
+    for i=1,MAX_DEPARTURE_HINTS do
+        local item=departureSlots[i]
+        if item and tick>=item.expires then
+            if departingHints[item.unit]==item then departingHints[item.unit]=nil end
+            departureSlots[i]=nil
+        end
+    end
+end
+local function rememberDepartures(units,tick)
+    pruneDepartureHints(tick)
+    for _,u in ipairs(units) do
+        departureCursor=math.mod(departureCursor,MAX_DEPARTURE_HINTS)+1
+        local old=departureSlots[departureCursor]
+        if old and departingHints[old.unit]==old then departingHints[old.unit]=nil end
+        local hint={unit=u,expires=tick+DEPARTURE_HINT_TICKS}
+        departureSlots[departureCursor]=hint; departingHints[u]=hint
+    end
+end
 local queryTick,queryCount=-1,0
 local runtimeOrdinal=0
 local MAX_RALLY_QUERIES_PER_TICK=8
@@ -335,7 +364,7 @@ local function rallySafety(g,target,radius,units,dispatch)
             -- arrived members as outsiders would prevent any further approach.
             for _,e in ipairs(g.units or {}) do members[e.object]=true end
         end
-        local extraFound,friendlyFound=false,false
+        local extraFound,friendlyFound,departingFound=false,false,false
         for _,u in ipairs(near) do
             if not members[u] then
                 local valid,friendly=pcall(function() return own(u,g.army) end)
@@ -349,7 +378,9 @@ local function rallySafety(g,target,radius,units,dispatch)
                     end)
                     if not catOk then return false,'query_unknown' end
                     if not groundMobile then
-                        if tracked[u] then extraFound=true else friendlyFound=true end
+                        if tracked[u] then extraFound=true
+                        elseif departingHints[u] and tick<departingHints[u].expires then departingFound=true
+                        else friendlyFound=true end
                     end
                 end
             end
@@ -357,6 +388,7 @@ local function rallySafety(g,target,radius,units,dispatch)
         -- The decision and its diagnostic must not depend on result ordering.
         if extraFound then return false,'unselected_member_at_rally' end
         if friendlyFound then return false,'friendly_at_rally' end
+        if departingFound then return false,'departing_at_rally' end
     end
     return true,airOnly
 end
@@ -551,7 +583,7 @@ function Methods:StageFactoryExit(g)
     if not safe then
         -- Stagger budget contention; fixed slots mitigate but do not prove
         -- starvation freedom for arbitrary numbers of runtime instances.
-        g.stageRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or 30)
+        g.stageRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or reason=='departing_at_rally' and DEPARTURE_RECHECK_TICKS or 30)
         if not g.lastSafetyLog or tick-g.lastSafetyLog>=100 then
             g.lastSafetyLog=tick
             assemblyLog(g,'approach_wait','reason='..reason..' x='..target[1]..' z='..target[3])
@@ -1548,7 +1580,7 @@ function Methods:TickGroup(g)
     else safe,reason=false,'unknown_size' end
     if not safe then
         g.dispatchWaitReason=reason
-        g.dispatchSafetyRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or 30)
+        g.dispatchSafetyRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or reason=='departing_at_rally' and DEPARTURE_RECHECK_TICKS or 30)
         if not g.lastDispatchSafetyLog or tick-g.lastDispatchSafetyLog>=100 then
             g.lastDispatchSafetyLog=tick
             assemblyLog(g,'dispatch_wait','reason='..tostring(reason))
@@ -1592,6 +1624,7 @@ function Methods:TickGroup(g)
         end
     end
     assemblyLog(g,'route_submitted','attempt='..tostring(attempt)..' units='..tostring(size(chosen))..' steps='..tostring(size(route)))
+    rememberDepartures(chosen,tick)
     -- Other in-flight approaches of this group may still hold claims.
     g.sent = g.sent+1
     LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' submitted_batch=' .. tostring(g.sent)
@@ -2061,6 +2094,7 @@ function Methods:AutoScanTick()
     end
 end
 function Methods:Tick()
+    pruneDepartureHints(GetGameTick())
     self.pathBudget=PATH_CHECKS_PER_TICK
     self:AutoScanTick()
     -- Rotate first group so bounded native path checks cannot be monopolized
@@ -2494,7 +2528,7 @@ function Methods:Action(army, action, units, point, data)
 end
 local DISPATCH_WAIT_STATUS={
     unselected_member_at_rally='dispatch_wait_member', friendly_at_rally='dispatch_wait_friendly',
-    other_assembly='dispatch_wait_assembly', query_budget='dispatch_wait_budget',
+    other_assembly='dispatch_wait_assembly', departing_at_rally='dispatch_wait_departure', query_budget='dispatch_wait_budget',
     query_unknown='dispatch_wait_unknown', bounds_unknown='dispatch_wait_unknown',
     query_crowded='dispatch_wait_crowded',
     outside_playable='dispatch_wait_bounds', unknown_size='dispatch_wait_size',
