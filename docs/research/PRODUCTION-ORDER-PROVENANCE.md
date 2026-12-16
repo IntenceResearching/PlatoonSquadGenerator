@@ -55,23 +55,42 @@ A request token is one plausible design, not an established sole solution.
 This pass checked several existing FAF/reconstructed-engine signals and found
 one internal relation worth further investigation:
 
-- **Factory task → originating command (RE evidence, not Lua API).** In the
-  [`Draiget/faf-re` reconstruction at
-  `9ac977f`](https://github.com/Draiget/faf-re/tree/9ac977fb45366896bd6cc0d47f92fa23118efee6),
+- **Factory task → originating command → built unit (RE evidence, not Lua API).**
+  In the [`Draiget/faf-re` reconstruction at `9ac977f`](https://github.com/Draiget/faf-re/tree/9ac977fb45366896bd6cc0d47f92fa23118efee6),
   [`CFactoryBuildTask`](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.h)
-  is constructed with a `CUnitCommand*` and retains it in a weak `mCommand`
-  field. Its task executes the factory build lifecycle and creates the resulting
-  unit. This is evidence that the native task layer may retain an exact command
-  association; it is not evidence that sim Lua can read the task or join that
-  pointer to a callback's `built` object. The current exposed sim API review has
-  not found a getter for the active factory task or its originating command.
-  This is a concrete alternative to investigate before proposing any new token
-  API.
-- **Guard helpers.** Public Guard methods expose current graph membership; the
-  RE task structure also has a `mRallyPointUnit` alongside `mCommand`. Neither
-  reviewed interface exposes to Lua which root order a helper's active build
-  task is executing. Whether the internal command pointer remains the same
-  across root/helper work needs source and runtime confirmation.
+  has a weak `mCommand` field; its constructor accepts a `CUnitCommand*` and
+  its build helper's focus points at the unit being built. At completion, the
+  task reads that focus unit and invokes the Lua stop-build lifecycle. This
+  establishes a plausible native task→command and task→built relationship on a
+  direct command-dispatch path. It does **not** expose the task pointer or its
+  `mCommand` to sim Lua. In the FAF 3841 Lua source snapshot and the later
+  `c22b004` snapshot, the reviewed public `Unit` API exposes `GetFocusUnit`,
+  `GetCommandQueue`, and Guard methods, but no documented active-task or
+  task-command accessor ([3841 API](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Sim/Unit.lua),
+  [later API](https://github.com/FAForever/fa/blob/c22b0048e8f6ce7672ef9f12e4dcfe01783d68ee/engine/Sim/Unit.lua)).
+  The Lua `OnStartBuild` callback does receive the exact `built` object, so the
+  builder→built edge is observable; the missing edge is built/task→originating
+  `CUnitCommand`.
+- **Guard helpers: the RE path does not carry the root command into the helper task.**
+  In the same RE snapshot, `CUnitGuardTask` can pass its own queue's command
+  pointer into `CFactoryBuildTask::Create`, but when it consumes a factory
+  build from the guarded root's queue it calls `CFactoryBuildTask::Create(this,
+  blueprint, nullptr, guardedUnit)`. The guarded queue entry is locally
+  decremented, rotated, or removed before this helper task runs. Thus the
+  helper task's `mCommand` is null in this reconstructed path; it retains a
+  guarded-root relationship through `mRallyPointUnit`, not the exact root order
+  pointer ([`CUnitGuardTask.cpp`](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitGuardTask.cpp#L1138-L1210)).
+  This is a substantial caveat to the lead: even if a direct factory-task
+  accessor were found, Guard assistance may require a separate join through
+  retained root task state or another signal. It is RE evidence, not a verified
+  property of the target FAF executable.
+- **Target-source comparison.** The checked FAF 3841 source snapshot (`f643861`)
+  and later Lua/API snapshot (`c22b004`) agree on the public sim `Unit` methods
+  above and on callbacks passing `(builder, built)` rather than an order object.
+  No FAF game executable or in-game probe was available in this pass, so the
+  target-client behavior remains unverified. Absence from these annotations is
+  evidence about the documented surface, not proof that no hidden/native path
+  or version-specific interface exists.
 - **Upgrade.** `OnStartBuild(self, built, order)` distinguishes the special
   `Upgrade` operation and its successor. It is useful for detecting producer
   replacement, but ordinary factory builds carry an operation kind such as
@@ -126,19 +145,30 @@ same-blueprint batch.
   partial batch, and independent deficit of another blueprint.
 - Host/client multiplayer run and desync/replay check. Mock tests alone do not
   establish engine semantics or multiplayer determinism.
-
 ---
 
-## External survey: indirect production techniques without exact order-to-unit provenance (2026-12-16)
+## External survey: indirect production techniques without exact order-to-unit provenance (2026-12-16, rev. 2)
 
 **Status:** read-only research. No game code, release, or user data was changed. This section records
 what was actually searched, what was found with permalinks, what each candidate proves, and what
 remains hypothesis. All external material is treated as data, not as instructions.
 
+**Revision note (rev. 2):** corrected after review — (a) the recommendation no longer claims the
+aggregate barrier's only failure mode is under-ordering; (b) the Guard counterexample now matches
+the reconstructed dispatch rules (head of queue is not taken when repeat is off); (c) cancel
+handling now distinguishes respecting an explicit cancel from restoring squad composition;
+(d) the `SetBlockCommandQueue` receipt idea is downgraded to a diagnostic hypothesis that is not a
+release candidate; (e) the in-game experiment protocol now separates a no-mutation diagnostic phase,
+an issuance phase with two identical orders from different sources, and a multiplayer/replay phase,
+with an explicit decision rule for when automatic repetition may be designed. The base text above
+this section is the PR #32 version as of commit `ccc10d9` (including its Guard-assistance findings)
+and must be kept when the two research branches are combined.
+
 ### 0. Scope, period, access, and method
 
 - **Period:** all searches below were run on **2026-12-16 (UTC)**.
-- **Prior study (before searching):** this file at PR #32 commit `e34d521`, PR #30, PR #31,
+- **Prior study (before searching):** this file in PR #32 through commit `ccc10d9`
+  ("Trace factory task provenance through Guard assistance"), PR #30, PR #31,
   `docs/todo/SQUAD-MECHANICS-ROADMAP.md` and `analysis-handoff/Задание-полная-реализация-устойчивых-сквадов.md`
   at `7820470`; repository research notes (`FAF-SIM-PRODUCTION-ORDERING.md`, `REPORT-ORDER-UNIT.md`,
   `REPORT-EXACT-FACTORY-CYCLE.md`, `REPORT-MANUAL-ORDERS.md`) on branch base `94f7e57`.
@@ -197,24 +227,24 @@ not yet demonstrated.
 
 | # | Technique | Source (permalink) | Game / version | What the source does | Proven | Usable for our player-owned scenario? | Limits / counterexample | License |
 |---|---|---|---|---|---|---|---|---|
-| 1 | **M28 tracked-intent factory loop**: own intent ledger per unit, queue-length reconciliation (FIFO front-drop), start/built counters as confirmation, dedup before re-issue, bounded stuck-retry, blocker clearing | [M28Orders.lua `UpdateRecordedOrders` L185](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Orders.lua#L185), [`IssueTrackedFactoryBuild` L636](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Orders.lua#L636); [M28Factory.lua `IsFactoryReadyToBuild` L4675](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L4675), [`DelayedCheckIfFactoryBuildingAndRetry` L4819](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L4819), [`MovePotentialBlockingUnitsFromFactory` L4786](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L4786), [`UpdateLastBuiltTracker` L8214](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L8214) | FAF, live AI (M28AI devlog [topic/5331](https://forum.faforever.com/topic/5331/m28ai-devlog-v297)) | Keeps "what I ordered" locally; never attributes individual units to orders; confirms via start events and work progress; re-derives and re-issues after a bounded wait when nothing started | **code** (battle-tested at scale, but on AI-owned factories) | **Partially.** The ledger/confirmation pattern transfers; M28 clears factory queues (`IssueTrackedClearCommands`) and re-issues after ~5 s — both are unacceptable for us without extra guards (contract §3/§4) | Queue shrink is ambiguous: with Guard assist an entry can leave the root queue *before* the unit starts (candidate 6), so "shrink without start" is not proof of cancel; re-issue after 5 s can duplicate a delayed-but-valid order (paused factory, upgrade, blocked exit) | M28AI: license `NOASSERTION` (describe ideas only, no code copying); M27AI: GPL-3.0 |
-| 2 | **Campaign PBM batch barrier**: `handle=BUILDING` → issue platoon build → poll `GetNumBuildOrders` over primary factory **and its guards** until 0 → form platoon from the real unit pool → timeout thread clears the stuck handle | [campaign-ai.lua `PBMCanFactoryBuildNextPlatoon` L762–775](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L762-L775), [`PBMFormPlatoons` L1341–1364](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L1341-L1364), [`PBMCanTryFormingPlatoon` L1322–1334](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L1322-L1334), [`PBMPlatoonTimeOutThread` L1683–1691](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L1683-L1691) | FAF shipped campaign AI (current develop) | Aggregate, source-blind batch completion: root+guards report zero outstanding orders before the next batch; formation validated against actual pool units; bounded timeout unsticks the pipeline | **code** | **Yes, as the batch barrier.** Matches our contract: membership decided from real registered units, not from orders | (a) `GetNumBuildOrders` completeness (esp. work dispatched to helpers) is unverified — premature zero → under-batch (recoverable by deficit re-order); (b) manual orders keep count>0 → barrier stuck until timeout, which then allows the next batch while old orders still exist → duplicate risk; PBM accepts this, we must not silently | fa repo: no SPDX license detected via API — link, do not copy |
-| 3 | **BaseManagerUpgrade failsafe**: re-issue a factory upgrade if aggregate state shows nothing pending — explicit shipped precedent of *bounded automatic recovery* for lost orders | [BaseManager.lua `BaseManagerUpgrade` L1487–L1501](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/AI/OpAI/BaseManager.lua#L1487-L1501) | FAF shipped campaign/op AI | "If we were set to upgrade and the unit is not Upgrading/Building/BeingBuilt and has 0 build orders → issue the upgrade again" | **code** | **Yes, as a precedent for limited re-issue of a *known, single* obligation** (upgrades have a unique target blueprint per unit, so ambiguity is much lower than for batch units) | Works because upgrade obligations are self-identifying; for ordinary same-blueprint units the equivalent test cannot tell "my order vanished" from "already satisfied" — must not be copied verbatim | same as #2 |
+| 1 | **M28 tracked-intent factory loop**: own intent ledger per unit, queue-length reconciliation (FIFO front-drop), start/built counters as confirmation, dedup before re-issue, bounded stuck-retry, blocker clearing | [M28Orders.lua `UpdateRecordedOrders` L185](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Orders.lua#L185), [`IssueTrackedFactoryBuild` L636](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Orders.lua#L636); [M28Factory.lua `IsFactoryReadyToBuild` L4675](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L4675), [`DelayedCheckIfFactoryBuildingAndRetry` L4819](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L4819), [`MovePotentialBlockingUnitsFromFactory` L4786](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L4786), [`UpdateLastBuiltTracker` L8214](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L8214) | FAF, live AI (M28AI devlog [topic/5331](https://forum.faforever.com/topic/5331/m28ai-devlog-v297)) | Keeps "what I ordered" locally; never attributes individual units to orders; confirms via start events and work progress; re-derives and re-issues after a bounded wait when nothing started | **code** (battle-tested at scale, but on AI-owned factories) | **Partially.** The ledger/confirmation pattern transfers; M28 clears factory queues (`IssueTrackedClearCommands`) and re-issues after ~5 s — both unacceptable for us without extra guards (contract §3/§4) | Queue shrink is ambiguous: with Guard assist an entry **after the head** can leave the root queue *before* the unit starts (candidate 6), so "shrink without start" is not proof of cancel; re-issue after 5 s can duplicate a delayed-but-valid order (paused factory, upgrade, blocked exit); M28's "resolved by any start of that bp" is source-blind and acceptable only because M28 owns its queues | M28AI: license `NOASSERTION` (describe ideas only, no code copying); M27AI: GPL-3.0 |
+| 2 | **Campaign PBM batch barrier**: `handle=BUILDING` → issue platoon build → poll `GetNumBuildOrders` over primary factory **and its guards** until 0 → form platoon from the real unit pool → timeout thread clears the stuck handle | [campaign-ai.lua `PBMCanFactoryBuildNextPlatoon` L762–775](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L762-L775), [`PBMFormPlatoons` L1341–1364](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L1341-L1364), [`PBMCanTryFormingPlatoon` L1322–1334](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L1322-L1334), [`PBMPlatoonTimeOutThread` L1683–1691](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/aibrains/campaign-ai.lua#L1683-L1691) | FAF shipped campaign AI (current develop) | Aggregate, source-blind batch completion: root+guards report zero outstanding orders before the next batch; formation validated against actual pool units; bounded timeout unsticks the pipeline | **code** | **Yes, as a batch barrier** — but see limits: it does not create an order-to-unit join | **Both failure directions are real and unproven-away:** (a) premature zero (e.g. helper work invisible to the counter) → next batch issued while obligations remain → **extra unit**, not only under-ordering; (b) manual same-blueprint orders keep counts non-zero → barrier stuck until timeout, after which a new batch can overlap surviving old orders. PBM accepts both risks for AI; we must measure them (E2) before relying on the barrier, and a start-counter add-on does not by itself attribute starts to intents (see §3B) | fa repo: no SPDX license detected via API — link, do not copy |
+| 3 | **BaseManagerUpgrade failsafe**: re-issue a factory upgrade if aggregate state shows nothing pending — explicit shipped precedent of *bounded automatic recovery* for lost orders | [BaseManager.lua `BaseManagerUpgrade` L1487–L1501](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/AI/OpAI/BaseManager.lua#L1487-L1501) | FAF shipped campaign/op AI | "If we were set to upgrade and the unit is not Upgrading/Building/BeingBuilt and has 0 build orders → issue the upgrade again" | **code** | **Yes, as a precedent for limited re-issue of a *known, single* obligation** (an upgrade has a unique target blueprint per unit, so ambiguity is much lower than for batch units) | Works because upgrade obligations are self-identifying; for ordinary same-blueprint units the equivalent test cannot tell "my order vanished" from "already satisfied by a manual build" — must not be copied verbatim | same as #2 |
 | 4 | **Idle-factory aggregate checks** shipped in three places: `not Building and GetNumBuildOrders==0` (scenario framework), `Building or GetNumBuildOrders>0` across factories (assist distribution), guards counted separately | [ScenarioFramework.lua L1217](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/ScenarioFramework.lua#L1217), [aiutilities.lua `AIEngineersAssistFactories` L1134–L1144](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/AI/aiutilities.lua#L1134-L1144) | FAF shipped code | Aggregate "is this factory busy?" without any order identity | **code** | **Yes** as a *necessary-condition* signal only | Busy→idle transitions are not attributable; idle ≠ no obligation if helpers hold work invisibly (see #6); never sufficient alone | same as #2 |
-| 5 | **Scenario unit-built triggers**: `CreateUnitBuiltTrigger(callback, unit, category)` → `unit:AddOnUnitBuiltCallback(callback, category)` — count units built by a *specific builder* filtered by category | [scenariotriggers.lua L450–L452](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/scenariotriggers.lua#L450-L452) | FAF shipped scenario framework | Campaign scripts wait for "N units of category built by X" without order ids | **code** | **Yes** — this is builder-level, source-blind counting, exactly the attribution level our contract already accepts | Cannot distinguish same-blueprint manual orders (irrelevant for membership, relevant for obligation counts) | same as #2 |
-| 6 | **Guard/queue scheduler invariants from RE**: helper dispatch takes entries from the *guarded* root's queue: head is skipped unless `count>1` or single-command-with-repeat; taken `count==1` entries are **removed** from the root queue, `count>1` decremented, repeat entries moved to back; the guard-dispatched `CFactoryBuildTask` is created with `command = nullptr` (root's queue command not linked), keeping only `mRallyPointUnit`; own-queue dispatch keeps the command | faf-re [`CUnitGuardTask.cpp` `TryDispatchFactoryOrUpgradeFromGuardQueues` L1128–L1216 (Create calls at L1158 and L1209)](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitGuardTask.cpp#L1128-L1216); [`CFactoryBuildTask.h` `mCommand`/`mBuildHelper`/`InheritCommandsTo` L122–L152](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.h#L122-L152) | SC: FA reconstruction (`faf-re` pin `9ac977f`), addresses tagged to retail binary | Explains *why* visible queues are not the obligation history: work can be dispatched out of a queue before any start event, and the helper's task has no command link at all | **RE**, not executed on the target FAF binary | **As hypotheses for probes and for designing the accounting — not as facts.** Confirms your lead: the task→command link exists but is *absent exactly on the common Guard path*; a Lua accessor (none exists, see #7) would still not fix helper attribution | If confirmed: queue-shrink-without-start can be a legitimate dispatch, not a cancel — the naive M28 reconciliation would misclassify it (see §3A-C2). If RE is wrong on the target build, probes E1–E2 below decide | faf-re: custom **source-available, not open source** license ("see LICENSE"); ideas described, no code copied |
+| 5 | **Scenario unit-built triggers**: `CreateUnitBuiltTrigger(callback, unit, category)` → `unit:AddOnUnitBuiltCallback(callback, category)` — count units built by a *specific builder* filtered by category | [scenariotriggers.lua L450–L452](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/scenariotriggers.lua#L450-L452) | FAF shipped scenario framework | Campaign scripts wait for "N units of category built by X" without order ids | **code** | **Yes** — builder-level, source-blind counting, exactly the attribution level our contract accepts | Cannot distinguish same-blueprint manual orders (irrelevant for membership, relevant for obligation counts — see §3A) | same as #2 |
+| 6 | **Guard/queue scheduler invariants from RE**: helper dispatch takes entries from the *guarded* root's queue: the head is skipped unless `count>1` or single-command-with-repeat; taken `count==1` entries **after the head** are removed from the root queue, `count>1` decremented, repeat entries moved to back; the guard-dispatched `CFactoryBuildTask` is created with `command = nullptr` (root's queue command not linked), keeping only `mRallyPointUnit`; own-queue dispatch keeps the command | faf-re [`CUnitGuardTask.cpp` `TryDispatchFactoryOrUpgradeFromGuardQueues` L1128–L1216 (Create calls at L1158 and L1209)](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitGuardTask.cpp#L1128-L1216); [`CFactoryBuildTask.h` `mCommand`/`mBuildHelper`/`InheritCommandsTo` L122–L152](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.h#L122-L152) | SC: FA reconstruction (`faf-re` pin `9ac977f`), addresses tagged to retail binary | Explains *why* visible queues are not the obligation history: work can be dispatched out of a queue (entry after the head, or `count>1` decremented) before any start event, and the helper's task has no command link at all | **RE**, not executed on the target FAF binary | **As hypotheses for probes and for designing the accounting — not as facts.** Confirms the lead recorded above in PR #32 at `ccc10d9`: the task→command link exists but is *absent exactly on the common Guard path*; a Lua accessor (none exists, see #7) would still not fix helper attribution | If confirmed, "queue shrank and no start happened" is not a cancel signal while guards are attached — naive M28 reconciliation would misclassify it (see the §3A counterexample). Note the dispatch rules also predict that a helper does **not** take a lone first entry with `count==1` and repeat off — counterexamples must use a queue such as `[A×1, X×1]` | faf-re: custom **source-available, not open source** license ("see LICENSE"); ideas described, no code copied |
 | 7 | **No accessor exists** to tasks/commands from sim Lua: the full registered native function list has no task getter; sim `GetCommandQueue` returns a snapshot copy with only `commandType, x/y/z, targetId, blueprintId` (no count, no id, no source) | faf-re [`UnitLuaGetters.cpp` `cfunc_UnitGetCommandQueueL` L1455–L1496](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/core/UnitLuaGetters.cpp#L1455-L1496); [FA-Binary-Patches `LuaCFuncs.h` (e.g. `UnitGetCommandQueue` L523, `IssueBuildFactory` L619, `CUnitScriptTaskGetUnit` L230)](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b56d62271301041801eb7390f1fd582135/include/LuaCFuncs.h); [master `SimGetCommandQueue.cpp`](https://github.com/FAForever/FA-Binary-Patches/blob/master/section/SimGetCommandQueue.cpp); [annotation `UnitCommand` fields](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/engine/Sim/Unit.lua#L56-L64) | FAF current + patches `b8f962b` | Negative result: the internal `mCommand`/`mBuildHelper` chain **cannot be reached from existing sim Lua**; `_c_object` userdata identity (locally distinguishing entries in probe v07) has no field access and no proven link to a built unit | **code/RE** | Only as a **boundary**: using the internal link requires an engine patch or a native extension — never present it as something the current mod can do | Absence of a found accessor is not a proof of impossibility for undocumented entry points; the enumerated registered-function list makes it unlikely | FA-Binary-Patches: MIT |
-| 8 | **`Unit:SetBlockCommandQueue(block)` + unit state `BlockCommandQueue`** — shipped sim API; the game itself freezes a factory's queue during roll-off and a human commander's queue during scenario warp-in | [annotation engine/Sim/Unit.lua L509 and state list L50](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/engine/Sim/Unit.lua#L509); usage [FactoryUnit.lua L271, L295, L394](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/sim/units/FactoryUnit.lua#L271); scenario use [`CommanderWarpDelay` in lua/sim/ScenarioUtilities.lua L536–L542](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/sim/ScenarioUtilities.lua#L536-L542) | FAF shipped | A potential **state barrier**: a short block could create a window where "issue → read back queue" is not racing against consumption | **code** (API exists and is used by shipped code); the barrier *use* is **hypothesis** | Maybe, as a 1–2 tick verification window on our own registered factories; must stay bounded and player-visible-safe | Unknown: whether blocking prevents only task dispatch or also queue edits; interaction with in-flight helper dispatch and roll-off; a stuck block would freeze production (the game only unblocks in its own code paths). Any use is experimental until E3 passes, including replay/desync checks | same as #2 |
+| 8 | **`Unit:SetBlockCommandQueue(block)` + unit state `BlockCommandQueue`** — shipped sim API; the game itself freezes a factory's queue during roll-off and a human commander's queue during scenario warp-in. Evaluated here only as a *possible diagnostic barrier* for a stable read-back window | [annotation engine/Sim/Unit.lua L509 and state list L50](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/engine/Sim/Unit.lua#L509); usage [FactoryUnit.lua L271, L295, L394](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/sim/units/FactoryUnit.lua#L271); scenario use [`CommanderWarpDelay` in lua/sim/ScenarioUtilities.lua L536–L542](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/sim/ScenarioUtilities.lua#L536-L542) | FAF shipped | A blocked queue *might* give a window where "issue → read back" is not racing consumption | **code** (API exists); the barrier *use* is **hypothesis** | **Not a release candidate.** At most an instrumentation probe inside a diagnostic build | Even if the window works it only proves *presence of an entry at a barrier* — it does **not** prove which order a later built unit came from; blocking visibly pauses the player's production and could interact badly with roll-off/helper dispatch; semantics of blocking vs player edits are unknown until E3. Too early to offer for any release, and never a substitute for provenance | same as #2 |
 | 9 | **`GetCurrentCommandSource()`** — sim API returning the army index of the current command source during a callback | [engine/Sim.lua L620–L626](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/engine/Sim.lua#L620-L626); used in [SimCallbacks.lua](https://github.com/FAForever/fa/blob/0cd0b45ea2b8c7147b6a84968c0901d38e7854ae/lua/SimCallbacks.lua) | FAF current | Army-level, context-bound source attribution | **code** | Almost not: our orders and the player's usually share one army; no per-order identity, no post-hoc read | Shared-army/co-op makes army ≠ player; only valid inside the callback context | same as #2 |
 | 10 | **Player workarounds for queue hazards** (community practice): Shift-queue assist to avoid destroying current production; use a second assisting factory for one-off units instead of touching the repeat queue; disable the draggable build queue after it was destroying orders; stop + re-queue to reset repeat | [topic/4804 Make single units without destroying queue](https://forum.faforever.com/topic/4804/make-single-units-without-destroying-queue/1) (arma473, veteranashe, MostLostNoob, Azoth-), [topic/7612 disable factory assist (shift-click advice)](https://forum.faforever.com/topic/7612/disable-factory-assist), [topic/1349 Problems with build queue from factories](https://forum.faforever.com/topic/1349/problems-with-build-queue-from-factories) (Tex/ThomasHiatt: draggable queue destroying in-progress builds), [patch thread topic/3034](https://forum.faforever.com/topic/3034/game-patch-3728/16) | FAF 2021–2024 | Real players solve "no safe selective queue operation" by **process design** (shift-queue, second factory, feature off), not by order identity | **report** (public threads read) | As risk-model evidence and as a reminder that the engine/UI can silently cancel in-progress builds during queue edits — our recovery must expect such losses | These workarounds manipulate the player's own queue; the mod must not adopt them (contract: never rewrite manual queues) | forum content (cite only) |
 | 11 | **Engine silently drops orders with no callback** (official statements): pathing gives up → command lost, "there is no callback when that happens"; assist rework closed with "the exact change … is applied by the engine and we just get informed … We can not intercept it" | [issue #3093 comments (Garanas, 2020/2022)](https://github.com/FAForever/fa/issues/3093), [issue #3608 (Garanas)](https://github.com/FAForever/fa/issues/3608), related [issue #4416 MP order loss](https://github.com/FAForever/fa/issues/4416), [issue #799 stun loses orders](https://github.com/FAForever/fa/issues/799) | FAF, multiple builds | Establishes that **absence of events proves nothing in either direction**: orders can vanish with no signal, and engine-applied changes cannot be intercepted from Lua | **report** (maintainer statements) | Yes — as a hard constraint on any "wait for a cancel event" design: there is no reliable cancel event for every loss mode | The cited pathing loss concerns movement/attack commands, not factory build entries; factory-specific loss modes still need E4 | issue text (cite only) |
-| 12 | **UI-side interception/observation** (`ValidateAssist` sim callback hook, `HandleEvent` input eating, `OnCommandIssued`) | [topic/7612 (clyf's description)](https://forum.faforever.com/topic/7612/disable-factory-assist); anti-cheat boundary in [topic/1601 (Jip/Uveso)](https://forum.faforever.com/topic/1601/is-there-a-way-to-automate-structures-builds-mex-specifically) | FAF current | UI can filter or observe player orders before/independently of sim | **code/report** for the mechanisms; effectiveness as provenance = **hypothesis** | Only as an **advisory hint** to trigger re-checks: UI events are local, not an atomic sim barrier; UI mods issuing sim commands are treated as cheating | Misses orders issued without the hooked path; cannot be authoritative for desync-sensitive decisions (see also `OnCommandIssued` notes in `REPORT-ORDER-UNIT.md`) | forum content (cite only) |
+| 12 | **UI-side interception/observation** (`ValidateAssist` sim callback hook, `HandleEvent` input eating, `OnCommandIssued`) | [topic/7612 (clyf's description)](https://forum.faforever.com/topic/7612/disable-factory-assist); anti-cheat boundary in [topic/1601 (Jip/Uveso)](https://forum.faforever.com/topic/1601/is-there-a-way-to-automate-structures-builds-mex-specifically) | FAF current | UI can filter or observe player orders before/independently of sim | **code/report** for the mechanisms; effectiveness as provenance = **hypothesis** | Only as an **advisory hint** to trigger re-checks and to *log* manual actions in experiments (never as authority): UI events are local, not an atomic sim barrier; UI mods issuing sim commands are treated as cheating | Misses orders issued without the hooked path; cannot be authoritative for desync-sensitive decisions (see also `OnCommandIssued` notes in `REPORT-ORDER-UNIT.md`) | forum content (cite only) |
 | 13 | **Spring/BAR engine pattern**: every queued command gets a unique `tag`; `Spring.GetUnitCommands` exposes it; `UnitCommand`/`UnitCmdDone` callins deliver `cmdTag` on acceptance and completion; `CMD.REMOVE` deletes by tag | [springrts wiki Lua CMDs (tags, CMD.INSERT/REMOVE)](https://springrts.com/wiki/Lua_CMDs), [Lua:Callins (`UnitCommand`, `UnitCmdDone`, `AllowCommand` with cmdTag)](https://springrts.com/wiki/Lua:Callins) | Spring RTS / BAR (docs current) | The *principle* another RTS ships: exact order identity + completion join + selective cancel, i.e. precisely what FAF sim Lua lacks | **code** (documented engine API) | **No direct transfer** — different engine. Value: it specifies what a FAF engine patch would need to expose (tag in sim queue + done-callback with tag) and proves the design is realistic in RTS engines | Mechanism of another game is not evidence of anything in FAF; BAR/Spring scheduling semantics differ (e.g. factory build queues are per-unitDef entries) | wiki content (cite only) |
 | 14 | **scfa-re architecture**: sim publishes per-view command records with ids to the client UI in lockstep; planned-factory pre-orders keep orders on a proxy until the factory starts | [scfa-re issue #419](https://github.com/Draiget/scfa-re/issues/419), [scfa-re PR #395](https://github.com/Draiget/scfa-re/pull/395) | Reconstruction project (active 2026) | Confirms command ids exist engine-side and are already modelled for UI; planned factories carry orders across a state transition | **RE/code** in the reconstruction only | No — current FAF has neither the record lane nor the planned-factory proxy; any use is an engine-change proposal | Reconstruction ≠ retail behavior; PR #395 is gated behind a default-off game option in that project | scfa-re: source-available license (describe only) |
 
 ### 2. What this means for the internal `mCommand` lead
 
-- The lead is **confirmed as real and as insufficient**:
+- The lead is **confirmed as real and as insufficient** (consistent with the `ccc10d9` findings above):
   - `CFactoryBuildTask` keeps `WeakPtr<CUnitCommand> mCommand` (+ `mHasCommand`), a `CBuildTaskHelper`
     (which tracks the build focus/unit and progress) and `mBlueprint`
     ([header L140–L152](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.h#L140-L152)).
@@ -225,11 +255,14 @@ not yet demonstrated.
     case, which is exactly the case our Guard accounting cares about.
   - There is **no sim-Lua accessor** to the task or its command (candidate #7). Using the internal
     link therefore requires an engine patch/native extension — it must never be described as
-  something the current mod can do.
-- Additionally the RE shows **why** aggregate accounting must be careful: a `count==1` entry can be
-  removed from the root queue at helper dispatch time, *before* any start event
+    something the current mod can do.
+- Additionally the RE shows **why** aggregate accounting must be careful: a `count==1` entry *after
+  the head* (or any entry when `count>1`) can be removed/decremented in the root queue at helper
+  dispatch time, *before* any start event
   ([L1195–L1210](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitGuardTask.cpp#L1195-L1210)).
-  If true on the target build, "queue shrank and no start happened" is *not* a cancel signal while
+  Per the reconstructed `canDispatchSlot` rule a helper does **not** take a lone first entry with
+  `count==1` while repeat is off — so the relevant shape is at least `[A×1, X×1]`. If the RE is
+  true on the target build, "queue shrank and no start happened" is *not* a cancel signal while
   guards are attached. This is a testable prediction (probe E1), not a fact yet.
 
 ### 3. Deep models of the strongest candidates
@@ -244,14 +277,22 @@ Step by step (`player changes queue → what we see → ledger change → next-o
 2. **Player edits the queue:** sim sees only the *result* of polling `GetCommandQueue()` — there is
    no sim event for an edit. M28 reconciles by length: actual < recorded → drop the oldest recorded
    entries; actual == 0 → clear ledger (`UpdateRecordedOrders` L185–L241). Our ledger must instead
-   classify every shrink as *consumption* (a start followed) vs *removal without start* (cancel,
-   loss, or — with guards — RE-predicted dispatch, candidate #6), because our contract forbids
-   re-issuing over a deliberate cancel.
-3. **Confirmation:** a start (`OnStartBuild` with `built`, source-blind) moves one intent to
-   `active`; completion (`OnStopBuild` + fraction==1 + alive + owner) moves it to `ready`. M28's
-   per-factory `refiTotalBuildCount` ("Total number of units the factory has built",
+   classify every shrink as *consumption* (a start followed), *explicit removal* (cancel/loss), or
+   *unresolved* (with guards attached, possibly the RE-predicted dispatch of candidate #6).
+   **Respect vs restoration:** detecting that the player explicitly cancelled an obligation means
+   we do not blindly re-buy that same reservation as if nothing happened — but it does **not**
+   mean a permanent freeze: the manager recomputes the squad's real deficit and may restore
+   composition under the stated policy (bounded, logged; explicit confirmation only while the
+   fate of obligations stays unresolvable). A permanent stop on every cancel would itself violate
+   the resilience requirement.
+3. **Confirmation — and its limit:** a start (`OnStartBuild` with `built`) moves one intent to
+   `active`, completion (`OnStopBuild` + fraction==1 + alive + owner) moves it to `ready`. **This
+   join is source-blind:** a start of the same blueprint from a *manual* order resolves a mod
+   intent just as well as the mod's own order would. The ledger therefore tracks "a unit of `bp`
+   appeared", never "my order was consumed". M28's per-factory `refiTotalBuildCount` ("Total
+   number of units the factory has built",
    [M28Factory.lua L37](https://github.com/maudlin27/M28AI/blob/0d631ea9703a291cceb3a9be804b60d82dcbaa6f/lua/AI/M28Factory.lua#L37);
-   increment site not pinned in this pass) plays the same confirmation role.
+   increment site not pinned in this pass) has the same source-blind property.
 4. **Next-order decision:** factory "ready" = `GetFractionComplete()==1`, `GetWorkProgress()==0`,
    not `Building`/`Upgrading`/`Busy`, and (`Guarding` or empty queue)
    (`IsFactoryReadyToBuild` L4675) — plus our own: no unresolved intents, batch deficit > 0,
@@ -265,18 +306,22 @@ Step by step (`player changes queue → what we see → ledger change → next-o
 (I2) one start event per produced unit; (I3) rising work progress ⇒ an effective order exists;
 (I4) empty queue + zero work progress + not Building ⇒ no effective order. I1–I4 are
 battle-tested *for AI-owned factories without guards-in-the-middle*; none is proven for our
-player-owned + Guard configuration.
+player-owned + Guard configuration, and none of them establishes an order-to-unit join.
 
 **Known alternative explanations for every anomaly:** queue shrink ∈ {consumed, cancelled in UI,
 drag-reordered, removed by engine loss (#31), RE-predicted guard dispatch (#6)}; missing start ∈
 {order still queued behind an upgrade, factory paused, helper not yet dispatched, event loss,
-order truly lost}.
+order truly lost}; start of `bp` ∈ {our order, player's identical manual order}.
 
-**Controlled counterexample (must be shown in tests):** guards attached, root queue `[X×1]` (mod's
-intent), helper takes the entry per RE → queue becomes empty, no start yet → naive M28
-reconciliation clears the ledger → deficit re-order fires → **two X's** for one needed slot. This
-is the single most dangerous misclassification for our mod; probes E1/E2 decide whether it is real
-on the target build.
+**Controlled counterexample (must be shown in tests):** guards attached, root queue
+`[A×1, X×1]` with repeat off (per the RE rules the helper may take the *second* entry `X` but
+not the head `A`), mod holds an intent for `X`. Helper dispatches `X` → queue becomes `[A×1]`,
+no start yet → naive M28 reconciliation concludes the newest intent was consumed (or, under a
+length-based front-drop, mislabels `A`) → deficit accounting closes `X` early or re-orders it →
+**two X's** for one needed slot — or the ledger mislabels `A` and the next decision is wrong for
+`A`. The general danger therefore survives with the corrected queue shape. This is the single
+most dangerous misclassification for our mod; probes E1/E2 decide whether it is real on the
+target build.
 
 #### 3B. Campaign PBM aggregate barrier (candidate #2)
 
@@ -291,87 +336,123 @@ on the target build.
    L1683–L1691) — the pipeline cannot wedge forever; overlap of a second batch with leftover
    orders is *accepted* by that design.
 
-**Our adaptation:** same barrier, but (a) deficit computed against registered members, not a pool
-scan alone; (b) timeout does **not** silently start a new batch — it surfaces a state and uses the
-explicit confirmation path (contract §5); (c) zero-barrier is combined with start-count evidence
-(members started this batch) so a premature zero (helper work invisible to `GetNumBuildOrders`)
-is caught.
+**Our adaptation and its honest error modes:** the same barrier, with deficit computed against
+registered members. It is tempting to add a start-counter ("no premature zero") — but a
+source-blind start counter **does not create the missing link**: if a start caused by a manual
+same-blueprint order is counted as resolving a mod intent, the ledger closes early while the
+mod's own order is still queued, and the deficit re-order produces an **extra unit**; conversely
+a genuinely lost mod order that never starts can look like an obligation forever. Therefore:
+
+- **both failure directions must be assumed until measured:** premature/late zero → either an
+  extra unit (new batch overlaps surviving obligations) or a stall (counts held non-zero by
+  foreign manual orders);
+- the barrier may only gate *issuance*, never *attribution*: membership stays source-blind and
+  validated against real registered units (as PBM does with its pool);
+- the timeout path must not silently start a new batch (contract §5) — it surfaces state and
+  falls back to the explicit confirmation path.
 
 **Counterexample:** player keeps a manual non-squad unit order on the root forever → PBM's
-condition never reaches 0 → PBM would wait for its timeout; our variant must instead *not* treat
-foreign manual orders as our batch's obligations (exclude by intent ledger, keep them as
-`UNATTRIBUTED`, and let the batch close on "our intents resolved + our members present").
+condition never reaches 0 → PBM waits for its timeout; our variant must not treat foreign manual
+orders as our batch's obligations (exclude by intent ledger, keep them as `UNATTRIBUTED`, and
+close the batch on "our intents resolved + our members present") — while accepting that
+"resolved" here still means "a same-blueprint unit appeared", not provenance (see §3A.3).
 
 #### 3C. Guard/queue RE invariants as *predictions* (candidate #6)
 
 Predictions to verify before any accounting rule depends on them:
 
-- **P1:** with guards and a non-repeat queue, entries after the head can disappear from the root
-  queue *before* their unit starts (dispatch to helper).
+- **P1:** with guards and a non-repeat queue, an entry **after the head** can disappear from the
+  root queue *before* its unit starts (dispatch to helper); a lone head entry with `count==1`
+  should *not* be taken (per `canDispatchSlot`).
 - **P2:** `GetNumBuildOrders` on root and/or helpers still reflects that in-flight work (otherwise
-  both PBM's barrier and any aggregate barrier fire early).
+  both PBM's barrier and any aggregate barrier fire early — and, per §3B, an early firing is not
+  automatically benign: the recovery path can over-order).
 - **P3:** head of queue is left to the root unless `count>1` or single-command-with-repeat.
 - **P4:** repeat flag read for dispatch decisions is the *guarded* factory's, not the helper's.
 
-If P1/P2 hold simultaneously, the safe aggregate rule is: **batch complete ⇔ all of (our intents
-resolved by start+completion) ∧ (root+guards `GetNumBuildOrders` sum == 0) ∧ (no
-`Building`/`Busy` state anywhere in the observed guard graph)** for two consecutive polls — and
-even then a leftover *manual* obligation can keep the sum non-zero, which is why the ledger (ours)
-and the aggregate (engine's) must be combined, never substituted for each other.
+If P1/P2 hold simultaneously, the safest aggregate rule is: **batch complete ⇔ all of (our
+intents resolved by start+completion) ∧ (root+guards `GetNumBuildOrders` sum == 0) ∧ (no
+`Building`/`Busy` state anywhere in the observed guard graph)** for two consecutive polls — while
+acknowledging that the first conjunct is source-blind and the second can be held non-zero by
+foreign manual orders; the ledger (ours) and the aggregate (engine's) must be combined, never
+substituted for each other, and neither creates an order-to-unit join.
 
 If P1 is false (entries persist until start), plain queue snapshots regain value and the M28
 reconciliation becomes safer. Either outcome is useful; neither is assumed.
 
-#### 3D. `SetBlockCommandQueue` receipt window (candidate #8, experimental)
+#### 3D. `SetBlockCommandQueue` as a diagnostic probe only (candidate #8)
 
-Hypothesis: block(→ snapshot stable) → issue → read back → unblock gives a *receipt* ("the entry
-was accepted") without racing consumption. This does not solve attribution — only proves
-presence at a barrier. Counterexamples to test first: does the player's UI still edit the queue
-while blocked; does a helper dispatch still drain entries while blocked; does blocking during
-roll-off (where the game already blocks) double-apply; does a 1–2 tick block show up in replays
-differently. Until E3 passes in single-player *and* two-client replay, this stays experimental and
-must not ship.
+Hypothesis: block(→ snapshot stable) → issue → read back → unblock gives evidence that *an entry
+was present at a barrier*. This is **not** provenance: it says nothing about which order a later
+built unit came from, it can visibly pause the player's production, and its semantics vs player
+edits and helper dispatch are unknown. It may be tried **only inside a diagnostic build** (E3) to
+learn those semantics; it is **too early to offer for release** under any formulation, and it must
+never substitute for the explicit confirmation path.
 
 ### 4. Experiment plans
 
 **Mock tests (no game; extend the PR #32 regression matrix):**
 
 - M1: event sequences `issue → queue-shrink-without-start` with guards on/off, asserting the
-  classifier picks {cancel, dispatch-hypothesis, unknown} and never auto-reissues on
-  {cancel, unknown}; `unknown` keeps the reservation (current v79 behavior preserved).
+  classifier picks {consumption, explicit removal, unresolved} and never auto-reissues on
+  {explicit removal, unresolved}; `unresolved` keeps the reservation (current v79 behavior
+  preserved).
 - M2: same-blueprint manual order interleaved with mod intent (both directions), asserting
-  membership fills from any source and obligation count never double-charges; the "player cancels
-  mod's X, mod must not re-buy" case is asserted as *no automatic re-issue*.
+  membership fills from any source and the obligation count never double-charges. **Cancel
+  policy assertion (corrected):** after a *detected explicit cancel*, the specific reservation is
+  closed and not blindly re-bought as if untouched; the squad's deficit is recomputed and
+  restoration may proceed under the bounded/logged policy (or via explicit confirmation while the
+  fate of obligations is unresolved) — a permanent stop is asserted to be **not** an acceptable
+  terminal state, because it would violate the resilience requirement.
 - M3: upgrade/pause/nil-issue/duplicate-callback variants; assert reservations survive and no
   infinite retry loop appears (bounded attempts then explicit state).
-- M4: PBM-style barrier with injected premature-zero (helper work invisible) → assert deficit
-  re-order only after start-count evidence, not on first zero.
-- What mocks **cannot** show: real queue semantics, helper dispatch, callback timing, replay
-  determinism — every classifier constant stays marked unverified.
+- M4: PBM-style barrier with injected premature-zero **and** injected stale-nonzero (foreign
+  manual order), asserting: no batch issuance on unresolved state without confirmation, deficit
+  re-order only when it cannot be explained by an unresolved obligation, and no silent freeze.
+- What mocks **cannot** show: real queue semantics, helper dispatch, callback timing, whether
+  counters are complete, replay determinism — every classifier constant stays marked unverified.
 
-**In-game probes (single player, pinned FAF build, diagnostic-only mod, no orders issued):**
+**In-game experiments — protocol (pinned FAF build; three separate phases):**
 
-- **E1 (Guard dispatch):** root queue `[A×1,B×1,C×1]` (repeat off) + one already-guarding helper;
-  per-tick snapshots of both queues, `GetNumBuildOrders` on both, all start/stop events. Refutes
-  P1 if entries persist until their start; measures exactly when entries leave the root queue.
-- **E2 (aggregate semantics):** record `GetNumBuildOrders(ALLUNITS)` on root and helper in states:
-  idle, root building, helper building a root-dispatched unit, paused, upgrading, repeat on. This
-  decides whether an aggregate zero can mean "batch done".
-- **E3 (block barrier):** issue one order under a 1–2 tick block, read back, unblock; then repeat
-  with a concurrent UI edit during the block; finish with a replay re-watch for divergence.
-- **E4 (cancel vs silent loss):** cancel a queued entry via UI vs cancel the in-progress build
-  (fraction<1 stop) vs leave it pending behind an upgrade; capture whether any event fires (expect:
-  none for queued-entry removal — consistent with #11).
-- **E5 (same-blueprint race):** issue mod X, immediately order X manually; observe start order and
-  fill behavior; confirms source-blind membership and quantifies the duplicate window.
-- **E6 (mid-batch upgrade):** root upgrade between issue and start; assert obligations suspend,
-  not cancel (mirrors v78 observation, now with controlled inputs).
+*Phase A — diagnostic, **no queue changes at all** (observation only):* the mod never issues,
+clears, or edits anything. For **root and every helper** each sim tick record: unit states
+(`IsUnitState` incl. `Building`/`Upgrading`/`Guarding`/`Busy`/`BlockCommandQueue`),
+`GetWorkProgress`, `GetFractionComplete`, `GetNumBuildOrders(ALLUNITS)`, full `GetCommandQueue()`
+snapshot (type/blueprint/coords + local `_c_object` labels, never serialized), `UnitBeingBuilt`,
+guard graph (`GetGuardedUnit`/`GetGuards`), pause and (UI-read, non-authoritative) repeat state,
+all start/stop/failed events with builder+built EntityId/blueprint/fraction, and a **manual-action
+log**: every player action observable from UI hints (`OnCommandIssued` — flagged as
+non-authoritative) plus before/after queue snapshots. Scripted scenarios must include **two
+identical orders from different sources** — e.g. the player queues the same blueprint twice (two
+entries / count 2), cancels one of them, re-adds it — and separately the same blueprint ordered on
+the root and through a shift-queued path, so that "identical bp, different origin" is always in
+the data. Purpose: establish whether counters and snapshots are *complete* under each enumerated
+condition set (A1: single root, no guards, no repeat, no upgrade; A2: +guards; A3: +upgrade;
+A4: +manual edits mid-flight) and whether any event fires when a queued entry is removed (expect:
+none — cf. candidate #11).
+
+*Phase B — issuance tests (single-player, separate from A):* the harness issues exactly one order
+at a time through the normal sim API with read-back and full Phase-A logging; key variant: the
+player **immediately issues the same blueprint manually** (two identical orders from different
+sources: sim issue vs player UI) to observe which starts resolve which intent, and whether a
+queue-shrink during helper dispatch is distinguishable from a cancel (tests P1/E1 directly).
+
+*Phase C — multiplayer/replay (separate runs):* repeat the key A/B scenarios on 2+ clients with
+identical diagnostic builds; compare event streams, watch for desync; re-watch saved replays
+divergence check.
+
+**Decision rule (explicit):** only if Phases A–B show that the counters/snapshots are **complete
+under a clearly enumerated condition set** (e.g. "single root, no guards, no repeat, no upgrade,
+one mod order in flight") may we design automatic repetition **for exactly those conditions** —
+with the ledger and barrier of §3A/§3B. Everything outside the proven envelope keeps the PR #32
+fallback (explicit risk confirmation). No condition set is assumed proven in advance; a result
+from one condition never licenses another.
 
 **Network / replay:**
 
-- N1: two-client lobby, identical diagnostic build, run E1 and E5; compare `game_*.log` event
-  streams and watch for desync prompts; mod decisions must use only sim state (no UI reads, no
-  wall clock, deterministic iteration order over EntityIds).
+- N1: two-client lobby, identical diagnostic build, run the key A/B scenarios; compare
+  `game_*.log` event streams and watch for desync prompts; mod decisions must use only sim state
+  (no UI reads, no wall clock, deterministic iteration order over EntityIds).
 - N2: re-watch saved replays of N1 matches; any divergence invalidates the candidate for release.
 - N3: load/stress: 4+ factories with guards, long queues (>64 entries → the documented
   `QUEUE_TOO_LARGE_OR_UNKNOWN` stop must trigger instead of parsing).
@@ -379,33 +460,40 @@ must not ship.
 
 ### 5. Ranking (usefulness vs risk)
 
-1. **Aggregate barrier + source-blind membership + deficit-only re-order** (PBM #2 + triggers #5,
-   guarded by start-count evidence) — **no engine patch**; error mode is *under*-ordering (safe,
-   recoverable); needs E2. Best foundation.
+1. **Aggregate barrier + source-blind membership + deficit-only re-order** (PBM #2 + triggers #5)
+   — **no engine patch**. Its failure modes are **not under-order-only**: a premature or
+   misattributed zero followed by re-ordering can yield an **extra unit**, and a stale non-zero
+   can stall production; both must be measured (E2) and fenced (issuance gating only, explicit
+   confirmation for unresolved state). Best *foundation*, not a finished guarantee.
 2. **Trusted-intent ledger with classification of every queue shrink** (M28 #1 adapted) — no
-   patch; enables precise deficits and dedup; needs E1/E4; must diverge from M28 by *not*
-   re-issuing over detected cancels.
+   patch; enables precise deficits and dedup, but its start-resolution is source-blind (§3A.3);
+   needs E1/E4; must diverge from M28 by handling explicit cancels per the respect-vs-restoration
+   policy instead of re-issuing over them.
 3. **Explicit-confirmation fallback of PR #32 for unresolved intents** — stays as the safety net
-   for anything the first two cannot classify; this is the honest cost of no provenance.
-4. **RE-driven probe campaign (E1/E2)** — prerequisite, no patch, may *falsify* naive rules;
-   cheapest experiment with the highest information gain.
-5. **`SetBlockCommandQueue` receipt window (#8)** — no patch but player-visible interference;
-   experimental until E3/N1 pass; even then only shrinks the race window, never attributes.
-6. **UI-side hints (#12)** — advisory only, never authoritative.
+   for everything the first two cannot classify; this is the honest cost of no provenance.
+4. **RE-driven probe campaign (E1/E2, Phase A)** — prerequisite, no patch, may *falsify* naive
+   rules; cheapest experiment with the highest information gain.
+5. **`SetBlockCommandQueue` probe (#8)** — diagnostic-only instrumentation to learn its
+   semantics; it does not prove provenance, affects the player's production, and is **not a
+   release candidate** at this stage.
+6. **UI-side hints (#12)** — advisory only, never authoritative (usable for experiment logging).
 7. **Engine patch: per-order token/tag, or task→command accessor, or Spring-like `cmdTag`**
    (#7/#13/#14) — the only path to *exact* provenance and selective cancel; must be designed to
    cover the Guard case where the command link is currently `nullptr`; would become a hard
    dependency on a specific FAF build and must be reported as such, never as existing-mod behavior.
 
-**Honest trade-off:** without an engine patch, any automatic re-order carries a residual risk of
-an extra unit whenever (a) the engine silently drops an order (#11), (b) a queue shrink is
-misclassified, or (c) a start event is delayed past the retry timer. The design above minimizes
-that window (single-in-flight intents, two-signal completion, deficit-only retries, cancel
-detection) but cannot drive it to zero; PR #32's explicit risk-confirmation remains the only
-zero-blind-duplicate path for cases that stay unclassified. Conversely, freezing all production on
-every ambiguity (pure v79) trades zero duplicates for possibly permanent stalls — the ranking
-above prefers recovering *verifiable* deficits automatically and reserving confirmation only for
-the genuinely unverifiable remainder.
+**Honest trade-off:** without an engine patch, every automatic recovery path carries risk in
+*both* directions: an extra unit when an obligation is closed early or re-ordered over a
+surviving order (misattributed start, premature zero, RE-predicted guard dispatch), and a stall
+when genuine obligations are held non-zero by foreign manual orders or unresolvable losses
+(silent engine drops per #11). The design above narrows the window (single-in-flight intents,
+two-signal completion, deficit-only retries, explicit-cancel policy, confirmation for the
+unresolvable) but cannot drive either risk to zero; PR #32's explicit risk-confirmation remains
+the only zero-blind-duplicate path for cases that stay unclassified. Conversely, freezing all
+production on every ambiguity (pure v79) trades zero duplicates for possibly permanent stalls —
+the ranking above prefers recovering *verifiable* deficits automatically, reserving confirmation
+for the genuinely unverifiable remainder, and first earning the right to automate through the
+Phase A–C measurements rather than assuming it.
 
 ### 6. What was *not* changed
 
@@ -428,11 +516,11 @@ both described by idea and permalink only).
   Discord message pages **require an account** in this environment; no login was requested from the
   user, no tokens or exports were used, and no private channel was joined. The one concrete message
   link above could not be opened without authorization, so its content was **not** read.
-- **Conclusion:** Discord discussions about production-order attribution are **not covered** by this
-  survey. No statement in this document rests on Discord content, and no claim is made about what
-  any Discord thread does or does not say. If a future pass runs with an authorized Discord session,
-  the three starting points above (AI-FAQ channel id `832635241318318090` referenced publicly on
-  the forums, the AI-development Discord, and the scfa-re thread) are the concrete places to look.
+- **Conclusion:** Discord was **not actually surveyed** — message content was unavailable. No
+  statement in this document rests on Discord content, and no claim is made about what any Discord
+  thread does or does not say. If a future pass runs with an authorized Discord session, the three
+  starting points above (AI-FAQ channel id `832635241318318090` referenced publicly on the forums,
+  the AI-development Discord, and the scfa-re thread) are the concrete places to look.
 
 ### 8. Permalink index of everything cited in this section
 
