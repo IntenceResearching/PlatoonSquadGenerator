@@ -16,6 +16,43 @@ local function denseArray(t,limit)
     return entries==n
 end
 local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
+local function releaseProvisional(p,u,settle)
+    if not p or not p.provisionalUnits then return false end
+    local bp=p.provisionalUnits[u]
+    if bp==nil then return false end
+    p.provisionalUnits[u]=nil
+    local count=math.max(0,(p.provisionalCounts and p.provisionalCounts[bp] or 0)-1)
+    if p.provisionalCounts then
+        if count==0 then p.provisionalCounts[bp]=nil else p.provisionalCounts[bp]=count end
+    end
+    if settle then
+        local issued=math.max(0,p.issued[bp] or 0)
+        if issued>0 then p.issued[bp]=issued-1 end
+        local uncertain=math.max(0,p.uncertainIssued and p.uncertainIssued[bp] or 0)
+        if uncertain>0 then
+            uncertain=uncertain-1
+            if uncertain==0 then
+                p.uncertainIssued[bp]=nil
+                if p.uncertainTypes then p.uncertainTypes[bp]=nil end
+            else p.uncertainIssued[bp]=uncertain end
+        end
+        if p.issued[bp]==0 then
+            p.issued[bp]=nil
+            if p.uncertainIssued then p.uncertainIssued[bp]=nil end
+            if p.uncertainTypes then p.uncertainTypes[bp]=nil end
+        end
+    end
+    return true,bp
+end
+local function reserveProvisional(p,u,bp)
+    if not p or not p.issued or (p.issued[bp] or 0)<=(p.provisionalCounts and p.provisionalCounts[bp] or 0) then return false end
+    p.provisionalUnits=p.provisionalUnits or {}
+    if p.provisionalUnits[u] then return true end
+    p.provisionalCounts=p.provisionalCounts or {}
+    p.provisionalUnits[u]=bp
+    p.provisionalCounts[bp]=(p.provisionalCounts[bp] or 0)+1
+    return true
+end
 local function removeActive(p,u)
     if not p or not p.active or p.active[u]==nil then return false end
     p.active[u]=nil
@@ -29,6 +66,10 @@ end
 local function retireEntry(e)
     if not e or e.memberActive==false then return false end
     e.memberActive=false
+    if e.issueReservation and not e.issueDispatchPending then
+        releaseProvisional(e.issueLedger,e.object,false)
+        e.issueReservation=nil
+    end
     local res=e.stagingArea
     if res then res.activeCount=math.max(0,(res.activeCount or 0)-1); e.stagingArea=nil end
     return true
@@ -722,24 +763,12 @@ function Methods:Install(g, f, automatic)
         local p=g.production
         if p then
             local bp=u:GetBlueprint().BlueprintId
-            local reserved=p.issued[bp] or 0
-            local uncertain=p.uncertainIssued and (p.uncertainIssued[bp] or 0) or 0
-            -- A build-start callback has no order provenance. Never let an
-            -- ambiguous same-blueprint build consume the part of a reservation
-            -- whose native IssueBuildFactory result was unknown.
-            if reserved>uncertain then
-                p.issued[bp]=reserved-1
-                if p.issued[bp]==0 then
-                    p.uncertainTypes[bp]=nil
-                    if p.uncertainIssued then p.uncertainIssued[bp]=nil end
-                end
-            end
-            -- A matching start from a connected producer can satisfy only a
-            -- non-ambiguous reservation. Callback identity does not establish
-            -- who queued it, so uncertain counts stay reserved even when a
-            -- same-blueprint manual build starts and is later excluded.
-            -- Track the actual object as active without spending that lock.
             if self:Wanted(g,bp) then
+                -- A start has no order provenance. Associate it only as a
+                -- provisional candidate against an outstanding reservation:
+                -- it prevents double-counting while active/tracked, but does
+                -- not spend the reservation until the exact member is sent.
+                reserveProvisional(p,u,bp)
                 if p.active[u]==nil then p.activeOrder=p.activeOrder or {}; table.insert(p.activeOrder,u) end
                 p.active[u]=bp
             end
@@ -785,17 +814,20 @@ function Methods:Install(g, f, automatic)
         end
         local collect=rec.collectPending~=false; rec.collectPending=nil
         local p=g.production
+        local issueReservation=p and p.provisionalUnits and p.provisionalUnits[u]~=nil
         if p and p.active[u] then
             removeActive(p,u)
             if not own(u,g.army) or u:GetFractionComplete()~=1 then p.blocked='build_cancelled' end
         end
-        if not g.enabled or g.fault then g.skipped=g.skipped+1; return end
-        if not collect then g.skipped=g.skipped+1; return end
-        if self.seen[u] then error('duplicate_built_object') end
+        if not g.enabled or g.fault then releaseProvisional(p,u,false); g.skipped=g.skipped+1; return end
+        if not collect then releaseProvisional(p,u,false); g.skipped=g.skipped+1; return end
+        if self.seen[u] then releaseProvisional(p,u,false); error('duplicate_built_object') end
         self.seen[u] = true
-        if not own(u, g.army) or u:GetFractionComplete() ~= 1 or not mobile(u) then return end
+        if not own(u, g.army) or u:GetFractionComplete() ~= 1 or not mobile(u) then
+            releaseProvisional(p,u,false); return
+        end
         local bp = u:GetBlueprint().BlueprintId
-        if not self:Wanted(g,bp) then return end
+        if not self:Wanted(g,bp) then releaseProvisional(p,u,false); return end
         if size(g.units) >= 512 then error('buffer_budget_512') end
         -- The unit enters the buffer in 'exit' phase. The engine's own move-off
         -- is left untouched until the unit clears the pad; then the squad holds
@@ -807,7 +839,8 @@ function Methods:Install(g, f, automatic)
         -- for post-dispatch Snapshot reporting; it never overrides fresh data.
         if size(g.units)==0 then g.nativeRouteCache=nil end
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
-            phase='exit', tick=GetGameTick(),memberActive=true})
+            phase='exit', tick=GetGameTick(),memberActive=true,
+            issueLedger=issueReservation and p or nil,issueReservation=issueReservation or nil})
         self:Trace(g,'collected_waiting_exit',u)
     end, true), categories.ALLUNITS)
     local invalidate = safe(function(source)
@@ -832,6 +865,10 @@ function Methods:Install(g, f, automatic)
             -- clear the factory queue or decrement an unrelated blueprint.
             local bp=p.active[failed]
             if bp then removeActive(p,failed); p.cancellations=(p.cancellations or 0)+1 end
+            -- An exact start/failure pair is positive cancellation evidence;
+            -- settle that one reservation. A failure callback without an active
+            -- identity only releases the provisional association.
+            releaseProvisional(p,failed,bp~=nil)
             rec.pending=nil; rec.collectPending=nil
             if p.blocked=='build_cancelled' then p.blocked=nil; p.status='ready' end
         elseif p and p.enabled then
@@ -1499,7 +1536,7 @@ function Methods:TickGroup(g)
             and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
             if not e.reportedReady then self:Trace(g,'ready_held',e.object); e.reportedReady=true end
             counts[e.blueprint] = (counts[e.blueprint] or 0)+1
-            table.insert(chosen,e.object); selected[e.object]=true
+            table.insert(chosen,e.object); selected[e.object]=e
         end
     end
     if not g.lastReadiness or GetGameTick()-g.lastReadiness>=100 then
@@ -1542,6 +1579,10 @@ function Methods:TickGroup(g)
     table.insert(stagingReservations,{x=destination[1],z=destination[3],radius=radius,expires=GetGameTick()+150})
     -- Retire BEFORE native orders. On a partial error, never retry this batch.
     kept={}
+    for _,u in ipairs(chosen) do
+        local e=selected[u]
+        if e and e.issueReservation then e.issueDispatchPending=true end
+    end
     for _, e in ipairs(g.units) do if not selected[e.object] then table.insert(kept,e) end end
     retireRemoved(g.units,kept)
     g.units=kept
@@ -1560,6 +1601,19 @@ function Methods:TickGroup(g)
             IssueFormAggressiveMove(chosen,step.position,g.formation,0)
         else
             IssueFormMove(chosen,step.position,g.formation,0)
+        end
+    end
+    for _,u in ipairs(chosen) do
+        local e=selected[u]
+        if e and e.issueReservation then
+            local ledger=e.issueLedger
+            releaseProvisional(ledger,u,true)
+            e.issueReservation=nil; e.issueDispatchPending=nil
+            if ledger==g.production and ledger.blocked=='unknown_result' then
+                local outstanding=false
+                for _,n in pairs(ledger.issued or {}) do if n>0 then outstanding=true; break end end
+                if not outstanding and not ledger.waiting then self:ClearProductionBlock(g,'unknown_result') end
+            end
         end
     end
     g.sent = g.sent+1
@@ -1610,7 +1664,7 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
     end
     for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
     if resolveLock then self.productionLocks[g.root]=nil end
-    g.production={enabled=true,issued={},issuedAt={},active={},
+    g.production={enabled=true,issued={},issuedAt={},active={},provisionalUnits={},provisionalCounts={},
         uncertainTypes={},uncertainIssued={},activeOrder={},nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1
     return Msg('production_started')
@@ -1629,6 +1683,9 @@ end
 -- 'unknown_result' is NOT here: it is re-evaluated every tick and clears as soon
 -- as the ledger drains (see ProductionTick).
 local STICKY = { unattributed_build=true, build_cancelled=true }
+local function unrepresentedReservations(p,bp)
+    return math.max(0,(p.issued[bp] or 0)-(p.provisionalCounts and p.provisionalCounts[bp] or 0))
+end
 markUncertainReservations=function(p,bp,count)
     if bp==nil then return end
     p.uncertainTypes=p.uncertainTypes or {}
@@ -1704,7 +1761,7 @@ function Methods:ReconcileActive(g)
             local ok,dead=pcall(function() return u.Dead end)
             local okArmy,owner=pcall(function() return u:GetArmy() end)
             if (ok and dead) or (okArmy and owner~=g.army) then
-                removeActive(p,u); p.lost=(p.lost or 0)+1
+                removeActive(p,u); releaseProvisional(p,u,false); p.lost=(p.lost or 0)+1
             else
                 -- A throwing or incomplete native read is not loss evidence.
                 p.activeCursor=p.activeCursor+1
@@ -1785,9 +1842,12 @@ function Methods:ProductionTick(g)
     elseif p.blocked=='candidate_released' or p.blocked=='candidate_timeout'
         or p.blocked=='candidate_stuck_exit' then
         -- The exact tracked member was removed from this generation. Its loss
-        -- is already reflected in the live registry, so the measured deficit
-        -- is safe to refill when all ordinary queue checks pass.
-        self:ClearProductionBlock(g,p.blocked)
+        -- is reflected in the registry, but it cannot resolve a separate
+        -- ambiguous native reservation of the same blueprint.
+        local unresolved=false
+        for _,n in pairs(p.uncertainIssued or {}) do if n>0 then unresolved=true; break end end
+        if unresolved then p.blocked='unknown_result'; p.status=p.blocked
+        else self:ClearProductionBlock(g,p.blocked) end
     elseif p.blocked=='guard_changed' and g.discoveryStatus=='ready' then
         -- Existing members survive helper changes; wait until discovery is a
         -- complete readable snapshot, then recompute from the registry.
@@ -1810,7 +1870,7 @@ function Methods:ProductionTick(g)
         -- If NOTHING was accounted for, the original guarantee still applies:
         -- stay latched and never re-order blindly.
         local pending, accounted = 0, 0
-        for _,n in pairs(p.issued) do pending = pending + (n > 0 and n or 0) end
+        for bp,n in pairs(p.issued) do pending=pending+unrepresentedReservations(p,bp) end
         for _ in pairs(p.active) do accounted = accounted + 1 end
         accounted = accounted + size(g.units) + (g.sentCompleted or 0)
         if pending == 0 and not p.waiting and accounted > 0 then
@@ -1850,7 +1910,8 @@ function Methods:ProductionTick(g)
     if not p.blocked and p.unmatchedAt then
         local expired, stillPending = true, false
         for bp, n in pairs(p.issued) do
-            if n > 0 then
+            local remaining=unrepresentedReservations(p,bp)
+            if remaining > 0 then
                 stillPending = true
                 local since = p.unmatchedAt[bp]
                 -- A blueprint with no recorded start time was never handed to
@@ -1861,7 +1922,10 @@ function Methods:ProductionTick(g)
         end
         if stillPending and expired then
             p.blocked='unknown_result'; p.status=p.blocked
-            for bp,n in pairs(p.issued) do if n>0 then markUncertainReservations(p,bp) end end
+            for bp,n in pairs(p.issued) do
+                local remaining=unrepresentedReservations(p,bp)
+                if remaining>0 then markUncertainReservations(p,bp,remaining) end
+            end
             -- Preserve every reservation, but keep evaluating other blueprint
             -- deficits after the normal empty-queue preflight.
         elseif not stillPending then
@@ -1885,17 +1949,15 @@ function Methods:ProductionTick(g)
         else
             p.waiting=nil; p.waitingBlueprint=nil
             -- A completed native handle does not prove all expected starts
-            -- occurred. But the ledger keeps draining 'issued' as build starts
-            -- arrive, so this must be judged against what is still unmatched -
-            -- NOT latched the moment a single unit is missing. game_28266722:
-            -- 16 ordered, all 16 built, 'issued' drained to {} and the group
-            -- still sat at blocked=unknown_result forever because the check ran
-            -- once, early, and its verdict was a one-way latch.
+            -- occurred. Build starts create reversible per-object credits; only
+            -- credits still unmatched by a live/tracked object age into an
+            -- unknown reservation. Do not label a fully represented batch
+            -- unknown just because it has not yet dispatched.
             -- Remember the tick: the grace window is measured from here, not
             -- per-pass (the handle is consumed on this pass, so a per-pass
             -- counter would only ever reach 1).
             for bp, n in pairs(p.issued) do
-                if n > 0 and (p.unmatchedAt == nil or p.unmatchedAt[bp] == nil) then
+                if unrepresentedReservations(p,bp)>0 and (p.unmatchedAt == nil or p.unmatchedAt[bp] == nil) then
                     p.unmatchedAt = p.unmatchedAt or {}; p.unmatchedAt[bp] = GetGameTick()
                 end
             end
@@ -1910,23 +1972,24 @@ function Methods:ProductionTick(g)
         local ok,alive=pcall(function() return own(u,g.army) end)
         if not ok then counts[bp]=(counts[bp] or 0)+1 -- unavailable is not proof of loss
         elseif alive then counts[bp]=(counts[bp] or 0)+1
-        else removeActive(p,u); p.lost=(p.lost or 0)+1 end
+        else removeActive(p,u); releaseProvisional(p,u,false); p.lost=(p.lost or 0)+1 end
     end
     -- An old reservation is not proof that the engine rejected an order.
     -- Keep it and stop instead of reopening the deficit and risking duplicates.
     for bp,n in pairs(p.issued) do
         if n>0 then
+            local remaining=unrepresentedReservations(p,bp)
             local since=p.issuedAt and p.issuedAt[bp]
-            if since and GetGameTick()-since>ISSUE_EXPIRY_TICKS then
+            if remaining>0 and since and GetGameTick()-since>ISSUE_EXPIRY_TICKS then
                 p.expiredTypes=p.expiredTypes or {}
                 if not p.expiredTypes[bp] then
                     self:Trace(g,'production_issue_expired',g.root)
                     p.expiredTypes[bp]=true
                 end
-                markUncertainReservations(p,bp)
+                markUncertainReservations(p,bp,remaining)
                 p.blocked='unknown_result'; p.status=p.blocked
             end
-            counts[bp]=(counts[bp] or 0)+n
+            counts[bp]=(counts[bp] or 0)+remaining
         end
     end
     local required={}

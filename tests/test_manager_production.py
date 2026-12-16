@@ -34,14 +34,15 @@ class ManagerProductionTests(unittest.TestCase):
         self.assertEqual(self.ev('orders[1].count'), 2)
         self.assertEqual(self.ev("g.production.issued.tank"), 2)
 
-    def test_reserved_to_active_to_ready_counted_once(self):
+    def test_reserved_to_active_and_tracked_without_double_counting(self):
         self.prepare()
         self.runlua('''
           rt:Tick()
           a=make(101,false); root:Event('start',a)
-          assert(g.production.issued.tank==1 and g.production.active[a]=='tank')
+          assert(g.production.issued.tank==2 and g.production.active[a]=='tank')
+          assert(g.production.provisionalCounts.tank==1)
           root:Event('start',a)
-          assert(g.production.issued.tank==1)
+          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==1)
           root:Event('built',a)
           assert(not g.production.active[a] and table.getn(g.units)==1)
           b=build(root,102); handles[1].done=true
@@ -50,7 +51,7 @@ class ManagerProductionTests(unittest.TestCase):
           for i=1,50 do rt:Tick() end
         ''')
         self.assertEqual(self.ev('table.getn(orders)'), 2)
-        self.assertEqual(self.ev('g.production.issued.scout'), 0)
+        self.assertEqual(self.ev('g.production.issued.scout'), 1)
 
     def test_unknown_native_result_cannot_be_retried_by_toggle_or_reenrol(self):
         self.prepare()
@@ -115,14 +116,30 @@ class ManagerProductionTests(unittest.TestCase):
           assert(table.getn(orders)==1)
         """)
 
+    def test_nil_accepted_builds_settle_on_dispatch_and_next_cycle_is_requested(self):
+        self.prepare()
+        self.runlua('''
+          setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(table.getn(orders)==1 and g.production.uncertainIssued.tank==2)
+          a=build(root,101); b=build(root,102)
+          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==2)
+          now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick(); rt:Tick()
+          assert(g.sent==1 and table.getn(g.units)==0)
+          assert((g.production.issued.tank or 0)==2)
+          assert(g.production.uncertainIssued.tank==2)
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==2)
+        ''')
+
     def test_lost_unknown_unit_does_not_release_reservation_or_duplicate_request(self):
         self.prepare()
         self.runlua("""
-          rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
           function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
           rt:Tick(); assert(g.production.issued.tank==1 and g.production.uncertainIssued.tank==1)
           unit=build(root,101); unit.pos={50,0,50}
           assert(table.getn(g.units)==1 and g.production.issued.tank==1)
+          g.units[1].baseline={{commandType=2,x=50,y=0,z=50}}
           unit.q={{commandType=10,x=333,z=333}}
           for i=1,100 do now=now+10; rt:Tick() end
           assert(table.getn(g.units)==0)
@@ -130,6 +147,24 @@ class ManagerProductionTests(unittest.TestCase):
           assert(table.getn(orders)==1 and g.production.blocked=='unknown_result')
           assert(not g.fault)
         """)
+
+    def test_same_type_candidate_from_non_nil_handle_does_not_spend_until_dispatch(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); assert(g.production.waiting and g.production.issued.tank==2)
+          unit=build(root,121); unit.pos={50,0,50}
+          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==1)
+          g.units[1].baseline={{commandType=2,x=50,y=0,z=50}}
+          unit.q={{commandType=10,x=333,z=333}}
+          rt:Tick(); assert(table.getn(g.units)==0)
+          assert(g.production.issued.tank==2 and g.production.provisionalCounts.tank==nil)
+          assert(g.production.waiting and table.getn(orders)==1)
+          handles[1].done=true
+          for i=1,100 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==1 and g.production.issued.tank==2)
+          assert(not g.fault)
+        ''')
 
     def test_18_of_20_and_19_of_20_keep_per_type_reservations_without_repeats(self):
         self.prepare()
@@ -282,12 +317,13 @@ class ManagerProductionTests(unittest.TestCase):
         self.runlua("helper=make(11,true); helper.guard=root; rt:Install(g,helper); rt:Tick(); a=build(helper,101); b=build(root,102); handles[1].done=true; rt:Tick()")
         self.assertEqual(self.ev('table.getn(orders)'), 2)
         self.assertEqual(self.ev('orders[2].bp'), 'scout')
-        self.assertEqual(self.ev('g.production.issued.tank'), 0)
+        self.assertEqual(self.ev('g.production.issued.tank'), 2)
 
     def test_disable_stops_issue_but_still_settles_existing_lifecycle(self):
         self.prepare()
         self.runlua("rt:Tick(); request('production_disable'); a=build(root,101); b=build(root,102); handles[1].done=true")
-        self.assertEqual(self.ev('g.production.issued.tank'), 0)
+        self.assertEqual(self.ev('g.production.issued.tank'), 2)
+        self.assertEqual(self.ev('g.production.provisionalCounts.tank'), 2)
         self.assertEqual(self.ev('next(g.production.active)'), None)
         self.assertEqual(self.ev('table.getn(orders)'), 1)
 
@@ -319,9 +355,10 @@ class ManagerProductionTests(unittest.TestCase):
         self.prepare()
         self.runlua('''
           rt:Tick(); doomed=make(111,false); root:Event('start',doomed)
-          assert(g.production.issued.tank==1 and g.production.active[doomed]=='tank')
+          assert(g.production.issued.tank==2 and g.production.active[doomed]=='tank')
           root:Event('OnFailedToBuild')
           assert(not g.production.active[doomed] and g.production.blocked==nil)
+          assert(g.production.issued.tank==1)
           handles[1].done=true
           now=now+10; rt:Tick()
         ''')
