@@ -899,3 +899,47 @@ class RallyAssemblyTests(unittest.TestCase):
           function GetUnitsInRect() return {newest} end; other2:Tick()
           assert(not u2.moveTo and h2.stageRetryAt==56)
         ''')
+
+    def test_nearby_root_and_guard_members_leave_as_one_native_batch(self):
+        self.runlua('''setup(); helper=make(40,true); helper.guard=root; helper.pos={27,0,20}
+          assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102); b.pos={37,0,20}
+          outsider=make(900,false); outsider.pos={36,0,20}; outsider.q={{commandType=25}}
+          now=30; rt:Tick()
+          assert(table.getn(calls)==1 and calls[1][1]=='move' and table.getn(calls[1][2])==2)
+          assert(calls[1][2][1]==a and calls[1][2][2]==b)
+          assert(calls[1][3][1]==50 and calls[1][3][3]==50 and g.sent==0)
+          assert(outsider.q[1].commandType==25 and g.units[1].stage.attempt==g.units[2].stage.attempt)
+          drive(a); drive(b); now=34; rt:Tick(); assert(g.sent==1 and table.getn(calls)==3)
+        ''')
+
+    def test_nearby_guard_manual_order_is_not_included_in_batch(self):
+        self.runlua('''setup(); helper=make(40,true); helper.guard=root; helper.pos={27,0,20}
+          assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102); b.pos={37,0,20}
+          now=1; rt:Tick(); b.q={{commandType=10,x=333,z=333}}
+          now=30; rt:Tick(); now=33; rt:Tick()
+          assert(table.getn(calls)==1 and table.getn(calls[1][2])==1 and calls[1][2][1]==a)
+          assert(b.q[1].commandType==10 and b.q[1].x==333 and g.released==1)
+        ''')
+
+    def test_cross_factory_merge_is_local_and_never_waits_for_distant_guard(self):
+        for x, expected in ((42, 1), (42.1, 2)):
+            with self.subTest(helper_unit_x=x):
+                self.setUp()
+                self.runlua('''setup(); helper=make(40,true); helper.guard=root; helper.pos={32,0,20}
+                  assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102)
+                ''')
+                self.runlua('b.pos={%s,0,20}; now=30; rt:Tick(); assert(a.moveTo); now=33; rt:Tick()' % x)
+                self.assertEqual(self.ev('table.getn(calls)'), expected)
+                self.assertTrue(self.ev('b.moveTo~=nil and not g.fault'))
+                self.assertEqual(self.ev('calls[1][3][1]'), 50)
+
+    def test_nearby_producers_still_respect_batch_limit_and_composition(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=9}},repeats=1}},true)
+          helper=make(40,true); helper.guard=root; helper.pos={27,0,20}; assert(rt:Install(g,helper))
+          for i=1,4 do build(root,100+i) end
+          members={}; for i=1,6 do local u=build(helper,200+i); u.pos={37,0,20}; members[i]=u end
+          now=30; rt:Tick(); assert(table.getn(calls)==1 and table.getn(calls[1][2])==8)
+          assert(not members[5].moveTo and not members[6].moveTo)
+          now=33; rt:Tick(); assert(table.getn(calls)==2 and table.getn(calls[2][2])==1)
+          assert(members[5].moveTo and not members[6].moveTo and not g.fault)
+        ''')

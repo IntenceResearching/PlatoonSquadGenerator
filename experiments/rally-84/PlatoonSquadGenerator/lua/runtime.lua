@@ -237,6 +237,10 @@ local STAGE_INTERVAL=3
 local STAGE_TIMEOUT=600
 local STAGE_HARD_TIMEOUT=6000
 local STAGE_MAX_BATCH=8
+-- Merge already-held units from nearby producers only; never wait for a
+-- remote Guard or pull it to a separate rendezvous. This is a proximity
+-- heuristic, not a guarantee about the engine's final formation envelope.
+local STAGE_NEARBY_DISTANCE=12
 -- Shared inside the sim across runtimes of the same army. A claim is
 -- held only while an assembly command is still in flight; it never gives us
 -- authority to command any unit outside the requesting squad.
@@ -563,6 +567,31 @@ function Methods:StageFactoryExit(g)
         end
     end
     if size(units)==0 then g.lastStageAttempt=tick; return end
+    -- A single native formation avoids sending two independent formations
+    -- from virtually the same place. Only immediately ready own members of
+    -- the same movement category and within a small fixed radius qualify.
+    -- The anchor producer is still round-robin; distant factories are never
+    -- awaited or diverted. Quotas and the native batch limit remain unchanged.
+    if size(units)<STAGE_MAX_BATCH then
+        local anchor=units[1]
+        local anchorPos=position(anchor)
+        local air=EntityCategoryContains(categories.AIR,anchor)
+        local land=EntityCategoryContains(categories.LAND,anchor)
+        local naval=EntityCategoryContains(categories.NAVAL,anchor)
+        for _,e in ipairs(g.units) do
+            if not rawequal(e.producer,rec.object) and e.phase=='held' and not e.staged and not e.stage
+                and e.heldTick and (needed[e.blueprint] or 0)>0
+                and EntityCategoryContains(categories.AIR,e.object)==air
+                and EntityCategoryContains(categories.LAND,e.object)==land
+                and EntityCategoryContains(categories.NAVAL,e.object)==naval
+                and distance(position(e.object),anchorPos)<=STAGE_NEARBY_DISTANCE*STAGE_NEARBY_DISTANCE
+                and size(queue(e.object))==0 then
+                table.insert(units,e.object); table.insert(entries,e)
+                needed[e.blueprint]=needed[e.blueprint]-1
+                if size(units)>=STAGE_MAX_BATCH then break end
+            end
+        end
+    end
     local target=checkedPoint(g.rally)
     if not target then g.lastStageAttempt=tick; return end
     -- The engine moves a formation, not an individually assigned slot. Allow
@@ -620,8 +649,12 @@ function Methods:StageFactoryExit(g)
         local idOk,id=pcall(function() return u:GetEntityId() end)
         table.insert(ids,idOk and tostring(id) or '?')
     end
+    local producerSet,producerCount={},0
+    for _,e in ipairs(entries) do
+        if not producerSet[e.producer] then producerSet[e.producer]=true; producerCount=producerCount+1 end
+    end
     assemblyLog(g,'approach_issued','attempt='..tostring(attempt)..' factory='..tostring(rec.object:GetEntityId())
-        ..' units='..tostring(size(units))..' ids='..table.concat(ids,',')..' x='..target[1]..' z='..target[3])
+        ..' producers='..tostring(producerCount)..' units='..tostring(size(units))..' ids='..table.concat(ids,',')..' x='..target[1]..' z='..target[3])
     logConcurrentApproaches(g,true)
 end
 function Runtime.New()
