@@ -1001,3 +1001,51 @@ class RallyAssemblyTests(unittest.TestCase):
           assert(g.sent==0 and not g.fault and rt:Snapshot(1).reason=='dispatch_wait_member')
           assert(not rt:Snapshot(1).rallyBlockers and table.getn(calls)==0)
         ''')
+
+    def test_dispatch_prefers_eligible_members_near_rally_over_distant_extras(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); c=build(root,103)
+          a.pos={63,0,50}; b.pos={50,0,50}; c.pos={51,0,50}; a.q={}; b.q={}; c.q={}
+          -- An earlier larger approach may have a wider arrival radius.
+          for _,e in ipairs(g.units) do e.departed=true; e.commanded=true; e.phase='held'; e.staged=true; e.arrivalRadius=15 end
+          function GetUnitsInRect(x1,z1,x2,z2)
+            local result={}; for _,u in ipairs({a,b,c}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(result,u) end
+            end; return result
+          end
+          now=30; rt:Tick()
+          assert(g.sent==1 and not g.fault and table.getn(calls)==2)
+          assert(calls[1][2][1]==b and calls[1][2][2]==c)
+          assert(table.getn(g.units)==1 and g.units[1].object==a and table.getn(a.q)==0)
+        ''')
+
+    def test_excess_builds_do_not_inflate_current_approach_to_an_impossible_radius(self):
+        self.runlua('''setup(); units={}; for i=1,300 do units[i]=build(root,1000+i) end
+          now=30; rt:Tick()
+          assert(not g.fault and table.getn(calls)==1 and table.getn(calls[1][2])==2)
+          assert(units[1].moveTo and units[2].moveTo and not units[3].moveTo)
+          assert(g.units[1].stage and g.units[1].stage.radius<10)
+        ''')
+
+    def test_excess_dimensions_still_screen_approach_conservatively(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          function extra:GetBlueprint() return {BlueprintId='tank',Footprint={SizeMax=50}} end
+          now=30; rt:Tick(); assert(table.getn(calls)==0 and not g.fault)
+          local found=false; for _,s in ipairs(logs) do
+            if string.find(s,'reason=unknown_size',1,true) then found=true end
+          end; assert(found)
+        ''')
+
+    def test_preferred_selection_preserves_blueprint_quotas_and_player_order(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=1},{blueprint='scout',count=1}},repeats=1}},true)
+          far=build(root,101,'tank'); near=build(root,102,'tank'); scout=build(root,103,'scout')
+          far.pos={63,0,50}; near.pos={50,0,50}; scout.pos={51,0,50}
+          for _,e in ipairs(g.units) do e.object.q={}; e.departed=true; e.commanded=true; e.phase='held'; e.staged=true; e.arrivalRadius=15 end
+          function GetUnitsInRect(x1,z1,x2,z2)
+            local result={}; for _,u in ipairs({far,near,scout}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(result,u) end
+            end; return result
+          end
+          near.q={{commandType=2,x=222,z=222}} -- explicit player order: never select this unit
+          now=30; rt:Tick(); assert(g.sent==0 and near.q[1].x==222 and g.released==1)
+          for _,call in ipairs(calls) do for _,u in ipairs(call[2]) do assert(u~=near) end end
+        ''')

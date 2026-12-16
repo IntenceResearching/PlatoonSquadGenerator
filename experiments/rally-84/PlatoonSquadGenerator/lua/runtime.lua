@@ -417,7 +417,7 @@ local function rallySafety(g,target,radius,units,dispatch)
     end
     return true,airOnly
 end
-local function stagingRadius(units)
+local function stagingRadius(units,formationCount)
     local largest=2
     for _,u in ipairs(units) do
         local ok,bp=pcall(function() return u:GetBlueprint() end)
@@ -438,7 +438,7 @@ local function stagingRadius(units)
             end
         end
     end
-    local radius=math.max(5,largest*math.sqrt(size(units))*0.9+3)
+    local radius=math.max(5,largest*math.sqrt(formationCount or size(units))*0.9+3)
     -- Silently capping a known large estimate would make the query appear safer
     -- than our own estimate. Wait instead; no search farther from player's rally.
     if radius>30 then return nil end
@@ -617,11 +617,21 @@ function Methods:StageFactoryExit(g)
     if not target then g.lastStageAttempt=tick; return end
     -- The engine moves a formation, not an individually assigned slot. Allow
     -- space for the full squad around rally, not merely this small batch.
-    local all={}
+    local all,counts={},{}
+    local formationCount=0
     for _,e in ipairs(g.units) do
-        if own(e.object,g.army) and g.required[e.blueprint] then table.insert(all,e.object) end
+        if own(e.object,g.army) and g.required[e.blueprint] then
+            -- Inspect every matching unit's dimensions, including extras: any
+            -- may become a member later. Only the composition quota, however,
+            -- can enter this formation, so excess count must not enlarge it.
+            table.insert(all,e.object)
+            local n=counts[e.blueprint] or 0
+            if n<g.required[e.blueprint] then
+                counts[e.blueprint]=n+1; formationCount=formationCount+1
+            end
+        end
     end
-    local radius=stagingRadius(all)
+    local radius=stagingRadius(all,formationCount)
     if not radius then
         g.stageRetryAt=tick+30
         if not g.lastSafetyLog or tick-g.lastSafetyLog>=100 then
@@ -1613,13 +1623,36 @@ function Methods:TickGroup(g)
         return
     end
     local counts, chosen, selected = {}, {}, {}
-    for _, e in ipairs(g.units) do
-        -- Only members assembled near rally can be dispatched.
-        if e.phase == 'held' and e.staged
-            and g.required[e.blueprint] and (counts[e.blueprint] or 0) < g.required[e.blueprint] then
+    local eligible={}
+    for index,e in ipairs(g.units) do
+        if e.phase=='held' and e.staged and g.required[e.blueprint] then
+            local entries=eligible[e.blueprint] or {}; eligible[e.blueprint]=entries
+            table.insert(entries,{entry=e,index=index})
+        end
+    end
+    for bp,entries in pairs(eligible) do
+        local need=g.required[bp]
+        if size(entries)>need then
+            -- The occupancy query is rectangular. Prefer eligible members
+            -- closest to that rectangle's centre so an excess unit already
+            -- there is selected rather than needlessly blocking departure.
+            -- No movement, queue changes or outsider selection is involved.
+            for _,candidate in ipairs(entries) do
+                local pos=position(candidate.entry.object)
+                candidate.offset=math.max(math.abs(pos[1]-g.rally[1]),math.abs(pos[3]-g.rally[3]))
+            end
+            table.sort(entries,function(a,b)
+                if a.offset~=b.offset then return a.offset<b.offset end
+                return a.index<b.index
+            end)
+        end
+        for i=1,math.min(need,size(entries)) do selected[entries[i].entry.object]=true end
+    end
+    for _,e in ipairs(g.units) do
+        if selected[e.object] then
             if not e.reportedReady then self:Trace(g,'ready_held',e.object); e.reportedReady=true end
-            counts[e.blueprint] = (counts[e.blueprint] or 0)+1
-            table.insert(chosen,e.object); selected[e.object]=true
+            counts[e.blueprint]=(counts[e.blueprint] or 0)+1
+            table.insert(chosen,e.object)
         end
     end
     if not g.lastReadiness or GetGameTick()-g.lastReadiness>=100 then

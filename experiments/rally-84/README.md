@@ -187,3 +187,17 @@ FAF actually overlaps or forwards factory callbacks, nor prove game behavior.
 A failed or unknown owner read for an active build is not treated as a lost
 unit: the commitment is retained until death or a different numeric owner is
 observed. This also applies while recovering from a foreign-release verdict.
+
+### Excess members and rally selection
+
+Approach sizing examines the dimensions of all tracked matching units but caps
+its count at the current composition quotas; extra builds cannot inflate the
+current formation estimate by their number alone. If more held, staged units of
+one blueprint are available than needed, dispatch prefers those closest to the
+rally in the rectangular occupancy metric, with original order breaking ties.
+This can avoid leaving an eligible member inside the screening rectangle while
+a farther eligible member is selected. It issues no order to the remaining
+members and does not bypass the occupancy check: excess units still inside the
+rectangle, other factories or outsiders can still block it. The sizing and
+selection are heuristics, not proof of the real formation envelope or a fix for
+all congestion; the regression cases use a mock engine.
