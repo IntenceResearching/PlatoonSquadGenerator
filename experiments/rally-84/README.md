@@ -183,3 +183,7 @@ reservation. Clearing squads still prevents these older objects from being
 collected. Mock tests exercise both completion orders, GC, forwarding, clearing,
 retired locks, and explicit death. These defensive cases do not establish that
 FAF actually overlaps or forwards factory callbacks, nor prove game behavior.
+
+A failed or unknown owner read for an active build is not treated as a lost
+unit: the commitment is retained until death or a different numeric owner is
+observed. This also applies while recovering from a foreign-release verdict.

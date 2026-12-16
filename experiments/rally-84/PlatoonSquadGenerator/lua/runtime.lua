@@ -6,6 +6,15 @@ local Methods = {}
 Methods.__index = Methods
 local function size(t) return table.getn(t) end
 local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
+-- Unknown ownership or an unavailable handle is not proof of loss: reopening
+-- a deficit in that state can duplicate a native order still in progress.
+local function productionObjectLost(u,army)
+    local ok,dead=pcall(function() return u.Dead end)
+    if ok and dead==true then return true end
+    if not ok or dead~=false then return false end
+    local known,owner=pcall(function() return u:GetArmy() end)
+    return known and type(owner)=='number' and owner~=army
+end
 -- A destroyed engine handle can throw even before Dead becomes observable.
 local function rootOwned(g,army)
     local ok,owned=pcall(function()
@@ -1864,8 +1873,9 @@ function Methods:ProductionTick(g)
         local outstanding=false
         for _,n in pairs(p.issued) do if n>0 then outstanding=true end end
         for unit in pairs(p.active) do
-            if own(unit,g.army) then outstanding=true
-            else p.active[unit]=nil; if p.activeProducer then p.activeProducer[unit]=nil end; p.lost=(p.lost or 0)+1 end
+            if productionObjectLost(unit,g.army) then
+                p.active[unit]=nil; if p.activeProducer then p.activeProducer[unit]=nil end; p.lost=(p.lost or 0)+1
+            else outstanding=true end
         end
         if p.waiting and IsCommandDone then
             local ok,done=pcall(IsCommandDone,p.waiting)
@@ -2001,8 +2011,9 @@ function Methods:ProductionTick(g)
     -- 'active' only holds units whose build has not completed yet. Dropping a
     -- dead/lost object here must not be an error either - it is a deficit.
     for u,bp in pairs(p.active) do
-        if own(u,g.army) then counts[bp]=(counts[bp] or 0)+1
-        else p.active[u]=nil; if p.activeProducer then p.activeProducer[u]=nil end; p.lost=(p.lost or 0)+1 end
+        if productionObjectLost(u,g.army) then
+            p.active[u]=nil; if p.activeProducer then p.activeProducer[u]=nil end; p.lost=(p.lost or 0)+1
+        else counts[bp]=(counts[bp] or 0)+1 end
     end
     -- An old reservation is not proof that the engine rejected an order.
     -- Keep it and stop instead of reopening the deficit and risking duplicates.

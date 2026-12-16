@@ -496,3 +496,30 @@ class V84ProductionLifecycleTests(production_tests.ManagerProductionTests):
           root:Event('built',b)
           assert(not g.fault and table.getn(g.units)==2 and next(g.production.active)==nil)
         ''')
+
+    def test_unreadable_active_owner_does_not_reopen_a_production_deficit(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          rt:Tick(); a=make(101,false); a.fraction=0.5; root:Event('start',a)
+          handles[1].done=true
+          function a:GetArmy() return nil end
+          now=20; rt:Tick()
+          assert(g.production.active[a]=='tank' and table.getn(orders)==1 and not g.fault)
+          function a:GetArmy() return 1 end
+          a.fraction=1; root:Event('built',a); now=30; rt:Tick()
+          assert(table.getn(orders)==1 and not g.fault and table.getn(g.units)==1)
+        ''')
+
+    def test_foreign_release_waits_for_active_object_with_unreadable_owner(self):
+        self.prepare()
+        self.runlua('''
+          rt:Tick(); a=make(101,false); root:Event('start',a); handles[1].done=true
+          g.production.blocked='candidate_foreign_release'
+          function a:GetArmy() error('temporarily unavailable') end
+          now=20; rt:Tick()
+          assert(g.production.active[a]=='tank' and g.production.blocked=='candidate_foreign_release')
+          assert(table.getn(orders)==1 and not g.fault)
+          a.Dead=true; now=30; rt:Tick()
+          assert(not g.production.active[a] and g.production.lost==1)
+        ''')
