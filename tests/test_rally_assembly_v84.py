@@ -384,3 +384,72 @@ class RallyAssemblyTests(unittest.TestCase):
           now=30; rt:Tick(); drive(a); now=34; rt:Tick(); assert(g.units[1].staged)
           a.pos={60,0,50}; now=35; rt:Tick(); assert(g.released==0 and g.units[1].staged)
         ''')
+
+    def test_query_budget_saturates_and_twelve_runtimes_make_progress(self):
+        self.runlua('''reads={}; seen={}; blocker=make(9999,false)
+          function GetUnitsInRect(x1,z1,x2,z2)
+            reads[now]=(reads[now] or 0)+1
+            local i=math.floor(((x1+x2)/2)/38+0.5); seen[i]=(seen[i] or 0)+1
+            return {blocker}
+          end
+          groups={}; runtimes={}; units={}
+          for i=1,12 do
+            local r=Runtime.New(); local f=make(100+i,true); template(f)
+            f.rally={i*38,0,50}; assert(r:Configure(1,f)); local q=r.current[1]
+            r:SavePlans(q,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+            q.route={{action='move',position={400,0,400}}}
+            local u=build(f,200+i); table.insert(runtimes,r); table.insert(groups,q); table.insert(units,u)
+          end
+          for t=30,70 do now=t; for _,r in ipairs(runtimes) do r:Tick() end end
+          assert(reads[30]==8)
+          for _,n in pairs(reads) do assert(n<=8) end
+          for i,q in ipairs(groups) do assert((seen[i] or 0)>0 and not q.fault) end
+        ''')
+
+    def test_metrics_do_not_report_departed_but_waiting_member_as_arrived(self):
+        self.runlua('''setup(); g.paused=true; a=build(root,101)
+          now=30; rt:Tick(); assert(g.units[1].phase=='held' and not g.units[1].staged)
+          local m=rt:Metrics(g); assert(m.tracked==1 and m.arrived==0 and m.ready==0)
+          g.paused=false; now=31; rt:Tick(); assert(g.units[1].stage)
+          drive(a); now=32; rt:Tick(); m=rt:Metrics(g)
+          assert(m.tracked==1 and m.arrived==1 and m.ready==1)
+        ''')
+
+    def test_guard_disconnect_in_transit_keeps_orders_and_faults_group(self):
+        self.runlua('''setup(); helper=make(40,true); helper.guard=root; helper.pos={200,0,200}
+          assert(rt:Install(g,helper)); u=build(helper,101); u.pos={210,0,200}
+          now=30; rt:Tick(); now=33; rt:Tick(); assert(u.moveTo and g.units[1].stage)
+          local old=u.q[1].x; helper.guard=nil; now=34; rt:Tick()
+          assert(g.fault=='factory_or_guard_changed' and u.q[1].x==old)
+          local n=table.getn(calls); for t=35,100 do now=t; rt:Tick() end
+          assert(table.getn(calls)==n and u.q[1].x==old)
+        ''')
+
+    def test_disable_reconfigure_does_not_reclaim_old_transit_unit(self):
+        self.runlua('''setup(); a=build(root,101); now=30; rt:Tick(); assert(a.moveTo)
+          local q=a.q[1].x; action('disable'); assert(a.q[1].x==q)
+          template(root); assert(rt:Configure(1,root)); nextGroup=rt.current[1]
+          b=build(root,102); assert(table.getn(nextGroup.units)==1 and nextGroup.units[1].object==b)
+          assert(a.q[1].x==q and table.getn(root.callbacks.start)==1 and table.getn(root.callbacks.built)==1)
+        ''')
+
+    def test_root_upgrade_during_approach_preserves_candidate_order(self):
+        self.runlua('''setup(); a=build(root,101); now=30; rt:Tick(); assert(g.units[1].stage)
+          old=root; successor=make(44,true); successor.rally={50,0,50}
+          function old:IsUnitState(s) return s=='Upgrading' end
+          old:Event('start',successor); old:Event('built',successor); old.Dead=true
+          now=31; rt:Tick(); assert(g.root==successor and g.units[1].producer==successor)
+          assert(g.units[1].stage and a.q[1].x==50 and not g.fault)
+          drive(a); now=32; rt:Tick(); assert(g.units[1].staged and not g.fault)
+        ''')
+
+    def test_known_lifetime_configuration_limit_after_256_disables(self):
+        # This asserts an observed limitation, not desired functionality.
+        self.runlua('''setup(); for i=1,255 do
+            action('disable'); template(root); local result=rt:Configure(1,root)
+            assert(result.key=='m05')
+          end
+          action('disable'); template(root); result=rt:Configure(1,root)
+          assert(result.key=='m04' and table.getn(rt.groups)==256)
+          assert(table.getn(root.callbacks.start)==1 and table.getn(root.callbacks.built)==1)
+        ''')

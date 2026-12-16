@@ -226,6 +226,7 @@ local STAGE_MAX_BATCH=8
 -- authority to command any unit outside the requesting squad.
 local rallyClaims=setmetatable({}, {__mode='k'})
 local queryTick,queryCount=-1,0
+local runtimeOrdinal=0
 local MAX_RALLY_QUERIES_PER_TICK=8
 local function assemblyLog(g,event,detail)
     if (g.assemblyLogCount or 0)>=1000 then
@@ -428,7 +429,9 @@ function Methods:StageFactoryExit(g)
     if not radius then g.lastStageAttempt=tick; return end
     local safe,reason=rallySafety(g,target,radius,units)
     if not safe then
-        g.stageRetryAt=tick+30
+        -- Stagger budget contention; fixed slots mitigate but do not prove
+        -- starvation freedom for arbitrary numbers of runtime instances.
+        g.stageRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or 30)
         if not g.lastSafetyLog or tick-g.lastSafetyLog>=100 then
             g.lastSafetyLog=tick
             assemblyLog(g,'approach_wait','reason='..reason..' x='..target[1]..' z='..target[3])
@@ -460,7 +463,9 @@ function Methods:StageFactoryExit(g)
         ..' units='..tostring(size(units))..' ids='..table.concat(ids,',')..' x='..target[1]..' z='..target[3])
 end
 function Runtime.New()
+    runtimeOrdinal=runtimeOrdinal+1
     return setmetatable({groups={}, bindings={}, current={}, nextId=0, productionLocks={},
+        queryRetrySlot=math.mod(runtimeOrdinal,13)+1,
         seen=setmetatable({}, {__mode='k'})}, Methods)
 end
 function Methods:Trace(g,event,u)
@@ -1366,7 +1371,7 @@ function Methods:TickGroup(g)
     if radius then safe,reason=rallySafety(g,g.rally,radius,chosen)
     else safe,reason=false,'unknown_size' end
     if not safe then
-        g.dispatchSafetyRetryAt=tick+30
+        g.dispatchSafetyRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or 30)
         if not g.lastDispatchSafetyLog or tick-g.lastDispatchSafetyLog>=100 then
             g.lastDispatchSafetyLog=tick
             assemblyLog(g,'dispatch_wait','reason='..tostring(reason))
@@ -2203,10 +2208,10 @@ function Methods:Metrics(g)
         metrics.waitTicks=math.max(metrics.waitTicks,GetGameTick()-e.tick)
         local pool=metrics.pool[e.blueprint] or {tracked=0,arrived=0,required=g.required[e.blueprint] or 0}
         metrics.pool[e.blueprint]=pool; pool.tracked=pool.tracked+1
-        -- A held unit (departed and cleared) counts toward the arrived total.
-        -- No per-unit position test: the engine handles formation after the
-        -- group IssueFormMove.
-        if e.phase=='held' and g.rally then
+        -- Held near the factory is not arrival. Only the same staged
+        -- observation used by dispatch is counted; it still does not prove
+        -- a visual formation or distinguish a Stop near the target.
+        if e.phase=='held' and e.staged and g.rally then
             metrics.arrived=metrics.arrived+1; pool.arrived=pool.arrived+1
         end
     end
