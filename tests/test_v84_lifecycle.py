@@ -523,3 +523,13 @@ class V84ProductionLifecycleTests(production_tests.ManagerProductionTests):
           a.Dead=true; now=30; rt:Tick()
           assert(not g.production.active[a] and g.production.lost==1)
         ''')
+
+    def test_active_object_transferred_to_another_army_counts_as_lost_with_nil_dead_flag(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=1}},repeats=1}},true)
+          rt:Tick(); a=make(101,false); root:Event('start',a); handles[1].done=true
+          assert(a.Dead==nil); a.army=2; now=20; rt:Tick()
+          assert(not g.production.active[a] and g.production.lost==1 and table.getn(orders)==2)
+          assert(a.army==2 and table.getn(a.q)==0 and not g.fault)
+        ''')

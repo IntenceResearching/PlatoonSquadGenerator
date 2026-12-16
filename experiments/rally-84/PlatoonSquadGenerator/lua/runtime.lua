@@ -11,7 +11,7 @@ local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
 local function productionObjectLost(u,army)
     local ok,dead=pcall(function() return u.Dead end)
     if ok and dead==true then return true end
-    if not ok or dead~=false then return false end
+    if not ok or (dead~=false and dead~=nil) then return false end
     local known,owner=pcall(function() return u:GetArmy() end)
     return known and type(owner)=='number' and owner~=army
 end
