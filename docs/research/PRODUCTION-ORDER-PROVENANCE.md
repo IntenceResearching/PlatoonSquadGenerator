@@ -55,23 +55,42 @@ A request token is one plausible design, not an established sole solution.
 This pass checked several existing FAF/reconstructed-engine signals and found
 one internal relation worth further investigation:
 
-- **Factory task → originating command (RE evidence, not Lua API).** In the
-  [`Draiget/faf-re` reconstruction at
-  `9ac977f`](https://github.com/Draiget/faf-re/tree/9ac977fb45366896bd6cc0d47f92fa23118efee6),
+- **Factory task → originating command → built unit (RE evidence, not Lua API).**
+  In the [`Draiget/faf-re` reconstruction at `9ac977f`](https://github.com/Draiget/faf-re/tree/9ac977fb45366896bd6cc0d47f92fa23118efee6),
   [`CFactoryBuildTask`](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.h)
-  is constructed with a `CUnitCommand*` and retains it in a weak `mCommand`
-  field. Its task executes the factory build lifecycle and creates the resulting
-  unit. This is evidence that the native task layer may retain an exact command
-  association; it is not evidence that sim Lua can read the task or join that
-  pointer to a callback's `built` object. The current exposed sim API review has
-  not found a getter for the active factory task or its originating command.
-  This is a concrete alternative to investigate before proposing any new token
-  API.
-- **Guard helpers.** Public Guard methods expose current graph membership; the
-  RE task structure also has a `mRallyPointUnit` alongside `mCommand`. Neither
-  reviewed interface exposes to Lua which root order a helper's active build
-  task is executing. Whether the internal command pointer remains the same
-  across root/helper work needs source and runtime confirmation.
+  has a weak `mCommand` field; its constructor accepts a `CUnitCommand*` and
+  its build helper's focus points at the unit being built. At completion, the
+  task reads that focus unit and invokes the Lua stop-build lifecycle. This
+  establishes a plausible native task→command and task→built relationship on a
+  direct command-dispatch path. It does **not** expose the task pointer or its
+  `mCommand` to sim Lua. In the FAF 3841 Lua source snapshot and the later
+  `c22b004` snapshot, the reviewed public `Unit` API exposes `GetFocusUnit`,
+  `GetCommandQueue`, and Guard methods, but no documented active-task or
+  task-command accessor ([3841 API](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Sim/Unit.lua),
+  [later API](https://github.com/FAForever/fa/blob/c22b0048e8f6ce7672ef9f12e4dcfe01783d68ee/engine/Sim/Unit.lua)).
+  The Lua `OnStartBuild` callback does receive the exact `built` object, so the
+  builder→built edge is observable; the missing edge is built/task→originating
+  `CUnitCommand`.
+- **Guard helpers: the RE path does not carry the root command into the helper task.**
+  In the same RE snapshot, `CUnitGuardTask` can pass its own queue's command
+  pointer into `CFactoryBuildTask::Create`, but when it consumes a factory
+  build from the guarded root's queue it calls `CFactoryBuildTask::Create(this,
+  blueprint, nullptr, guardedUnit)`. The guarded queue entry is locally
+  decremented, rotated, or removed before this helper task runs. Thus the
+  helper task's `mCommand` is null in this reconstructed path; it retains a
+  guarded-root relationship through `mRallyPointUnit`, not the exact root order
+  pointer ([`CUnitGuardTask.cpp`](https://github.com/Draiget/faf-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitGuardTask.cpp#L1138-L1210)).
+  This is a substantial caveat to the lead: even if a direct factory-task
+  accessor were found, Guard assistance may require a separate join through
+  retained root task state or another signal. It is RE evidence, not a verified
+  property of the target FAF executable.
+- **Target-source comparison.** The checked FAF 3841 source snapshot (`f643861`)
+  and later Lua/API snapshot (`c22b004`) agree on the public sim `Unit` methods
+  above and on callbacks passing `(builder, built)` rather than an order object.
+  No FAF game executable or in-game probe was available in this pass, so the
+  target-client behavior remains unverified. Absence from these annotations is
+  evidence about the documented surface, not proof that no hidden/native path
+  or version-specific interface exists.
 - **Upgrade.** `OnStartBuild(self, built, order)` distinguishes the special
   `Upgrade` operation and its successor. It is useful for detecting producer
   replacement, but ordinary factory builds carry an operation kind such as
