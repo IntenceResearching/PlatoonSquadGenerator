@@ -498,6 +498,7 @@ end
 function Runtime.New()
     runtimeOrdinal=runtimeOrdinal+1
     return setmetatable({groups={}, bindings={}, current={}, nextId=0, productionLocks={},
+        possibleUpgradeLocks={}, -- retain uncertainty until explicit resolution
         retiredGroup={enabled=false}, runtimeId=runtimeOrdinal, queryRetrySlot=math.mod(runtimeOrdinal,13)+1,
         seen=setmetatable({}, {__mode='k'})}, Methods)
 end
@@ -1472,30 +1473,32 @@ function Methods:TickGroup(g)
         .. ' units=' .. tostring(size(chosen)) .. ' template=' .. tostring(g.planIndex))
     self:Advance(g)
 end
+-- The engine handle is not proof of order provenance. If the query is
+-- unavailable or fails, preserve the lock rather than infer completion.
+local function unresolvedProductionLock(lock)
+    if not lock then return false end
+    if lock.blocked~=nil then return true end
+    for _,n in pairs(lock.issued or {}) do if n>0 then return true end end
+    for _ in pairs(lock.active or {}) do return true end
+    if lock.waiting then
+        if not IsCommandDone then return true end
+        local ok,done=pcall(IsCommandDone,lock.waiting)
+        if not ok or done~=true then return true end
+    end
+    return false
+end
 -- Production has one global work slot per service tick, regardless of groups.
 -- Ledger reservations survive uncertain calls: no timer-based re-issuance.
 function Methods:StartProduction(g,nativeRepeat,resolveLock)
     local old=g.production
     local lock=self.productionLocks[g.root]
-    if lock then
-        -- Locks outlive clear/disable/re-enrolment. An unknown issue cannot
-        -- become a new deficit just because UI data was removed.
-        local unresolved=lock.blocked~=nil
-        for _,n in pairs(lock.issued) do if n>0 then unresolved=true end end
-        for _ in pairs(lock.active) do unresolved=true end
-        if lock.waiting then
-            if not IsCommandDone or not IsCommandDone(lock.waiting) then unresolved=true end
-        end
-        if unresolved then
-            -- The lock exists so an unknown native result is never re-ordered
-            -- blindly. It must still be escapable by an explicit user decision,
-            -- otherwise one aborted request disables the group for the match
-            -- (game_28266174: 11 enable attempts, 7 refusals, no recovery).
-            if not resolveLock then return Msg('production_unresolved') end
-            -- Do not discard the lock yet. Every preflight below may still
-            -- reject this attempt; only clear it when the restart commits.
-        end
+    -- A successor observed during a disabled root upgrade can inherit an
+    -- unknown order. It is quarantined independently of any lock it already
+    -- has; never overwrite another factory's existing ledger.
+    if (unresolvedProductionLock(lock) or self.possibleUpgradeLocks[g.root]) and not resolveLock then
+        return Msg('production_unresolved')
     end
+    -- An explicit resolution takes effect only after every preflight succeeds.
     if old and old.enabled then return Msg('production_busy') end
     if g.root.PSGNativeRepeat~=nil then nativeRepeat=g.root.PSGNativeRepeat end
     if nativeRepeat~=false then return Msg('production_repeat') end
@@ -1514,7 +1517,10 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
         end
     end
     for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then return Msg('invalid_plan') end end
-    if resolveLock then self.productionLocks[g.root]=nil end
+    if resolveLock then
+        self.productionLocks[g.root]=nil
+        self.possibleUpgradeLocks[g.root]=nil
+    end
     g.production={enabled=true,issued={},issuedAt={},active=setmetatable({}, {__mode='k'}),
         nativeRepeat=nativeRepeat,status='ready',issuedCalls=0}
     g.revision=g.revision+1
@@ -2128,6 +2134,23 @@ function Methods:Action(army, action, units, point, data)
     if action == 'disable' then
         if g.production then g.production.enabled=false; g.production.status='off' end
         self:UnblockAll(g)
+        -- If a root upgrade was observed while a native request remains
+        -- unresolved, conservatively quarantine its possible successor even
+        -- if completion occurs after callbacks become inactive. This records
+        -- uncertainty; it does not claim the order actually survived upgrade.
+        if unresolvedProductionLock(self.productionLocks[g.root]) then
+            local function quarantineSuccessor(candidate)
+                if candidate and not self.possibleUpgradeLocks[candidate] then
+                    self.possibleUpgradeLocks[candidate]=true
+                    assemblyLog(g,'upgrade_successor_quarantine','reason=unresolved_native_request')
+                end
+            end
+            local rec=self.bindings[g.root]
+            if rec then quarantineSuccessor(rec.upgradePending) end
+            for _,up in ipairs(g.pendingFactoryUpgrades or {}) do
+                if rawequal(up.old,g.root) then quarantineSuccessor(up.new) end
+            end
+        end
         g.enabled=false; g.units={}; g.nativeObservation=nil; g.pathChecks=nil; g.pathCursors=nil
         g.pendingFactoryUpgrades=nil; rallyClaims[g]=nil
         for _,rec in ipairs(g.factories) do

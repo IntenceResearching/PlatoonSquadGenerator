@@ -620,3 +620,25 @@ class RallyAssemblyTests(unittest.TestCase):
           now=180; rt:Tick(); assert(b.moveTo); drive(b); now=190; rt:Tick()
           assert(g.sent==1 and calls[3][1]=='patrol' and calls[3][3][1]==200)
         ''')
+
+    def test_known_unselected_member_can_be_ignored_by_dispatch_occupancy(self):
+        # Characterization of an unresolved hazard, NOT a safety pass. A real
+        # engine test must determine the physical effect of these commands.
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          a.pos={50,0,50}; b.pos={50,0,50}; extra.pos={50,0,50}
+          local reads=0; function GetUnitsInRect() reads=reads+1; return {a,b,extra} end
+          now=30; rt:Tick(); assert(reads>0 and g.sent==1 and table.getn(calls)==2)
+          for _,c in ipairs(calls) do for _,u in ipairs(c[2]) do assert(u~=extra) end end
+          assert(table.getn(g.units)==1 and g.units[1].object==extra)
+        ''')
+
+    def test_known_same_group_root_and_remote_guard_approach_concurrently(self):
+        # Characterization: this reduces waiting at the Guard factory but can
+        # result in independent native formations converging on the same rally.
+        self.runlua('''setup(); helper=make(40,true); helper.pos={200,0,200}; helper.guard=root
+          assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102); b.pos={210,0,200}
+          now=30; rt:Tick(); now=33; rt:Tick()
+          assert(g.sent==0 and a.moveTo and b.moveTo and table.getn(calls)==2)
+          assert(a.moveTo[1]==50 and a.moveTo[3]==50 and b.moveTo[1]==50 and b.moveTo[3]==50)
+          assert(g.units[1].stage and g.units[2].stage)
+        ''')
