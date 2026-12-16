@@ -521,6 +521,24 @@ function Create(metadata)
         else ShowTab('squads') end
     end)
     primary:ApplyFunction(function(c) c.psgHidden=true; c:Hide() end); primary:DisableHitTest()
+    S.blockerButton=Button(page,'select_rally_blocker',4,320,332,function()
+        if S.dirty or S.pendingSave then S.notice:SetText(T('dirty')); return end
+        local s=S.snapshot
+        local sample=s.rallyBlockers
+        local age=sample and type(s.tick)=='number' and type(sample.tick)=='number' and s.tick-sample.tick or -1
+        if s.reason~='dispatch_wait_member' or not sample or type(sample.ids)~='table'
+            or age<0 or age>30 or not sample.ids[1] then
+            S.notice:SetText(T('rally_blocker_unavailable')); return
+        end
+        local id=sample.ids[1]
+        local ok,unit=pcall(function()
+            local u=GetUnitById(id)
+            if u and not u:IsDead() and u:GetArmy()==GetFocusArmy() and u:GetEntityId()==id then return u end
+        end)
+        if not ok or not unit then S.notice:SetText(T('rally_blocker_unavailable')); return end
+        -- Explicit UI selection only; never send a sim callback or an order.
+        SelectUnits({unit}); S.notice:SetText(T('rally_blocker_selected'))
+    end)
     page=S.pages.squads
     S.editorWide=frame.Width()>=S.Layout.ScaleNumber(700)
     S.editorWidth=S.editorWide and 660 or 360
@@ -1043,6 +1061,12 @@ function Create(metadata)
             for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end
         end
         Rows(S.summary,lines)
+        local blockers=s.rallyBlockers
+        local showBlocker=s.reason=='dispatch_wait_member' and blockers and type(blockers.ids)=='table'
+            and table.getn(blockers.ids)>0 and type(s.tick)=='number' and type(blockers.tick)=='number'
+            and s.tick>=blockers.tick and s.tick-blockers.tick<=30
+        S.blockerButton:ApplyFunction(function(c) c.psgHidden=not showBlocker end)
+        if showBlocker then S.blockerButton:EnableHitTest() else S.blockerButton:DisableHitTest() end
         local rows={}
         for i,plan in ipairs(S.draft) do
             local n=0; for _,item in ipairs(plan.items or {}) do n=n+item.count end

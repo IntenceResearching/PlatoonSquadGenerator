@@ -369,6 +369,7 @@ local function rallySafety(g,target,radius,units,dispatch)
             for _,e in ipairs(g.units or {}) do members[e.object]=true end
         end
         local extraFound,friendlyFound,departingFound=false,false,false
+        local blockerIds,blockerSeen={},{}
         for _,u in ipairs(near) do
             if not members[u] then
                 local valid,friendly=pcall(function() return own(u,g.army) end)
@@ -382,7 +383,14 @@ local function rallySafety(g,target,radius,units,dispatch)
                     end)
                     if not catOk then return false,'query_unknown' end
                     if not groundMobile then
-                        if tracked[u] then extraFound=true
+                        if tracked[u] then
+                            extraFound=true
+                            -- Only our own tracked but unselected members are
+                            -- exposed, and only as a bounded observed sample.
+                            local idOk,id=pcall(function() return u:GetEntityId() end)
+                            if idOk and type(id)=='number' and id==id and id>0 and id<=2147483647 and id==math.floor(id) and not blockerSeen[id] then
+                                blockerSeen[id]=true; table.insert(blockerIds,id)
+                            end
                         elseif departingHints[u] and tick<departingHints[u].expires then departingFound=true
                         else friendlyFound=true end
                     end
@@ -390,7 +398,11 @@ local function rallySafety(g,target,radius,units,dispatch)
             end
         end
         -- The decision and its diagnostic must not depend on result ordering.
-        if extraFound then return false,'unselected_member_at_rally' end
+        if extraFound then
+            table.sort(blockerIds)
+            while size(blockerIds)>8 do table.remove(blockerIds) end
+            return false,'unselected_member_at_rally',blockerIds
+        end
         if friendlyFound then return false,'friendly_at_rally' end
         if departingFound then return false,'departing_at_rally' end
     end
@@ -1393,6 +1405,7 @@ function Methods:TickGroup(g)
     -- movement releases the unit. Sent squads are never commanded again.
 
     local kept = {}
+    local priorUnitCount=size(g.units)
     for _, e in ipairs(g.units) do
         local u = e.object
         local keep = own(u, g.army) and u:GetFractionComplete() == 1
@@ -1562,10 +1575,11 @@ function Methods:TickGroup(g)
         if keep then table.insert(kept, e) end
     end
     g.units = kept
+    if size(kept)~=priorUnitCount then g.dispatchBlockers=nil end
     logConcurrentApproaches(g,false)
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then
-        g.dispatchWaitReason=nil
+        g.dispatchWaitReason=nil; g.dispatchBlockers=nil
         local tick=GetGameTick()
         if size(g.units)>0 and (not g.lastAssemblyWait or tick-g.lastAssemblyWait>=100) then
             g.lastAssemblyWait=tick
@@ -1593,7 +1607,7 @@ function Methods:TickGroup(g)
     end
     for bp, n in pairs(g.required) do
         if (counts[bp] or 0) < n then
-            g.dispatchWaitReason=nil
+            g.dispatchWaitReason=nil; g.dispatchBlockers=nil
             g.stageNeeded=true
             local tick=GetGameTick()
             if not g.lastAssemblyWait or tick-g.lastAssemblyWait>=100 then
@@ -1608,11 +1622,13 @@ function Methods:TickGroup(g)
     local tick=GetGameTick()
     if g.dispatchSafetyRetryAt and tick<g.dispatchSafetyRetryAt then return end
     local radius=stagingRadius(chosen)
-    local safe,reason
-    if radius then safe,reason=rallySafety(g,g.rally,radius,chosen,true)
+    local safe,reason,blockers
+    if radius then safe,reason,blockers=rallySafety(g,g.rally,radius,chosen,true)
     else safe,reason=false,'unknown_size' end
     if not safe then
         g.dispatchWaitReason=reason
+        g.dispatchBlockers=reason=='unselected_member_at_rally' and blockers and size(blockers)>0
+            and {tick=tick,ids=blockers} or nil
         g.dispatchSafetyRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or reason=='departing_at_rally' and DEPARTURE_RECHECK_TICKS or 30)
         if not g.lastDispatchSafetyLog or tick-g.lastDispatchSafetyLog>=100 then
             g.lastDispatchSafetyLog=tick
@@ -1620,7 +1636,7 @@ function Methods:TickGroup(g)
         end
         return
     end
-    g.dispatchSafetyRetryAt=nil; g.dispatchWaitReason=nil
+    g.dispatchSafetyRetryAt=nil; g.dispatchWaitReason=nil; g.dispatchBlockers=nil
     assemblyLog(g,'composition_ready','units='..tostring(size(chosen)))
     -- No re-check needed: the keep loop above already released any unit whose
     -- queue was not ours. Skipping the check avoids reading the queue twice.
@@ -2627,10 +2643,16 @@ function Methods:Snapshot(army,groupId)
         out.nativeRoute.canIntercept=false
         if GetGameTick()-g.nativeObservation.observedTick>30 then out.nativeRoute.status='stale_observed' end
     end
+    if g.dispatchBlockers and GetGameTick()-g.dispatchBlockers.tick<=30 then
+        out.rallyBlockers=self:Copy(g.dispatchBlockers)
+    end
     out.diagnosticUnits={}
     for _,e in ipairs(g.units) do
-        if own(e.object,g.army) then
-            table.insert(out.diagnosticUnits,{entityId=e.object:GetEntityId(),phase=e.phase})
+        local ok,id=pcall(function()
+            if own(e.object,g.army) then return e.object:GetEntityId() end
+        end)
+        if ok and type(id)=='number' then
+            table.insert(out.diagnosticUnits,{entityId=id,phase=e.phase})
             if size(out.diagnosticUnits)>=8 then break end
         end
     end

@@ -943,3 +943,61 @@ class RallyAssemblyTests(unittest.TestCase):
           now=33; rt:Tick(); assert(table.getn(calls)==2 and table.getn(calls[2][2])==1)
           assert(members[5].moveTo and not members[6].moveTo and not g.fault)
         ''')
+
+    def test_blocked_dispatch_reports_only_observed_unselected_members(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          a.pos={50,0,50}; b.pos={50,0,50}; extra.pos={50,0,50}
+          outsider=make(900,false); outsider.q={{commandType=25}}
+          function GetUnitsInRect() return {outsider,extra,b,a,extra} end
+          now=30; rt:Tick(); local s=rt:Snapshot(1)
+          assert(s.reason=='dispatch_wait_member' and s.rallyBlockers.tick==30)
+          assert(table.getn(s.rallyBlockers.ids)==1 and s.rallyBlockers.ids[1]==103)
+          s.rallyBlockers.ids[1]=900
+          assert(rt:Snapshot(1).rallyBlockers.ids[1]==103 and outsider.q[1].commandType==25)
+          assert(table.getn(calls)==0 and g.sent==0)
+        ''')
+
+    def test_manual_blocker_move_releases_it_and_allows_dispatch(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          a.pos={50,0,50}; b.pos={50,0,50}; extra.pos={50,0,50}
+          function GetUnitsInRect(x1,z1,x2,z2)
+            local result={}; for _,u in ipairs({a,b,extra}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(result,u) end
+            end; return result
+          end
+          now=30; rt:Tick(); assert(rt:Snapshot(1).rallyBlockers.ids[1]==103)
+          -- Simulate an explicit player order, not a PSG-issued movement.
+          extra.q={{commandType=2,x=90,y=0,z=90}}; extra.pos={90,0,90}
+          now=31; rt:Tick(); assert(g.released==1 and extra.q[1].x==90 and g.sent==0)
+          assert(not rt:Snapshot(1).rallyBlockers)
+          now=60; rt:Tick(); assert(g.sent==1 and extra.q[1].x==90 and table.getn(calls)==2)
+          for _,call in ipairs(calls) do for _,u in ipairs(call[2]) do assert(u~=extra) end end
+        ''')
+
+    def test_blocker_sample_is_bounded_sorted_and_independent_of_result_order(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); all={a,b}
+          a.pos={50,0,50}; b.pos={50,0,50}
+          for i=1,12 do local u=build(root,200+i); u.pos={50,0,50}; table.insert(all,u) end
+          local reverse=false
+          function GetUnitsInRect()
+            local result={}; for i=1,table.getn(all) do
+              local j=reverse and table.getn(all)-i+1 or i; table.insert(result,all[j])
+            end; return result
+          end
+          now=30; rt:Tick(); local s=rt:Snapshot(1)
+          assert(table.getn(s.rallyBlockers.ids)==8 and s.rallyBlockers.ids[1]==201 and s.rallyBlockers.ids[8]==208)
+          reverse=true; now=60; rt:Tick(); local t=rt:Snapshot(1)
+          for i=1,8 do assert(t.rallyBlockers.ids[i]==s.rallyBlockers.ids[i]) end
+          assert(t.rallyBlockers.tick==60 and g.sent==0 and table.getn(calls)==0)
+        ''')
+
+    def test_unreadable_blocker_id_never_turns_obstacle_into_safe_area(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          a.pos={50,0,50}; b.pos={50,0,50}; extra.pos={50,0,50}
+          function GetUnitsInRect() return {a,b,extra} end
+          now=30; rt:Tick() -- establish a completed, observable block first
+          function extra:GetEntityId() error('unavailable') end
+          now=60; rt:Tick()
+          assert(g.sent==0 and not g.fault and rt:Snapshot(1).reason=='dispatch_wait_member')
+          assert(not rt:Snapshot(1).rallyBlockers and table.getn(calls)==0)
+        ''')
