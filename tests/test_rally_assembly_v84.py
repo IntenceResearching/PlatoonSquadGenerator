@@ -725,3 +725,34 @@ class RallyAssemblyTests(unittest.TestCase):
           reversed=true; now=60; rt:Tick()
           assert(g.sent==0 and g.dispatchWaitReason=='unselected_member_at_rally' and not g.fault)
         ''')
+
+    def test_parallel_approach_diagnostic_is_timed_bounded_and_does_not_reorder(self):
+        self.runlua('''setup(); helper=make(40,true); helper.pos={200,0,200}; helper.guard=root
+          assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102); b.pos={210,0,200}
+          now=30; rt:Tick(); now=33; rt:Tick(); assert(table.getn(calls)==2)
+          local function samples()
+            local count=0
+            for _,s in ipairs(logs) do
+              if string.find(s,'event=parallel_approaches',1,true) then count=count+1 end
+            end
+            return count
+          end
+          assert(samples()==1); local found=false
+          for _,s in ipairs(logs) do
+            if string.find(s,'event=parallel_approaches',1,true) and string.find(s,'tick=33',1,true)
+              and string.find(s,'attempts=1:1:',1,true) and string.find(s,',2:1:',1,true)
+              and string.find(s,'total=2',1,true) then found=true end
+          end; assert(found)
+          for t=40,250,10 do now=t; rt:Tick() end
+          assert(samples()==3 and table.getn(calls)==2 and not g.fault)
+        ''')
+
+    def test_parallel_diagnostic_stops_when_only_one_approach_remains(self):
+        self.runlua('''setup(); helper=make(40,true); helper.pos={200,0,200}; helper.guard=root
+          assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102); b.pos={210,0,200}
+          now=30; rt:Tick(); now=33; rt:Tick(); drive(a); now=40; rt:Tick()
+          for t=50,250,10 do now=t; rt:Tick() end
+          local count=0; for _,s in ipairs(logs) do
+            if string.find(s,'event=parallel_approaches',1,true) then count=count+1 end
+          end; assert(count==1 and table.getn(calls)==2 and not g.fault)
+        ''')

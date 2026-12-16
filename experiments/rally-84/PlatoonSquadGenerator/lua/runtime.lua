@@ -359,6 +359,42 @@ local function stagingRadius(units)
     if radius>30 then return nil end
     return radius -- heuristic only; not a formation-fit guarantee
 end
+-- Diagnostics only: record independently commanded portions still approaching
+-- the same rally. This is not collision detection or proof of a single shape.
+-- Sample own tracked units only; do not inspect or identify other armies.
+local function logConcurrentApproaches(g,force)
+    local tick=GetGameTick()
+    if not force and g.lastParallelDiagnostic and tick-g.lastParallelDiagnostic<100 then return end
+    local attempts,ids={},{}
+    for _,e in ipairs(g.units or {}) do
+        local stage=e.stage
+        if stage and stage.attempt then
+            local a=attempts[stage.attempt]
+            if not a then
+                a={count=0}; attempts[stage.attempt]=a; table.insert(ids,stage.attempt)
+            end
+            a.count=a.count+1
+            local ok,d=pcall(function() return math.sqrt(distance(position(e.object),stage.target)) end)
+            if ok and type(d)=='number' and d==d then
+                a.min=not a.min and d or math.min(a.min,d)
+                a.max=not a.max and d or math.max(a.max,d)
+            end
+        end
+    end
+    if size(ids)<2 then return end
+    g.lastParallelDiagnostic=tick
+    table.sort(ids)
+    local parts={}
+    for i,id in ipairs(ids) do
+        if i>8 then break end
+        local a=attempts[id]
+        local near=a.min and tostring(math.floor(a.min*10)/10) or '?'
+        local far=a.max and tostring(math.floor(a.max*10)/10) or '?'
+        table.insert(parts,tostring(id)..':'..tostring(a.count)..':'..near..':'..far)
+    end
+    assemblyLog(g,'parallel_approaches','attempts='..table.concat(parts,',')
+        ..' total='..tostring(size(ids))..' omitted='..tostring(math.max(0,size(ids)-8)))
+end
 -- Native unit path checks are bounded and spread over sim ticks. A positive
 -- result is only an indication for that unit/position, not a guarantee for a
 -- formation or for obstacles that move later. Never issue on nil/error/false.
@@ -525,6 +561,7 @@ function Methods:StageFactoryExit(g)
     end
     assemblyLog(g,'approach_issued','attempt='..tostring(attempt)..' factory='..tostring(rec.object:GetEntityId())
         ..' units='..tostring(size(units))..' ids='..table.concat(ids,',')..' x='..target[1]..' z='..target[3])
+    logConcurrentApproaches(g,true)
 end
 function Runtime.New()
     runtimeOrdinal=runtimeOrdinal+1
@@ -1411,6 +1448,7 @@ function Methods:TickGroup(g)
         if keep then table.insert(kept, e) end
     end
     g.units = kept
+    logConcurrentApproaches(g,false)
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then
         g.dispatchWaitReason=nil
