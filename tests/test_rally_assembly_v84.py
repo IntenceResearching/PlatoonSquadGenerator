@@ -621,15 +621,29 @@ class RallyAssemblyTests(unittest.TestCase):
           assert(g.sent==1 and calls[3][1]=='patrol' and calls[3][3][1]==200)
         ''')
 
-    def test_known_unselected_member_can_be_ignored_by_dispatch_occupancy(self):
-        # Characterization of an unresolved hazard, NOT a safety pass. A real
-        # engine test must determine the physical effect of these commands.
+    def test_unselected_member_blocks_dispatch_until_it_moves_on_its_own(self):
         self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
           a.pos={50,0,50}; b.pos={50,0,50}; extra.pos={50,0,50}
-          local reads=0; function GetUnitsInRect() reads=reads+1; return {a,b,extra} end
-          now=30; rt:Tick(); assert(reads>0 and g.sent==1 and table.getn(calls)==2)
+          reads=0; function GetUnitsInRect(x1,z1,x2,z2)
+            reads=reads+1; local nearby={}
+            for _,u in ipairs({a,b,extra}) do
+              if u.pos[1]>=x1 and u.pos[1]<=x2 and u.pos[3]>=z1 and u.pos[3]<=z2 then table.insert(nearby,u) end
+            end; return nearby
+          end
+          now=30; rt:Tick(); assert(reads==1 and g.sent==0 and table.getn(calls)==0)
+          assert(rt:Snapshot(1).reason=='dispatch_wait_member')
+          local found=false; for _,s in ipairs(logs) do
+            if string.find(s,'event=dispatch_wait',1,true) and string.find(s,'reason=unselected_member_at_rally',1,true) then found=true end
+          end; assert(found)
+          local extraClears=0; for _,u in ipairs(cleared) do if u==extra then extraClears=extraClears+1 end end
+          for t=31,59 do now=t; rt:Tick() end; assert(reads==1 and g.sent==0)
+          -- External motion only: no command is issued to the extra unit.
+          extra.pos={70,0,50}; now=60; rt:Tick()
+          assert(g.sent==1 and table.getn(calls)==2 and not g.fault)
+          assert(rt:Snapshot(1).reason~='dispatch_wait_member')
           for _,c in ipairs(calls) do for _,u in ipairs(c[2]) do assert(u~=extra) end end
-          assert(table.getn(g.units)==1 and g.units[1].object==extra)
+          local after=0; for _,u in ipairs(cleared) do if u==extra then after=after+1 end end
+          assert(after==extraClears and table.getn(g.units)==1 and g.units[1].object==extra)
         ''')
 
     def test_known_same_group_root_and_remote_guard_approach_concurrently(self):
@@ -641,4 +655,73 @@ class RallyAssemblyTests(unittest.TestCase):
           assert(g.sent==0 and a.moveTo and b.moveTo and table.getn(calls)==2)
           assert(a.moveTo[1]==50 and a.moveTo[3]==50 and b.moveTo[1]==50 and b.moveTo[3]==50)
           assert(g.units[1].stage and g.units[2].stage)
+        ''')
+
+    def test_simultaneous_extra_waits_for_next_squad_without_overfill_approach(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          now=30; rt:Tick(); assert(table.getn(calls)==1 and table.getn(calls[1][2])==2)
+          assert(calls[1][2][1]==a and calls[1][2][2]==b and not extra.moveTo)
+          assert(g.units[1].stage and g.units[2].stage and not g.units[3].stage)
+          drive(a); drive(b); now=40; rt:Tick(); assert(g.sent==1 and not extra.moveTo)
+          now=50; rt:Tick(); assert(extra.moveTo and extra.moveTo[1]==50 and table.getn(g.units)==1)
+          assert(not g.fault)
+        ''')
+
+    def test_approach_reserves_requirements_across_root_and_guard(self):
+        self.runlua('''setup(); helper=make(40,true); helper.guard=root; helper.pos={200,0,200}
+          assert(rt:Install(g,helper)); a=build(root,101); b=build(helper,102); b.pos={210,0,200}
+          extra=build(helper,103); extra.pos={210,0,200}
+          now=30; rt:Tick(); now=33; rt:Tick()
+          assert(a.moveTo and b.moveTo and not extra.moveTo and table.getn(calls)==2)
+          assert(table.getn(calls[1][2])==1 and table.getn(calls[2][2])==1)
+          drive(a); drive(b); now=34; rt:Tick(); assert(g.sent==1 and not extra.moveTo)
+          now=40; rt:Tick(); now=43; rt:Tick(); assert(extra.moveTo and not g.fault)
+        ''')
+
+    def test_approach_reserves_exact_blueprint_deficits(self):
+        self.runlua('''setup(); rt:SavePlans(g,{{items={{blueprint='tank',count=1},{blueprint='scout',count=1}},repeats=1}},true)
+          a=build(root,101,'tank'); extra=build(root,102,'tank'); scout=build(root,103,'scout')
+          now=30; rt:Tick(); assert(table.getn(calls)==1 and table.getn(calls[1][2])==2)
+          assert(calls[1][2][1]==a and calls[1][2][2]==scout and not extra.moveTo)
+          drive(a); drive(scout); now=40; rt:Tick(); assert(g.sent==1 and not g.fault)
+        ''')
+
+    def test_dead_inflight_member_frees_approach_deficit_without_reissue(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); replacement=build(root,103)
+          now=30; rt:Tick(); assert(table.getn(calls)==1 and table.getn(calls[1][2])==2)
+          a.Dead=true; now=40; rt:Tick()
+          assert(replacement.moveTo and table.getn(calls)==2 and table.getn(calls[2][2])==1)
+          assert(calls[2][2][1]==replacement and not g.fault)
+          drive(b); drive(replacement); now=50; rt:Tick(); assert(g.sent==1)
+        ''')
+
+    def test_all_dispatch_wait_reasons_have_localized_text(self):
+        path=Path(__file__).resolve().parents[1] / 'experiments/rally-84/PlatoonSquadGenerator/lua/localization.lua'
+        language=self.lua.execute(path.read_text(encoding='utf-8'))
+        keys=('member','friendly','assembly','budget','unknown','crowded','bounds','size')
+        for lang in ('ru','en'):
+            for key in keys:
+                text=language[lang]['dispatch_wait_'+key]
+                self.assertTrue(isinstance(text,str) and len(text)>5,(lang,key))
+
+    def test_crowded_rally_waits_without_unbounded_lua_object_reads(self):
+        self.runlua('''setup(); obstacle=make(900,false); inspected=0
+          function obstacle:GetArmy() inspected=inspected+1; return 1 end
+          function GetUnitsInRect() local result={}; for i=1,257 do result[i]=obstacle end; return result end
+          a=build(root,101); b=build(root,102); a.pos={50,0,50}; b.pos={50,0,50}
+          now=30; rt:Tick(); assert(g.sent==0 and not g.fault and inspected==0)
+          assert(rt:Snapshot(1).reason=='dispatch_wait_crowded')
+          assert(table.getn(calls)==0)
+        ''')
+
+    def test_dispatch_wait_reason_is_independent_of_query_result_order(self):
+        self.runlua('''setup(); a=build(root,101); b=build(root,102); extra=build(root,103)
+          a.pos={50,0,50}; b.pos={50,0,50}; extra.pos={50,0,50}
+          outsider=make(900,false); reversed=false
+          function GetUnitsInRect()
+            if reversed then return {outsider,extra,a,b} else return {a,b,extra,outsider} end
+          end
+          now=30; rt:Tick(); assert(g.sent==0 and g.dispatchWaitReason=='unselected_member_at_rally')
+          reversed=true; now=60; rt:Tick()
+          assert(g.sent==0 and g.dispatchWaitReason=='unselected_member_at_rally' and not g.fault)
         ''')

@@ -228,6 +228,7 @@ local rallyClaims=setmetatable({}, {__mode='k'})
 local queryTick,queryCount=-1,0
 local runtimeOrdinal=0
 local MAX_RALLY_QUERIES_PER_TICK=8
+local MAX_RALLY_RESULT_UNITS=256
 local function assemblyLog(g,event,detail)
     if (g.assemblyLogCount or 0)>=1000 then
         if not g.assemblyLogCapped then
@@ -250,7 +251,7 @@ local function claimActive(group)
     for _,e in ipairs(group.units or {}) do if e.stage then return true end end
     return false
 end
-local function rallySafety(g,target,radius,units)
+local function rallySafety(g,target,radius,units,dispatch)
     -- Screen the estimated radius against the physical and current playable
     -- rectangles for both approach and preassembled dispatch. The estimate is
     -- not a proof of the engine's eventual formation extent.
@@ -292,8 +293,21 @@ local function rallySafety(g,target,radius,units)
     local ok,near=pcall(function() return GetUnitsInRect(target[1]-margin,target[3]-margin,target[1]+margin,target[3]+margin) end)
     if not ok or (near~=nil and type(near)~='table') then return false,'query_unknown' end
     if near then
-        local members={}
-        for _,e in ipairs(g.units or {}) do members[e.object]=true end
+        -- Do not perform unbounded Lua work on a crowded result. This does
+        -- not bound the native query's own work or prove anything about nil.
+        if size(near)>MAX_RALLY_RESULT_UNITS then return false,'query_crowded' end
+        local members,tracked={},{}
+        if dispatch then
+            -- At departure only the selected squad travels. Other tracked
+            -- units remain physical obstacles and must not be silently ignored.
+            for _,u in ipairs(units) do members[u]=true end
+            for _,e in ipairs(g.units or {}) do tracked[e.object]=true end
+        else
+            -- A partial squad converges gradually; treating its already
+            -- arrived members as outsiders would prevent any further approach.
+            for _,e in ipairs(g.units or {}) do members[e.object]=true end
+        end
+        local extraFound,friendlyFound=false,false
         for _,u in ipairs(near) do
             if not members[u] then
                 local valid,friendly=pcall(function() return own(u,g.army) end)
@@ -306,10 +320,15 @@ local function rallySafety(g,target,radius,units)
                             and not EntityCategoryContains(categories.FACTORY,u)
                     end)
                     if not catOk then return false,'query_unknown' end
-                    if not groundMobile then return false,'friendly_at_rally' end
+                    if not groundMobile then
+                        if tracked[u] then extraFound=true else friendlyFound=true end
+                    end
                 end
             end
         end
+        -- The decision and its diagnostic must not depend on result ordering.
+        if extraFound then return false,'unselected_member_at_rally' end
+        if friendlyFound then return false,'friendly_at_rally' end
     end
     return true,airOnly
 end
@@ -427,11 +446,23 @@ function Methods:StageFactoryExit(g)
     g.stageCursor=math.mod(g.stageCursor or 0,size(g.factories))+1
     local rec=g.factories[g.stageCursor]
     local units,entries={},{}
+    -- Reserve the current composition across *all* producers. Otherwise
+    -- simultaneously produced extras can receive approaches even though the
+    -- current squad already has enough arrived/in-flight members. This does
+    -- not prevent the engine's inherited rally orders from moving an extra.
+    local needed={}
+    for bp,n in pairs(g.required) do needed[bp]=n end
+    for _,e in ipairs(g.units) do
+        if needed[e.blueprint] and (e.staged or e.stage) then
+            needed[e.blueprint]=math.max(0,needed[e.blueprint]-1)
+        end
+    end
     for _,e in ipairs(g.units) do
         if e.phase=='held' and not e.staged and not e.stage
             and rawequal(e.producer,rec.object) and e.heldTick
-            and g.required[e.blueprint] and size(queue(e.object))==0 then
+            and (needed[e.blueprint] or 0)>0 and size(queue(e.object))==0 then
             table.insert(units,e.object); table.insert(entries,e)
+            needed[e.blueprint]=needed[e.blueprint]-1
             if size(units)>=STAGE_MAX_BATCH then break end
         end
     end
@@ -1268,7 +1299,7 @@ function Methods:TickGroup(g)
                         -- unit never became idle at all). Release it so the
                         -- budget is not silently stalled, and log the result.
                         keep = false; g.released = g.released + 1
-                        if g.production and g.production.enabled then g.production.blocked = 'candidate_stuck_exit' end
+                        if g.production and g.production.enabled and not g.production.blocked then g.production.blocked = 'candidate_stuck_exit' end
                         self:Trace(g,'exit_stuck_released',u)
                         LOG('[PSG_PLAYTEST] group=' .. tostring(g.id) .. ' event=exit_stuck_released'
                             .. ' unit=' .. tostring(u:GetEntityId())
@@ -1293,7 +1324,11 @@ function Methods:TickGroup(g)
                     and not isOurNudgeMove(q, e.exitNudge and e.exitNudge.pos))
             if keep and foreign then
                 keep = false; g.released = g.released + 1
-                if g.production and g.production.enabled then g.production.blocked = 'candidate_released' end
+                if g.production and g.production.enabled and not g.production.blocked then
+                    -- An observed different command is stronger evidence than
+                    -- an empty queue, which could be Stop or failed pathing.
+                    g.production.blocked = size(q)>0 and 'candidate_foreign_release' or 'candidate_released'
+                end
                 assemblyLog(g,'manual_or_foreign_release','unit='..tostring(u:GetEntityId()))
                 self:Trace(g,'external_queue_released',u)
                 -- Diagnostic: log what command triggered the release, so a
@@ -1324,7 +1359,7 @@ function Methods:TickGroup(g)
                         -- Empty queue away from the destination could be Stop or
                         -- failed pathing. Never reissue or take over this unit.
                         keep=false; g.released=g.released+1
-                        if g.production and g.production.enabled then g.production.blocked='candidate_released' end
+                        if g.production and g.production.enabled and not g.production.blocked then g.production.blocked='candidate_released' end
                         assemblyLog(g,'approach_ambiguous_stop','unit='..tostring(u:GetEntityId()))
                         self:Trace(g,'stage_stopped_released',u)
                     end
@@ -1336,7 +1371,7 @@ function Methods:TickGroup(g)
                     end
                     if tick-e.stage.progressAt>STAGE_TIMEOUT or tick-e.stage.started>STAGE_HARD_TIMEOUT then
                         keep=false; g.released=g.released+1
-                        if g.production and g.production.enabled then g.production.blocked='candidate_timeout' end
+                        if g.production and g.production.enabled and not g.production.blocked then g.production.blocked='candidate_timeout' end
                         assemblyLog(g,'approach_timeout','unit='..tostring(u:GetEntityId()))
                         self:Trace(g,'stage_timeout_released',u)
                     end
@@ -1350,7 +1385,7 @@ function Methods:TickGroup(g)
                 local limit=math.max(20,(e.arrivalRadius or 5)+10)
                 if distance(position(u),g.rally)>limit*limit then
                     keep=false; g.released=g.released+1
-                    if g.production and g.production.enabled then g.production.blocked='candidate_released' end
+                    if g.production and g.production.enabled and not g.production.blocked then g.production.blocked='candidate_released' end
                     assemblyLog(g,'displaced_release','unit='..tostring(u:GetEntityId()))
                 end
             end
@@ -1378,6 +1413,7 @@ function Methods:TickGroup(g)
     g.units = kept
     local route=self:Route(g)
     if g.paused or not g.rally or size(route)==0 or size(g.template)==0 then
+        g.dispatchWaitReason=nil
         local tick=GetGameTick()
         if size(g.units)>0 and (not g.lastAssemblyWait or tick-g.lastAssemblyWait>=100) then
             g.lastAssemblyWait=tick
@@ -1405,6 +1441,7 @@ function Methods:TickGroup(g)
     end
     for bp, n in pairs(g.required) do
         if (counts[bp] or 0) < n then
+            g.dispatchWaitReason=nil
             g.stageNeeded=true
             local tick=GetGameTick()
             if not g.lastAssemblyWait or tick-g.lastAssemblyWait>=100 then
@@ -1420,9 +1457,10 @@ function Methods:TickGroup(g)
     if g.dispatchSafetyRetryAt and tick<g.dispatchSafetyRetryAt then return end
     local radius=stagingRadius(chosen)
     local safe,reason
-    if radius then safe,reason=rallySafety(g,g.rally,radius,chosen)
+    if radius then safe,reason=rallySafety(g,g.rally,radius,chosen,true)
     else safe,reason=false,'unknown_size' end
     if not safe then
+        g.dispatchWaitReason=reason
         g.dispatchSafetyRetryAt=tick+(reason=='query_budget' and self.queryRetrySlot or 30)
         if not g.lastDispatchSafetyLog or tick-g.lastDispatchSafetyLog>=100 then
             g.lastDispatchSafetyLog=tick
@@ -1430,7 +1468,7 @@ function Methods:TickGroup(g)
         end
         return
     end
-    g.dispatchSafetyRetryAt=nil
+    g.dispatchSafetyRetryAt=nil; g.dispatchWaitReason=nil
     assemblyLog(g,'composition_ready','units='..tostring(size(chosen)))
     -- No re-check needed: the keep loop above already released any unit whose
     -- queue was not ours. Skipping the check avoids reading the queue twice.
@@ -1608,6 +1646,42 @@ function Methods:ProductionTick(g)
     elseif p.blocked=='queue_conflict' or p.blocked=='queue_unknown' or p.blocked=='queue_budget' then
         -- The queue may simply have drained; the check below re-runs safely.
         p.blocked=nil; p.status='ready'
+    elseif p.blocked=='candidate_foreign_release' then
+        -- A released member is no longer part of this squad, but a native
+        -- order still in flight must not be mistaken for a deficit. Resume
+        -- only once the current ledger has no issued or active commitments
+        -- and any native handle is positively observed complete.
+        local outstanding=false
+        for _,n in pairs(p.issued) do if n>0 then outstanding=true end end
+        for unit in pairs(p.active) do
+            if own(unit,g.army) then outstanding=true
+            else p.active[unit]=nil; p.lost=(p.lost or 0)+1 end
+        end
+        if p.waiting and IsCommandDone then
+            local ok,done=pcall(IsCommandDone,p.waiting)
+            if ok and done==true then
+                p.waiting=nil
+                for bp,n in pairs(p.issued) do
+                    if n>0 then
+                        p.unmatchedAt=p.unmatchedAt or {}
+                        if not p.unmatchedAt[bp] then p.unmatchedAt[bp]=GetGameTick() end
+                    end
+                end
+            end
+        end
+        local issuedPending,expired=false,true
+        for bp,n in pairs(p.issued) do
+            if n>0 then
+                issuedPending=true
+                local since=p.unmatchedAt and p.unmatchedAt[bp]
+                if not since or GetGameTick()-since<UNMATCHED_GRACE_TICKS then expired=false end
+            end
+        end
+        if issuedPending and expired then
+            p.blocked='unknown_result'; p.status='unknown_result'
+        elseif not outstanding and not p.waiting then
+            self:ClearProductionBlock(g,'candidate_foreign_release')
+        end
     elseif p.blocked=='unknown_result' then
         -- The latch stops RE-ORDERING an unknown native request. That protection
         -- is only needed while the outcome is still ambiguous. Once every issued
@@ -1668,7 +1742,20 @@ function Methods:ProductionTick(g)
         end
     end
     if p.waiting then
-        if not IsCommandDone(p.waiting) then
+        -- A failed or malformed native observation is not a reason to fault
+        -- the whole group or to discard/reissue the existing request. Retry
+        -- only the observation on a later service tick.
+        local observed,done=pcall(IsCommandDone,p.waiting)
+        if not observed or type(done)~='boolean' then
+            p.status='waiting_handle_unknown'
+            local tick=GetGameTick()
+            if not p.lastHandleUnknownLog or tick-p.lastHandleUnknownLog>=100 then
+                p.lastHandleUnknownLog=tick
+                assemblyLog(g,'production_wait','reason=handle_observation_unknown')
+            end
+            return
+        end
+        if not done then
             -- IsCommandDone is engine state we do not control. If it never flips,
             -- production would wait forever with no visible cause (this is the
             -- only silent stall left in the loop). Bound it.
@@ -2082,7 +2169,7 @@ function Methods:Action(army, action, units, point, data)
             -- them. Locks on issued/active/waiting stay, and so do verdicts
             -- about an unknown native result.
             local verdict=addressed.production.blocked
-            if verdict=='candidate_timeout' or verdict=='candidate_released'
+            if verdict=='candidate_timeout' or verdict=='candidate_released' or verdict=='candidate_foreign_release'
                 or verdict=='rally_changed' or verdict=='plan_changed'
                 or verdict=='build_cancelled' or verdict=='unattributed_build' then
                 addressed.production.blocked=nil
@@ -2299,6 +2386,13 @@ function Methods:Action(army, action, units, point, data)
     end
     return Msg('m30')
 end
+local DISPATCH_WAIT_STATUS={
+    unselected_member_at_rally='dispatch_wait_member', friendly_at_rally='dispatch_wait_friendly',
+    other_assembly='dispatch_wait_assembly', query_budget='dispatch_wait_budget',
+    query_unknown='dispatch_wait_unknown', bounds_unknown='dispatch_wait_unknown',
+    query_crowded='dispatch_wait_crowded',
+    outside_playable='dispatch_wait_bounds', unknown_size='dispatch_wait_size',
+}
 function Methods:Metrics(g)
     local metrics={}; metrics.radius=self:Radius(g)
     metrics.total=0; metrics.arrived=0; metrics.ready=0; metrics.missing={}; metrics.waitTicks=0; metrics.tracked=size(g.units); metrics.pool={}
@@ -2321,7 +2415,7 @@ function Methods:Metrics(g)
         if pool.arrived<t.count then table.insert(metrics.missing,{blueprint=t.blueprint,count=t.count-pool.arrived}) end
         table.insert(metrics.items,{blueprint=t.blueprint,count=pool.tracked,required=t.count,ready=pool.arrived})
     end
-    metrics.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or 'dispatch_ready'
+    metrics.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or DISPATCH_WAIT_STATUS[g.dispatchWaitReason] or 'dispatch_ready'
     return metrics
 end
 function Methods:Snapshot(army,groupId)
@@ -2383,7 +2477,7 @@ function Methods:Snapshot(army,groupId)
             for _,item in ipairs(live) do if g.required[item.blueprint]~=item.count then out.queueDiff=true end end
         end
     end
-    out.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or out.ready<out.total and 'waiting_units' or 'dispatch_ready'
+    out.reason=metrics.reason
     return out
 end
 function Methods:Groups(army)

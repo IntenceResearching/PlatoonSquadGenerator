@@ -112,3 +112,116 @@ class V84ProductionLifecycleTests(production_tests.ManagerProductionTests):
           successor=nil; collectgarbage('collect'); collectgarbage('collect')
           assert(weak[1] and rt.possibleUpgradeLocks[weak[1]])
         ''')
+
+    def test_known_dead_member_refills_only_deficit_while_other_member_is_approaching(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); assert(table.getn(orders)==1 and orders[1].count==2)
+          a=build(root,101); b=build(root,102); handles[1].done=true
+          now=30; rt:Tick(); assert(a.moveTo and b.moveTo and table.getn(calls)==1)
+          a.Dead=true; now=40; rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==1)
+          assert(table.getn(calls)==1 and b.moveTo and not g.fault)
+          for t=50,300,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==2 and table.getn(calls)==1)
+        ''')
+
+    def test_failed_handle_observation_waits_and_recovers_without_duplicate_order(self):
+        for result in ("error('native read failure')", 'return nil', "return 'bad'"):
+            with self.subTest(result=result):
+                self.setUp(); self.prepare()
+                self.runlua("rt:Tick(); assert(table.getn(orders)==1 and g.production.waiting)")
+                self.runlua("function IsCommandDone(handle) " + result + " end")
+                self.runlua('''for t=10,200,10 do now=t; rt:Tick() end
+                  assert(not g.fault and g.production.status=='waiting_handle_unknown')
+                  assert(g.production.waiting and g.production.issued.tank==2 and table.getn(orders)==1)
+                  local count=0; for _,s in ipairs(logs) do
+                    if string.find(s,'event=production_wait',1,true) and string.find(s,'handle_observation_unknown',1,true) then count=count+1 end
+                  end; assert(count==2)
+                  function IsCommandDone(handle) return handle.done end
+                  a=build(root,101); b=build(root,102); handles[1].done=true
+                  now=210; rt:Tick()
+                  assert(not g.fault and table.getn(orders)==2 and orders[2].bp=='scout')
+                ''')
+
+    def test_player_released_member_is_refilled_when_all_requests_are_accounted_for(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); a=build(root,101); b=build(root,102); handles[1].done=true
+          now=30; rt:Tick(); assert(a.moveTo and b.moveTo and table.getn(orders)==1)
+          a.q={{commandType=10,x=333,z=333}}; now=40; rt:Tick()
+          assert(a.q[1].commandType==10 and a.q[1].x==333 and g.released==1)
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==1)
+          for t=50,300,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==2 and a.q[1].x==333 and not g.fault)
+        ''')
+
+    def test_release_does_not_duplicate_still_unaccounted_request(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); a=build(root,101); handles[1].done=true
+          now=30; rt:Tick(); assert(a.moveTo and g.production.issued.tank==1)
+          a.q={{commandType=10,x=333,z=333}}; now=40; rt:Tick()
+          assert(g.released==1 and table.getn(orders)==1 and g.production.issued.tank==1)
+          b=build(root,102); now=50; rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].count==1 and orders[2].bp=='tank')
+          assert(a.q[1].x==333 and not g.fault)
+        ''')
+
+    def test_player_release_does_not_overwrite_unknown_native_result(self):
+        self.prepare()
+        self.runlua('''
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.blocked=='unknown_result')
+          a=build(root,101); now=30; rt:Tick(); assert(a.moveTo)
+          a.q={{commandType=10,x=333,z=333}}; now=40; rt:Tick()
+          assert(g.production.blocked=='unknown_result' and table.getn(orders)==1 and a.q[1].x==333)
+        ''')
+
+    def test_released_member_with_missing_native_start_becomes_unknown_not_duplicate(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); a=build(root,101); handles[1].done=true
+          now=30; rt:Tick(); assert(a.moveTo and g.production.issued.tank==1)
+          a.q={{commandType=10,x=333,z=333}}; now=40; rt:Tick()
+          assert(g.production.issued.tank==1 and table.getn(orders)==1)
+          for t=50,700,10 do now=t; rt:Tick() end
+          assert(g.production.blocked=='unknown_result' and table.getn(orders)==1)
+          assert(a.q[1].x==333 and not g.fault)
+        ''')
+
+    def test_released_member_recovers_after_other_active_build_dies(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); a=build(root,101); b=make(102,false); root:Event('start',b)
+          assert(g.production.active[b]=='tank' and g.production.issued.tank==0)
+          handles[1].done=true; now=30; rt:Tick(); assert(a.moveTo)
+          b.Dead=true; a.q={{commandType=10,x=333,z=333}}; now=40; rt:Tick()
+          assert(not g.production.active[b] and g.production.lost==1)
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==2)
+          assert(a.q[1].x==333 and not g.fault)
+        ''')
+
+    def test_handle_observation_unknown_status_is_localized(self):
+        source = Path(__file__).resolve().parents[1] / 'experiments/rally-84/PlatoonSquadGenerator/lua/localization.lua'
+        localization = self.lua.execute(source.read_text(encoding='utf-8'))
+        for lang in ('ru', 'en'):
+            self.assertTrue(localization[lang]['prod_waiting_handle_unknown'])
+            self.assertTrue(localization[lang]['prod_candidate_foreign_release'])
+
+    def test_ambiguous_stop_does_not_auto_reorder_as_confirmed_foreign_command(self):
+        self.prepare()
+        self.runlua('''
+          rt:SavePlans(g,{{items={{blueprint='tank',count=2}},repeats=1}},true)
+          rt:Tick(); a=build(root,101); b=build(root,102); handles[1].done=true
+          now=30; rt:Tick(); assert(a.moveTo and b.moveTo and table.getn(orders)==1)
+          a.q={}; now=40; rt:Tick()
+          assert(g.released==1 and g.production.blocked=='candidate_released')
+          for t=50,300,10 do now=t; rt:Tick() end
+          assert(table.getn(orders)==1 and not g.fault)
+        ''')
