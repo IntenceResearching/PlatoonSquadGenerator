@@ -373,7 +373,9 @@ function Create(metadata)
     S.L=import(metadata.location .. '/lua/localization.lua').GetLocalization(); S.language=__language or 'us'
     S.routeDiagnostics=import(metadata.location .. '/lua/route_diagnostics.lua').GetRouteDiagnostics()
     S.Tooltip=import('/lua/ui/game/tooltip.lua')
-    InstallOrderHint()
+    -- Isolated: a failure in the optional hook must never stop the panel or its button.
+    local okHint,errHint=pcall(InstallOrderHint)
+    if not okHint then WARN('[PSG_PLAYTEST] order_hint_install_failed: ' .. tostring(errHint)) end
     S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
     S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
     S.Dragger=import('/lua/maui/dragger.lua').Dragger
