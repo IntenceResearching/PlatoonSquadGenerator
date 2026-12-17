@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Что сделано\n- Добавлен `research/FAF-SIM-PRODUCTION-ORDERING.md` с закреплёнными SHA-ссылками на FAF и FA-Binary-Patches.\n- Описаны `IssueBuildFactory` / `IssueToUnitBuildFactory`, очередь и callbacks, repeat, Guard-помощники/тиры, отсутствие безопасной селективной отмены, ledger и bounded reconciliation.\n- Добавлены псевдокод и сценарии будущих нативных проверок.\n\n## Границы доказательств\nРабочий код мода не менялся. Новый игровой прогон не выполнялся; mock-тесты не представлены как доказательство. В отчёте отделены API-аннотации, видимый Lua, существующие игровые наблюдения и неизвестная нативная семантика. В частности, сохранение ручной очереди при выдаче, включение новых заявок в active repeat и распределение заказов по Guard-помощникам требуют настоящего FAF-прогона.",
+  "headRefName": "arena/dc6cd27a-platoonsquadgenerator",
+  "headRefOid": "4f6ba40ccd30b59978949563f8f325dc6948a223",
+  "isDraft": false,
+  "number": 14,
+  "title": "Исследовать безопасную постановку заказов в FAF sim",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/14"
+}

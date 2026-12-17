@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Summary\n- Document the Lua factory build/rolloff path and the independently reconstructed engine inheritance path, with SHA-pinned sources.\n- Separate confirmed source observations from unverified engine hypotheses and explain why queue blocking or clearing is unsafe under the requested constraints.\n- Describe land, air, naval and Guard cases, risks, and a read-only in-game validation plan.\n\n## Verification\n- Documentation only; no gameplay code changed.\n- `git diff --check` passed.\n- FAF was not run; no mock tests are presented as native verification.",
+  "headRefName": "arena/cf7eae13-platoonsquadgenerator",
+  "headRefOid": "f408cdd2f7efb140ffc595948a9411d0711ce3fc",
+  "isDraft": false,
+  "number": 19,
+  "title": "Research FAF factory rally and inherited patrol hold",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/19"
+}

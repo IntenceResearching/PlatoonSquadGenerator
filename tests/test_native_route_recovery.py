@@ -27,9 +27,9 @@ class NativeRouteRecoveryTests(unittest.TestCase):
 
     def inherited(self, **kw):
         # Observed shape: [build, build, move-off to rally, patrol rally, patrol A, patrol B]
-        # Set BOTH the factory queue and the unit queues: in the real game the
-        # factory's command queue contains the patrol commands, and built units
-        # inherit them. FactoryRoute(g) reads the factory queue directly.
+        # Model both factory and inherited unit queues with a patrol tail.
+        # FactoryRoute(g) reads the live factory queue first; a real FAF sim
+        # queue may be empty even when UI or unit queues expose a route.
         self.runlua('''root.q={
             {commandType=7,blueprintId='tank'},{commandType=7,blueprintId='tank'},
             {commandType=2,x=50,y=0,z=50},
@@ -56,6 +56,17 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.ev('rt:Route(g)[2].position[1]'), 238)
         self.assertEqual(self.ev('rt:Route(g)[3].position[1]'), 234)
 
+    def test_sim_queue_preserves_height_and_falls_back_to_surface(self):
+        self.no_editor_route()
+        self.runlua("""
+          function GetTerrainHeight(x,z) return 25 end
+          function GetSurfaceHeight(x,z) return 30 end
+          root.q={{commandType=16,x=50,y=41,z=50},
+                  {commandType=16,x=100,z=100}}
+          recovered=rt:Route(g)
+          assert(recovered[1].position[2]==41 and recovered[2].position[2]==30)
+        """)
+
     def test_no_route_is_not_the_reported_reason_when_native_route_exists(self):
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
@@ -67,9 +78,18 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
-        self.runlua('now=30; rt:Tick()')
+        self.runlua('''now=30; rt:Tick()
+          if g.sent==0 then
+            assert(a.moveTo and b.moveTo and table.getn(calls)==1)
+            assert(calls[1][1]=='move' and calls[1][3][1]==50 and calls[1][3][3]==50)
+            now=31; rt:Tick(); assert(g.sent==0 and table.getn(calls)==1)
+            drive(a); drive(b); now=34; rt:Tick()
+          end
+          assert(g.sent==1 and not g.fault and table.getn(g.units)==0)
+          for _,c in ipairs(calls) do assert(table.getn(c[2])==2 and c[2][1]==a and c[2][2]==b) end''')
         self.assertEqual(self.ev('g.sent'), 1)
-        # Route comes from the inherited Patrol tail, not from a mod-drawn route.
+        # The live factory queue contains the native Patrol tail; it is not a
+        # mod-drawn route. Both queues happen to contain the same tail here.
         # Dispatch: 1 group FormMove to rally + 3 patrol steps (rally, A, B).
         # The first patrol entry is the rally point -- preserved, not removed,
         # because removing it would change the patrol cycle.
@@ -80,6 +100,10 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.ev('%s[2][3][1]' % dc), 50)
         self.assertEqual(self.ev('%s[3][1]' % dc), 'patrol')
         self.assertEqual(self.ev('%s[3][3][1]' % dc), 238)
+        self.assertEqual(self.ev('%s[3][3][3]' % dc), 110)
+        self.assertEqual(self.ev('%s[4][1]' % dc), 'patrol')
+        self.assertEqual(self.ev('%s[4][3][1]' % dc), 234)
+        self.assertEqual(self.ev('%s[4][3][3]' % dc), 181)
 
     def test_command_queue_is_never_blocked_during_assembly(self):
         # game_28266423: a block applied before the engine issues the move-off
@@ -93,41 +117,61 @@ class NativeRouteRecoveryTests(unittest.TestCase):
         self.assertEqual(self.ev('g.released'), 0)
 
     def test_arrival_is_latched_once_the_unit_is_on_its_slot(self):
-        # Arrival is a latch on the unit's OWN slot, not a live radius check:
-        # once counted a unit stays counted even if it drifts afterwards.
+        # v84 latches observed arrival across small local drift; a severe
+        # displacement is separately tested as release, not a permanent latch.
         self.no_editor_route()
         self.runlua('a=build(root,101); b=build(root,102)')
         self.inherited()
-        self.runlua('now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()')
-        self.assertEqual(self.ev('g.sent'), 1)
-        # Both units were counted before the dispatch cleared the buffer.
+        self.runlua('''now=30; rt:Tick()
+          if g.sent==0 then
+            assert(a.moveTo and b.moveTo and table.getn(calls)==1)
+            drive(a); now=34; rt:Tick()
+            assert(g.sent==0 and g.units[1].staged and not g.units[2].staged)
+            local n=table.getn(calls)
+            -- A small displacement does not make an observed arrival oscillate.
+            a.pos={55,0,50}; now=35; rt:Tick()
+            assert(g.sent==0 and g.units[1].staged and g.released==0 and table.getn(calls)==n)
+            drive(b); now=38; rt:Tick()
+          end
+          assert(g.sent==1 and not g.fault and table.getn(g.units)==0)''')
         self.assertEqual(self.ev('g.sent'), 1)
 
     def test_a_unit_in_its_slot_stays_counted(self):
-        # Arrival is the unit's own slot, not a radius around the rally point.
-        # Once it stands there it stays counted even if it is later nudged.
-        # (A single unit of a two-unit plan never dispatches.)
+        # One arrived member of a two-unit plan remains counted without
+        # dispatch; v84 requires a completed approach, not just an empty queue.
         self.no_editor_route()
         self.runlua('a=build(root,101)')
         self.runlua('''a.q={{commandType=2,x=50,y=0,z=50},
             {commandType=16,x=50,y=0,z=50},{commandType=16,x=238,y=0,z=110}}''')
-        self.runlua('now=30; rt:Tick()')
-        self.runlua('arrive(a); rt:Tick(); m=rt:Metrics(g)')
+        self.runlua('''now=30; rt:Tick()
+          if a.moveTo then
+            assert(g.sent==0 and rt:Metrics(g).arrived==0 and table.getn(calls)==1)
+            drive(a); now=34; rt:Tick()
+            assert(g.units[1].staged and not g.fault)
+          else
+            arrive(a); rt:Tick()
+          end
+          m=rt:Metrics(g); assert(g.sent==0 and m.arrived==1)
+          local n=table.getn(calls); a.pos={55,0,50}; now=35; rt:Tick()
+          assert(g.sent==0 and rt:Metrics(g).arrived==1 and table.getn(calls)==n)
+        ''')
         self.assertEqual(self.ev('g.sent'), 0)
         self.assertEqual(self.ev('m.arrived'), 1)
 
     def test_a_unit_stuck_on_the_pad_never_lingers_forever(self):
-        # The squad owns movement now, so a straying unit is simply re-issued to
-        # its slot. What must never happen is a unit queued forever: a unit that
-        # never leaves the pad is released after the bounded exit wait.
-        # EXIT_NUDGE_TIMEOUT = 600 ticks ≈ 1 min.
+        # v82 releases after the exit timeout. v84 retains the attached unit:
+        # elapsed time alone does not satisfy its agreed stuck criteria.
         self.no_editor_route()
         self.runlua('a=build(root,101); a.attached=true')
         self.runlua('now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 1)
         self.runlua('now=700; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(g.units)'), 0)
-        self.assertEqual(self.ev('g.released'), 1)
+        if self.ev('g.retryIdleMoves~=nil'):
+            self.assertEqual(self.ev('table.getn(g.units)'), 1)
+            self.assertEqual(self.ev('g.released'), 0)
+        else:
+            self.assertEqual(self.ev('table.getn(g.units)'), 0)
+            self.assertEqual(self.ev('g.released'), 1)
 
 
 class ProductionRecoveryTests(unittest.TestCase):
@@ -164,6 +208,13 @@ class ProductionRecoveryTests(unittest.TestCase):
     def test_explicit_resolve_unlocks_and_starts(self):
         self.aborted_in_flight()
         self.assertEqual(self.enable(',resolveLock=true'), 'production_started')
+
+    def test_failed_confirmed_restart_does_not_discard_uncertain_lock(self):
+        self.aborted_in_flight()
+        self.runlua("""locked=rt.productionLocks[g.root]; root.q={{commandType=7,blueprintId='tank'}}""")
+        self.assertEqual(self.enable(',resolveLock=true'), 'production_queue_busy')
+        self.assertTrue(self.ev('rt.productionLocks[g.root]==locked'))
+        self.runlua('root.q={}'); self.assertEqual(self.enable(), 'production_unresolved')
 
     def test_resolve_flag_is_ignored_when_no_lock_exists(self):
         # prepare() already enabled production; the flag must not unlock or

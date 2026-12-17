@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "Research-only report: sim and UI observation limits, v77 ledger analysis, capability-gated recovery model, manual-command and air-pool risks, and mock/game test matrix. No game code or raw logs included. No game, replay, network, or mock tests were run; the proposed recovery remains conditional on engine verification.",
+  "headRefName": "arena/caa8b3ed-platoonsquadgenerator",
+  "headRefOid": "342ffe55906de6ab917c4c0608f4d129cf10c13a",
+  "isDraft": false,
+  "number": 31,
+  "title": "docs: investigate player intervention and production recovery",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/31"
+}

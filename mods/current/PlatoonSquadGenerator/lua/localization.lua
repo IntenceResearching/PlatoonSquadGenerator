@@ -509,17 +509,85 @@ for _,tier in ipairs({'ALL','T1','T2','T3','EXP'}) do
     L.ru['tip_tier_' .. tier]='Фильтр доступных юнитов по тиру. Все показывает также типы без известного тира.'
     L.en['tip_tier_' .. tier]='Filter buildable units by tier. All also includes units with unknown tier.'
 end
+L.ru.import_template='Внести шаблон'
+L.en.import_template='Add Template'
+L.ru.template_confirm='Добавить сквад'
+L.en.template_confirm='Add squad'
+L.ru.template_back='Назад'
+L.en.template_back='Back'
+L.ru.template_hint='Выберите шаблон и проверьте состав. Импорт не заказывает юнитов.'
+L.en.template_hint='Select a template and review it. Import does not issue orders.'
+L.ru.template_empty='Нет шаблонов фабричной очереди FAF.'
+L.en.template_empty='No FAF factory queue templates found.'
+L.ru.template_invalid='Некорректный или пустой шаблон.'
+L.en.template_invalid='Invalid or empty template.'
+L.ru.template_invalid_unit='Тип отсутствует или не является подходящим мобильным юнитом: %s'
+L.en.template_invalid_unit='Missing or unsuitable mobile unit type: %s'
+L.ru.template_not_buildable='Тип отсутствует в каталоге группы: %s'
+L.en.template_not_buildable='Type not present in the group catalogue: %s'
+L.ru.template_too_large='Превышен предел: 512 юнитов или 32 типа.'
+L.en.template_too_large='Limit exceeded: 512 units or 32 types.'
+L.ru.template_full='Достигнут предел: 16 сквадов.'
+L.en.template_full='Squad limit reached: 16.'
+L.ru.template_select='Сначала выберите шаблон.'
+L.en.template_select='Select a template first.'
+L.ru.template_context='Группа или черновик изменились. Откройте шаблоны заново.'
+L.en.template_context='Group or draft changed. Reopen templates.'
+L.ru.template_ready='Добавлен черновик. Сохраните его отдельно; автопроизводство проверит главную фабрику.'
+L.en.template_ready='Draft added. Save separately; auto production validates the main factory.'
+L.ru.tip_import_template='Внести штатный шаблон фабричной очереди в один новый сквад, без заказа юнитов.'
+L.en.tip_import_template='Import one FAF factory queue template as one new squad, without ordering units.'
+L.ru.tip_template_confirm='Добавить выбранный состав как черновик; сохранение отдельно.'
+L.en.tip_template_confirm='Add the selected template as a draft; save separately.'
+L.ru.tip_template_back='Вернуться без импорта.'
+L.en.tip_template_back='Return without importing.'
+L.ru.import_template='Шаблоны FAF'
+L.en.import_template='FAF templates and squads'
+L.ru.template_choose_native='1. Выберите шаблон FAF для добавления в сквады:'
+L.en.template_choose_native='1. Select an FAF template to add as a squad:'
+L.ru.template_choose_squad='2. Или выберите сквад для экспорта в FAF:'
+L.en.template_choose_squad='2. Or select a squad to export to FAF:'
+L.ru.template_choose_preview='Выберите источник — здесь появятся его юниты.'
+L.en.template_choose_preview='Select a source to preview its units.'
+L.ru.template_preview_native='Шаблон: %s'
+L.en.template_preview_native='Template: %s'
+L.ru.template_preview_squad='Сквад #%s: состав для экспорта'
+L.en.template_preview_squad='Squad #%s: composition to export'
+L.ru.template_squad_row='Сквад #%s — юнитов: %s'
+L.en.template_squad_row='Squad #%s — units: %s'
+L.ru.template_select_squad='Выберите сквад во втором списке.'
+L.en.template_select_squad='Select a squad in the second list.'
+L.ru.template_bad_existing='Не удалось проверить существующий шаблон FAF: экспорт остановлен.'
+L.en.template_bad_existing='Cannot verify an existing FAF template; export stopped.'
+L.ru.export_duplicate='Такой шаблон FAF уже есть: состав и количество совпадают.'
+L.en.export_duplicate='An FAF template with this composition already exists.'
+L.ru.template_icons_prev='<'
+L.en.template_icons_prev='<'
+L.ru.template_icons_next='>'
+L.en.template_icons_next='>'
+L.ru.export_template='Экспорт в шаблон FAF'
+L.en.export_template='Export to FAF template'
+L.ru.export_preview='Состав сквада: повторы и строй не экспортируются.'
+L.en.export_preview='Squad composition: repeats and formation are not exported.'
+L.ru.export_confirm='Проверьте состав и нажмите экспорт ещё раз. Заказов не будет.'
+L.en.export_confirm='Review composition and press export again. No orders will be issued.'
+L.ru.export_done='Шаблон сохранён в профиль FAF. Черновик сквада не изменён.'
+L.en.export_done='Template saved to FAF profile. Squad draft unchanged.'
+L.ru.export_unknown='Сохранение не подтверждено. Проверьте шаблоны FAF перед повтором.'
+L.en.export_unknown='Save not confirmed. Check FAF templates before retrying.'
+L.ru.tip_export_template='Сохранить состав выбранного сквада в шаблон FAF без заказа. Повторы и строй не переносятся.'
+L.en.tip_export_template='Save the selected squad composition as an FAF template without ordering. Repeats and formation are excluded.'
 local productionText={
     ru={production_toggle='Автопроизводство',production_on='Автопроизводство: ВКЛ',production_off='Автопроизводство: ВЫКЛ',
         production_started='Автопроизводство включено. Проверяем недобор.',production_stopped='Новые заказы остановлены; очередь сохранена.',
         production_busy='Автопроизводство уже включено.',production_unresolved='Есть неразрешённая заявка. Повтор заблокирован; очистка не отменяет заказ в движке.',
-        production_resolve_confirm='Заявка зависла после отмены. Нажмите ещё раз, чтобы начать заново без повторного заказа.',
+        production_resolve_confirm='Результат старого заказа неизвестен. Повторное включение может создать лишних юнитов. Проверьте очередь и нажмите ещё раз для подтверждения.',
         production_repeat='Нужен известный выключенный штатный repeat фабрики. Мод не переключает его сам.',
         production_not_ready='Сначала сохраните незавершённый список сквадов и восстановите связь фабрик.',
         production_queue_busy='Очередь занята или стройка уже идёт. Существующие заказы не изменены.',
         production_queue_unknown='Нельзя безопасно прочитать ограниченный снимок очереди. Заказ не выдан.',
         production_state='Производство: %s',prod_off='выключено',prod_ready='готово',prod_waiting_setup='ожидание состава/rally/маршрута',
-        prod_factory_paused='фабрика на паузе',prod_waiting_native='заявка в движке',prod_waiting_squad='ожидание сборки',
+        prod_waiting_upgrade='ожидание улучшения фабрики',prod_factory_paused='фабрика на паузе',prod_waiting_native='заявка в движке',prod_waiting_squad='ожидание сборки',
         prod_waiting_queue='ожидание пустой очереди',prod_issuing='постановка',prod_unknown_result='неизвестный результат; без повторов',
         prod_native_repeat='остановлено: штатный repeat',prod_queue_conflict='остановлено: изменение очереди',
         prod_build_cancelled='остановлено: отмена стройки',prod_unattributed_build='остановлено: постройка вне заявки',
@@ -530,13 +598,13 @@ local productionText={
     en={production_toggle='Auto production',production_on='Auto production: ON',production_off='Auto production: OFF',
         production_started='Auto production enabled. Reconciling demand.',production_stopped='New orders stopped; native queue preserved.',
         production_busy='Auto production is already enabled.',production_unresolved='An unresolved request exists. Retry blocked; clearing does not cancel native orders.',
-        production_resolve_confirm='The request was left unresolved after a stop. Press again to restart without re-ordering.',
+        production_resolve_confirm='The old request is unresolved. Restarting may create extra units. Check the queue, then press again to confirm.',
         production_repeat='Native factory repeat must be known and off. The mod never switches it automatically.',
         production_not_ready='Save an unfinished squad list and restore factory connections first.',
         production_queue_busy='Queue busy or construction in progress. Existing orders unchanged.',
         production_queue_unknown='Cannot safely read a bounded queue snapshot. No order issued.',
         production_state='Production: %s',prod_off='off',prod_ready='ready',prod_waiting_setup='waiting for squad/rally/route',
-        prod_factory_paused='factory paused',prod_waiting_native='native request pending',prod_waiting_squad='waiting for squad',
+        prod_waiting_upgrade='waiting for factory upgrade',prod_factory_paused='factory paused',prod_waiting_native='native request pending',prod_waiting_squad='waiting for squad',
         prod_waiting_queue='waiting for empty queue',prod_issuing='issuing',prod_unknown_result='unknown result; no retries',
         prod_native_repeat='stopped: native repeat',prod_queue_conflict='stopped: queue changed',
         prod_build_cancelled='stopped: build cancelled',prod_unattributed_build='stopped: unattributed build',
@@ -655,4 +723,15 @@ function L.Points(s,language)
     return lines
 end
 function GetLocalization() return L end
+L.ru.retry_safe_save='Группа обновилась, состав не изменился. Нажмите «Сохранить» ещё раз.'
+L.en.retry_safe_save='Group updated; the saved composition is unchanged. Press Save again.'
+
+L.ru.plan_card='Состав сквада'
+L.en.plan_card='Squad composition'
+L.ru.tip_plan_card='Колесо: список сквадов. Shift и колесо: остальные типы юнитов в карточке.'
+L.en.tip_plan_card='Wheel: scroll squads. Shift and wheel: more unit types in each card.'
+
+L.ru.select_factory='Не выделен завод'; L.en.select_factory='No factory selected'
+L.ru.select_group_factory='Выберите завод этой группы.'; L.en.select_group_factory='Select a factory in this group.'
+
 return L

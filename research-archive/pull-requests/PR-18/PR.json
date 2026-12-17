@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "In-progress Squad Manager implementation. Current artifact releases/PlatoonSquadGenerator-21.zip. User game_28265594 proves production_started with url0107 x10 and empty main-factory queue but no build lifecycle: ProductionTick incorrectly returned on missing internal mod route. Version21 decouples ordering from dispatch route/rally, provides explicit wait states, preserves queue/repeat/Guard/intent safeguards, stops blind replacement after candidate queue loss/timeout/rally change, and avoids false plan_changed before any native issue. Native build-count guard added for inconsistent empty snapshots. 428 Python/Lupa tests pass including exact url0107 x10/repeats4 regression; actual Lua5.0 syntax and six mocked production fixtures pass. Reproducible archive, previous retained releases unchanged. Native21 gameplay has not been run here. Safe inherited Patrol hold/copy and final on-save workflow remain incomplete. See docs/evidence/version-21.md and game-28265594.md.",
+  "headRefName": "arena/2bea9059-platoonsquadgenerator",
+  "headRefOid": "37321a115c6b059db8ce31eb4057f9c05ff7e5e4",
+  "isDraft": false,
+  "number": 18,
+  "title": "22: pin editor saves to factory groups and persist save replies",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/18"
+}

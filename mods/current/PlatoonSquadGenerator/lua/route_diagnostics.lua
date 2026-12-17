@@ -56,7 +56,9 @@ function D.CaptureFactory(snapshot,army,resolve)
                     or type(p[3])~='number' or p[3]~=p[3] or math.abs(p[3])>8192 then
                     out.status='invalid'; out.commands={}; return
                 end
-                table.insert(out.commands,{type=ctype,ID=c.ID,position={p[1],0,p[3]}})
+                local y=p[2]
+                if type(y)~='number' or y~=y or math.abs(y)>=8192 then y=nil end
+                table.insert(out.commands,{type=ctype,ID=c.ID,position={p[1],y,p[3]}})
             end
         end
         out.status=table.getn(out.commands)==0 and 'empty' or 'ok'

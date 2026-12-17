@@ -1,0 +1,416 @@
+[
+  {
+    "filename": "README.md",
+    "status": "modified",
+    "sha": "04cd0fdf6b80955458d1994a80cc476cb859e1b1",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/development/SQUAD-LIFECYCLE-INVENTORY.md",
+    "status": "added",
+    "sha": "e8343b1074b7b839a0872206538357f224dd9dba",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/evidence/game-28272493.md",
+    "status": "added",
+    "sha": "d44f99fac057d51f29b517d08430d32f4047442a",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/evidence/game-28272607.md",
+    "status": "added",
+    "sha": "9622e779f6799bb9a22a334b84426277bf2b6ce6",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/evidence/game-28272730.md",
+    "status": "added",
+    "sha": "a68138d8196298f6f76f39ca8891e9f6e89073ae",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/evidence/game-28272780.md",
+    "status": "added",
+    "sha": "80bcbdc00ffa165cc5f87d80a9e25fb226c27e9b",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/evidence/game-28272864.md",
+    "status": "added",
+    "sha": "87f5c0340c2fb1f4263c16af14a8218b14999ccb",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/evidence/playtest-v78-guide.md",
+    "status": "added",
+    "sha": "cb246ec5a9b30a925d66190db37c622490775210",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/FAF-NATIVE-REACHABILITY-V70.md",
+    "status": "added",
+    "sha": "caa52a47a431f4e3a7001f068ed6d6bd066904b5",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/FAF-V68-SAFETY-REVIEW.md",
+    "status": "added",
+    "sha": "b4b0cf953516225c5025d25a6580d791b3dc6273",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/OUTSOURCE-PLAYER-INTERVENTION-RECON.md",
+    "status": "added",
+    "sha": "c4fda95bfafb4c589089e5829240cbac944155d9",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/PRODUCTION-ORDER-PROVENANCE.md",
+    "status": "added",
+    "sha": "8985fb3532757f1f168a86ce942583ceb633c25e",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/todo/SQUAD-MECHANICS-ROADMAP.md",
+    "status": "added",
+    "sha": "a0294f3cc9198908ee336551c5eeaaa96d03be21",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/todo/squad-manager-button-position.md",
+    "status": "added",
+    "sha": "610e322d5825420ab6b5b14d2a1bb04881a9b384",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/todo/squad-manager-button-reference.png",
+    "status": "added",
+    "sha": "4639120b4bd9cb0a24e05d47832011ef60ddcce3",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/README.md",
+    "status": "modified",
+    "sha": "19ff216242bef2e93a7caab9f4298a6ec0859217",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/hook/lua/sim/Unit.lua",
+    "status": "modified",
+    "sha": "1ec1fa958bf5c756d08ad986d230da68570b7a94",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/localization.lua",
+    "status": "modified",
+    "sha": "bedf48d50d9f8f2cce7c55074ca44384567c0df9",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/map_markers.lua",
+    "status": "modified",
+    "sha": "c84adc9c781c8d30f6755c539972b520573143e5",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/route_diagnostics.lua",
+    "status": "modified",
+    "sha": "8dddc5005af8088333da5df73c811cc5793326a0",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/runtime.lua",
+    "status": "modified",
+    "sha": "e6a244f5af581dd21cb03c3006a9fe8e704b9ab1",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/service.lua",
+    "status": "modified",
+    "sha": "9334fcef8e49a29befb06fcc579fd71ba4cde739",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/template_import.lua",
+    "status": "added",
+    "sha": "fd1f13448e7fe3f29902f11f51a4cbec03a4c9e5",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/lua/ui.lua",
+    "status": "modified",
+    "sha": "0cdbe637c4782754ca169160d66c35abba7f9cf8",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/mod_info.lua",
+    "status": "modified",
+    "sha": "41a83200e56efe63370bfc5eb02cb18810ed790c",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/textures/cycle-list.dds",
+    "status": "added",
+    "sha": "795758ab2c2f54ffc00d1277e6ed1a5e80f929e0",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/textures/repeat-minus.dds",
+    "status": "added",
+    "sha": "fc2c57033df20e19b7029ad0b9f312808cf8f617",
+    "previous_filename": null
+  },
+  {
+    "filename": "mods/current/PlatoonSquadGenerator/textures/repeat-plus.dds",
+    "status": "added",
+    "sha": "3548cf8df1c7ebb25e6470bed0f3c3ab7790ee1f",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-48.zip",
+    "status": "removed",
+    "sha": "d957ca3f9b44c8d8c5711027883a5bc94562b6e0",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-49.zip",
+    "status": "removed",
+    "sha": "8691676aac1efb219a4e4e0286384d8c35e10aa5",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-50.zip",
+    "status": "removed",
+    "sha": "ed55510cebdbb6cd55ead8e5fefa1ebb321a0648",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-51.zip",
+    "status": "removed",
+    "sha": "0e1c3f32f092bcb9d5110b9bca90db4c1463b01d",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-52.zip",
+    "status": "removed",
+    "sha": "8bfc12ed1471836d4925ce5a63469f5c3bdac58e",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-53.zip",
+    "status": "removed",
+    "sha": "18e69981330ad9acb3c073ab51ed84fb1b826137",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-54.zip",
+    "status": "removed",
+    "sha": "d3659c489002f447faf3476939b0d5f156e9f18f",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-55.zip",
+    "status": "removed",
+    "sha": "4dd4b667cc8f45fa7c8360f55b9b007eafbfd744",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-56.zip",
+    "status": "removed",
+    "sha": "f4268e01d359a7297d1cfba5d3fa5c0c28df3c61",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-57.zip",
+    "status": "removed",
+    "sha": "c2c0c0be744a82a64265d865555c729e5aee25cf",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-70.zip",
+    "status": "added",
+    "sha": "8be0aeb0644a7c5f3f12ddfd80bd4b8e31607e22",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-71.zip",
+    "status": "added",
+    "sha": "8095f30f0fe319081ffdac90c5f963d461bade45",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-72.zip",
+    "status": "added",
+    "sha": "86a938b084a7e41f5ef52b884ac0f01dd0a84af4",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-73.zip",
+    "status": "added",
+    "sha": "e897207cac9804b7d22a22336e2cf7e19f5e18a8",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-74.zip",
+    "status": "added",
+    "sha": "3a54a5f3506ca2dcec1cf597dad4d334b253dae6",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-75.zip",
+    "status": "added",
+    "sha": "1acc7f11bc373135d03cf88ee964a0ffc0968c73",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-76.zip",
+    "status": "added",
+    "sha": "1705a009ab6c52a2eefbdc87d3dfdc680feb44ff",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-77.zip",
+    "status": "added",
+    "sha": "7ca0d964db0877c560e7e9e528fd1dfbc86298e2",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-78.zip",
+    "status": "added",
+    "sha": "dbc08674f4cd2b78ec8870e5db9277d48f77fca9",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/PlatoonSquadGenerator-79.zip",
+    "status": "added",
+    "sha": "18412d93e6ebf013fa5b6b5aedbe110c97dfb695",
+    "previous_filename": null
+  },
+  {
+    "filename": "releases/README.md",
+    "status": "modified",
+    "sha": "59ae52bd46cae35b7b266487c87740dd3c480f1a",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_fabric_manager.py",
+    "status": "modified",
+    "sha": "17d88da2f30b94274704d0ea5cefaa7781710211",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_factory_exit_staging.py",
+    "status": "added",
+    "sha": "c1ca7dee0fc34b1e8f88545d009d471231c3c1c8",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_factory_route.py",
+    "status": "modified",
+    "sha": "9e5d87488269bcbe5dcabfef8063c02784e405e5",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_manager_editor.py",
+    "status": "modified",
+    "sha": "867fdf373e8c4461ba0121c90113e545e8266b30",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_manager_execution.py",
+    "status": "modified",
+    "sha": "e07a10acfa78e3160eb8cf1ebfec2f5c49736d17",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_manager_guards.py",
+    "status": "modified",
+    "sha": "2ebe46aab8b7d13bb2123aec74421e16e041fe31",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_manager_production.py",
+    "status": "modified",
+    "sha": "8edfd4c15f45a50b5f5121f34cd65ecbe9fd695e",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_manual_order_safety.py",
+    "status": "modified",
+    "sha": "bbcba45ecf20ccc93b522f26e1529b53bbd6983d",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_native_route_observation.py",
+    "status": "modified",
+    "sha": "dcfa83aecf044800f66daeced8056710ddc0290f",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_native_route_recovery.py",
+    "status": "modified",
+    "sha": "74136ab09bf52eb1a67aac3105c39b8f40f0e3ae",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_playtest06.py",
+    "status": "modified",
+    "sha": "83dbbbec6ba15adfab8996d0bb78f84745e5729d",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_playtest07.py",
+    "status": "modified",
+    "sha": "21c1e6d2c19e0f3e63a677e90f107d6fcb78c8fa",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_playtest_integration.py",
+    "status": "modified",
+    "sha": "b89f765729cf405c763d770c826419af6cf3986a",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_playtest_package.py",
+    "status": "modified",
+    "sha": "3f257cb254e206faaa744b70bcb91ccabfdb7727",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_playtest_runtime.py",
+    "status": "modified",
+    "sha": "010a17abc1de6e4ad62d04d7048f291b561c07c0",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_production_without_route.py",
+    "status": "modified",
+    "sha": "e34fd8132f1e4a0078c51f256f7c641ff4e69523",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_recovery_diagnostics.py",
+    "status": "added",
+    "sha": "162bc19d35bb966666123c6c6c433c890475d2d0",
+    "previous_filename": null
+  },
+  {
+    "filename": "tests/test_template_import.py",
+    "status": "added",
+    "sha": "a917f55b3d4179c3bbaed7fbb8dc9f5478ec6b1b",
+    "previous_filename": null
+  },
+  {
+    "filename": "tools/create_manager_icons.py",
+    "status": "modified",
+    "sha": "49878f3b7fb9928b4d5c0c88f6b7de22036920ca",
+    "previous_filename": null
+  },
+  {
+    "filename": "tools/package_squad_playtest.py",
+    "status": "modified",
+    "sha": "cfd11977abefe2d7983a4d1ebff4b5eadee90168",
+    "previous_filename": null
+  }
+]

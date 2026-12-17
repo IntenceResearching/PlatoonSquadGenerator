@@ -1,0 +1,40 @@
+"""Verify the isolated v86 archive is exactly the tested overlay composition."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import package_rally86_experiment as package
+from check_v84_overlay import composition
+
+
+class V86ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        baseline = os.environ.get('PSG_TEST_V82_SOURCE_ROOT')
+        if baseline:
+            for name, value in (('SOURCE_ROOT', Path(baseline)), ('VERSION', 82),
+                                ('UID', 'platoon_squad_generator_82')):
+                p = patch.object(package, name, value)
+                p.start(); self.addCleanup(p.stop)
+
+    def test_exact_composition(self):
+        sources = composition(package.SOURCE_ROOT / package.MOD_FOLDER, package.OVERLAY, package.FILES)
+        with ZipFile(package.ARCHIVE) as archive:
+            self.assertEqual(sorted(archive.namelist()), sorted(package.FILES))
+            self.assertIsNone(archive.testzip())
+            for name, source, _ in sources:
+                self.assertEqual(archive.read(f'{package.MOD_FOLDER}/{name}'), source.read_bytes(), name)
+            self.assertIn(b'platoon_squad_generator_86', archive.read('PlatoonSquadGenerator/mod_info.lua'))
+
+    def test_refuses_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'keep.zip'
+            path.write_bytes(b'original')
+            with self.assertRaises(FileExistsError):
+                package.build(path)
+            self.assertEqual(path.read_bytes(), b'original')

@@ -15,25 +15,27 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.lua.execute('''
           now=0; calls={}; logs={}; Sync={}; threads={}
           __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
-          categories={FACTORY='factory',MOBILE='mobile',ALLUNITS='all'}
+          categories={FACTORY='factory',MOBILE='mobile',LAND='land',AIR='air',NAVAL='naval',STRUCTURE='structure',ENGINEER='engineer',POD='pod',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
           ScenarioInfo={size={512,512}}
           function EntityCategoryContains(cat,u) return cat=='all' or u[cat]==true end
           function GetGameTick() return now end
           function GetTerrainHeight(x,z) return 0 end
           function GetSurfaceHeight(x,z) return 0 end
+          function GetUnitsInRect(x1,z1,x2,z2) return nil end
           function WARN(s) table.insert(logs,s) end
           LOG=WARN
           function ForkThread(fn) table.insert(threads,fn) end
           function WaitTicks(n) coroutine.yield(n) end
           function make(id,isfactory,army)
             local u={id=id,army=army or 1,factory=isfactory or false,mobile=not isfactory,
-              pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
+              land=not isfactory,structure=isfactory or false,pos={20,0,20},bp=isfactory and 'factory' or 'tank',callbacks={},paused=true,
               q={},fraction=1}
             function u:CanBuild(bp) return bp=='tank' or bp=='scout' or bp=='engineer' end
+            function u:CanPathTo(point) return true,point end
             function u:GetArmy() return self.army end
             function u:GetEntityId() return self.id end
-            function u:GetBlueprint() return {BlueprintId=self.bp} end
+            function u:GetBlueprint() return {BlueprintId=self.bp, Physics=self.structure and {SkirtSizeX=8,SkirtSizeZ=8} or nil} end
             function u:GetGuardedUnit() return self.guard end
             function u:GetRallyPoint() return self.rally end
             function u:GetCommandQueue() return self.q end
@@ -92,6 +94,11 @@ class PlaytestRuntimeTests(unittest.TestCase):
           function setup()
             action('rally',{}, {50,0,50}); action('move',{}, {100,0,100})
             action('patrol',{}, {120,0,120})
+          end
+          function enable_idle_nudge()
+            if g.retryIdleMoves~=nil then
+              assert(rt:Action(1,'idle_retry_set',{},nil,{groupId=g.id,expectedRevision=g.revision,value=true}).key=='idle_retry_enabled')
+            end
           end
           -- Set the factory's OWN command queue to contain patrol/move commands,
           -- simulating the native Patrol the player sets on the factory. This is
@@ -188,9 +195,22 @@ class PlaytestRuntimeTests(unittest.TestCase):
     def test_full_cycle_two_batches_no_reclaim_or_repeat_changes(self):
         self.runlua('''
           setup(); a=build(root,101); b=build(root,102)
-          now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()
-          rt:Tick(); c=build(root,103); d=build(root,104)
-          now=60; rt:Tick(); arrive(c); arrive(d); rt:Tick(); rt:Tick()
+          now=30; rt:Tick()
+          if g.sent==0 then
+            assert(a.moveTo and b.moveTo and table.getn(calls)==1)
+            now=31; rt:Tick(); assert(g.sent==0 and table.getn(calls)==1)
+            drive(a); drive(b); now=34; rt:Tick()
+          end
+          assert(g.sent==1 and not g.fault)
+          a.q={{commandType=10,x=333,z=333}}; b.q={{commandType=10,x=334,z=334}}
+          local qa,qb=a.q,b.q; local before=table.getn(calls); local clears=table.getn(cleared)
+          c=build(root,103); d=build(root,104); now=60; rt:Tick()
+          if g.sent==1 then
+            assert(c.moveTo and d.moveTo); drive(c); drive(d); now=64; rt:Tick()
+          end
+          assert(g.sent==2 and not g.fault and a.q==qa and b.q==qb)
+          for i=before+1,table.getn(calls) do for _,u in ipairs(calls[i][2]) do assert(u~=a and u~=b) end end
+          for i=clears+1,table.getn(cleared) do assert(cleared[i]~=a and cleared[i]~=b) end
         ''')
         self.assertEqual(self.ev('g.sent'), 2)
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
@@ -204,7 +224,14 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertTrue(self.ev('root.paused'))
 
     def test_incomplete_batch_waits(self):
-        self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
+        self.runlua('''setup(); a=build(root,101); now=30; rt:Tick()
+          if a.moveTo then
+            assert(g.sent==0 and table.getn(calls)==1)
+            now=31; rt:Tick(); assert(g.sent==0 and table.getn(calls)==1)
+            drive(a); now=34; rt:Tick(); assert(g.units[1].staged)
+          else arrive(a); rt:Tick() end
+          assert(g.sent==0 and not g.fault)
+        ''')
         self.assertEqual(self.ev('g.sent'), 0)
         # The unit is assembled, but nothing is dispatched short of the template.
         self.assertEqual(self.ev('table.getn(dispatchCalls())'), 0)
@@ -213,27 +240,41 @@ class PlaytestRuntimeTests(unittest.TestCase):
     def test_stock_exit_is_never_touched_before_the_unit_leaves(self):
         # While the engine owns the move-off (attached, still on the pad) the
         # squad must not issue anything: that ordering is what broke v23.
-        self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick()')
+        self.runlua('setup(); a=build(root,101); inherited=a.q; a.attached=true; now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertTrue(self.ev('a.q==inherited and table.getn(cleared)==0'))
         self.runlua('a.attached=false; a.pos=root.pos; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
-        # Once it is clear of the pad, the squad holds the unit: clears the
-        # inherited queue (IssueClearCommands) but does NOT issue an individual
-        # IssueFormMove. The engine handles formation at dispatch time.
-        self.runlua('a.pos={30,0,20}; a.q={{commandType=16}}; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
-        self.assertEqual(self.ev('table.getn(cleared)'), 1)
+        self.assertTrue(self.ev('a.q==inherited and table.getn(cleared)==0'))
+        # This replacement Patrol has no evidence tying it to the inherited
+        # queue. v84 conservatively releases it; v82 historically cleared it.
+        self.runlua('''a.pos={30,0,20}; a.q={{commandType=16}}; saved=a.q; rt:Tick()
+          assert(table.getn(calls)==0)
+          if g.released==1 then
+            assert(table.getn(cleared)==0 and table.getn(g.units)==0 and a.q==saved and a.q[1].commandType==16)
+          else
+            assert(table.getn(cleared)==1 and cleared[1]==a and table.getn(g.units)==1)
+          end''')
 
     def test_release_and_replacement_without_stopping_factory(self):
         self.runlua('''
           setup(); a=build(root,101); now=30; rt:Tick()
+          local before=table.getn(calls); local original=a.q; local nclear=table.getn(cleared)
           action('release',{a})
-          b=build(root,102); now=60; rt:Tick(); arrive(b); rt:Tick()
-          c=build(root,103); now=90; rt:Tick(); arrive(c); rt:Tick()
+          assert(a.q==original and table.getn(calls)==before and table.getn(cleared)==nclear)
+          a.q={{commandType=10,x=333,z=333}}; local saved=a.q; local clearedBefore=table.getn(cleared)
+          b=build(root,102); now=60; rt:Tick()
+          if b.moveTo then drive(b); now=64; rt:Tick() end
+          assert(g.sent==0 and a.q==saved)
+          c=build(root,103); now=90; rt:Tick()
+          if g.sent==0 then assert(c.moveTo); drive(c); now=94; rt:Tick() end
+          assert(g.sent==1 and g.released==1 and not g.fault and a.q==saved and a.q[1].x==333)
+          local n=table.getn(calls)
+          for i=before+1,n do for _,u in ipairs(calls[i][2]) do assert(u~=a) end end
+          for i=clearedBefore+1,table.getn(cleared) do assert(cleared[i]~=a) end
+          for i=n-1,n do assert(table.getn(calls[i][2])==2 and calls[i][2][1]==b and calls[i][2][2]==c) end
         ''')
         self.assertEqual(self.ev('g.sent'), 1)
-        self.assertEqual(self.ev('dispatchCalls()[1][2][1].id'), 102)
-        self.assertEqual(self.ev('dispatchCalls()[1][2][2].id'), 103)
         self.assertEqual(self.ev('g.released'), 1)
 
     def test_mixed_release_is_all_or_nothing(self):
@@ -284,14 +325,20 @@ class PlaytestRuntimeTests(unittest.TestCase):
 
     def test_native_partial_error_never_retried(self):
         self.runlua('''
-          setup(); a=build(root,101); b=build(root,102)
-          IssueFormPatrol=function() error('native_failure') end
+          setup(); a=build(root,101); b=build(root,102); attempts=0
+          IssueFormPatrol=function(units,p) attempts=attempts+1; error('native_failure') end
           now=30; rt:Tick()
+          if not g.fault then
+            assert(g.sent==0 and a.moveTo and b.moveTo and attempts==0)
+            drive(a); drive(b); now=34; rt:Tick()
+          end
+          assert(g.fault and string.find(g.fault,'native_failure') and attempts==1 and table.getn(g.units)==0)
+          local n=table.getn(calls); local nclear=table.getn(cleared)
+          for t=35,200 do now=t; rt:Tick() end
+          assert(attempts==1 and table.getn(calls)==n and table.getn(cleared)==nclear)
         ''')
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertIn('native_failure', self.ev('g.fault'))
-        # Group FormMove to rally + move to first route point. The patrol
-        # errors (native_failure) and is never retried.
         self.assertEqual(self.ev('table.getn(calls)'), 2)
 
     def test_external_orders_during_rally_release_not_overwritten(self):
@@ -301,20 +348,22 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('a.q[1].commandType'), 10)
 
     def test_unit_stuck_on_the_pad_is_released_without_orders(self):
-        # A unit that never rolls off must not be held forever, and must never be
-        # ordered while it is still attached to the factory. An attached unit is
-        # never idle so it is never nudged; it is simply released after the
-        # bounded exit timeout (EXIT_NUDGE_TIMEOUT = 600 ticks ≈ 1 min).
+        # v82 releases after one minute. v84 must not infer stuck status from
+        # elapsed time alone; an attached unit waits without receiving orders.
         self.runlua('setup(); a=build(root,101); a.attached=true; now=30; rt:Tick(); now=700; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 0)
-        self.assertEqual(self.ev('g.released'), 1)
-        self.assertEqual(self.ev('table.getn(g.units)'), 0)
+        if self.ev('g.retryIdleMoves~=nil'):
+            self.assertEqual(self.ev('g.released'), 0)
+            self.assertEqual(self.ev('table.getn(g.units)'), 1)
+        else:
+            self.assertEqual(self.ev('g.released'), 1)
+            self.assertEqual(self.ev('table.getn(g.units)'), 0)
 
     def test_idle_stuck_unit_gets_nudge_move_to_rally(self):
         # game_28270617: a unit that stalls near the factory in an idle state
         # receives a helping Move toward the factory rally. The unit is kept in
         # the squad (not released) — the nudge is assistance, not takeover.
-        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('setup(); enable_idle_nudge(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 1)
         self.assertEqual(self.ev('calls[1][1]'), 'rally')
         self.assertEqual(self.ev('calls[1][3][1]'), 50)   # rally x
@@ -325,13 +374,13 @@ class PlaytestRuntimeTests(unittest.TestCase):
     def test_nudge_move_not_treated_as_player_override(self):
         # The helping Move we issue must not be mistaken for a player order on
         # the next tick: the unit stays in the squad, not released as foreign.
-        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('setup(); enable_idle_nudge(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
         self.runlua('now=40; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 1)
         self.assertEqual(self.ev('g.released'), 0)
 
     def test_nudge_retries_every_five_seconds(self):
-        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('setup(); enable_idle_nudge(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 1)
         # Move completes without the unit leaving — clear queue, mark idle.
         # 40 ticks since last nudge (< 50) — no retry yet.
@@ -348,7 +397,7 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.assertEqual(self.ev('table.getn(calls)'), 3)
 
     def test_nudge_stops_after_unit_departs(self):
-        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('setup(); enable_idle_nudge(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(calls)'), 1)
         # Unit moves clear of the factory (past the 6-unit departure radius).
         self.runlua('a.pos={50,0,50}; a.q={}; a.idle=true; now=80; rt:Tick()')
@@ -358,27 +407,32 @@ class PlaytestRuntimeTests(unittest.TestCase):
     def test_player_order_after_nudge_releases_unit(self):
         # After a nudge, a real player order (different target/type) is detected
         # as foreign: the unit is released, not overwritten.
-        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        self.runlua('setup(); enable_idle_nudge(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
         self.runlua('a.q={{commandType=10,x=200,y=0,z=200}}; a.idle=false; now=40; rt:Tick()')
         self.assertEqual(self.ev('g.released'), 1)
         self.assertEqual(self.ev('table.getn(g.units)'), 0)
         self.assertEqual(self.ev('table.getn(calls)'), 1)   # only the nudge, no overwrite
 
     def test_nudge_timeout_releases_unit(self):
-        # After ~1 minute of nudging (EXIT_NUDGE_TIMEOUT = 600), the unit is
-        # released and the problem is reflected in diagnostics.
-        self.runlua('setup(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
+        # v82 releases after one minute. v84 stops nudges but waits, because
+        # elapsed time alone does not establish the agreed stuck heuristic.
+        self.runlua('setup(); enable_idle_nudge(); a=build(root,101); a.pos={22,0,20}; a.idle=true; a.q={}; now=30; rt:Tick()')
         self.assertEqual(self.ev('table.getn(g.units)'), 1)
         self.runlua('a.idle=true; a.q={}; now=700; rt:Tick()')
-        self.assertEqual(self.ev('g.released'), 1)
-        self.assertEqual(self.ev('table.getn(g.units)'), 0)
+        if self.ev('g.retryIdleMoves~=nil'):
+            self.assertEqual(self.ev('g.released'), 0)
+            self.assertEqual(self.ev('table.getn(g.units)'), 1)
+            self.assertEqual(self.ev('table.getn(calls)'), 1)
+        else:
+            self.assertEqual(self.ev('g.released'), 1)
+            self.assertEqual(self.ev('table.getn(g.units)'), 0)
 
     def test_held_units_not_nudged(self):
         # A unit that has already departed and been taken over (held) must
         # never receive an exit nudge, even if it is idle near the factory.
         self.runlua('setup(); a=build(root,101); now=30; rt:Tick(); arrive(a); rt:Tick()')
         self.runlua('a.pos={22,0,20}; a.idle=true; a.q={}; now=100; rt:Tick()')
-        self.assertEqual(self.ev('table.getn(calls)'), 0)
+        self.assertEqual(self.ev("calls[1] and calls[1][1]=='rally'"), False)
 
     def test_attached_units_not_nudged(self):
         # An attached unit is never idle from the engine's perspective and must
@@ -410,7 +464,14 @@ class PlaytestRuntimeTests(unittest.TestCase):
         self.runlua('''
           setup(); other=make(20,true); template(other); rt:Configure(1,other); setup()
           a=build(other,201); b=build(other,202); root.Dead=true
-          now=30; rt:Tick(); arrive(a); arrive(b); rt:Tick()
+          now=30; rt:Tick()
+          if rt.groups[2].sent==0 then
+            assert(a.moveTo and b.moveTo and not rt.groups[2].fault)
+            drive(a); drive(b); now=34; rt:Tick()
+          end
+          assert(rt.groups[2].sent==1 and not rt.groups[2].fault)
+          local n=table.getn(calls)
+          for i=n-1,n do assert(table.getn(calls[i][2])==2 and calls[i][2][1]==a and calls[i][2][2]==b) end
         ''')
         # Group 1 (whose factory died) faults; group 2 keeps building its squad
         # and still dispatches - one broken group must not stop the other.
@@ -511,13 +572,18 @@ class PlaytestRuntimeTests(unittest.TestCase):
         # queue must NOT be rewritten to the new rally coordinate -- the
         # mod does not re-issue individual moves.
         self.runlua("setup(); a=build(root,101); now=30; rt:Tick()")
-        # Unit is held: queue cleared (empty), no individual move issued.
-        self.assertEqual(self.ev('table.getn(a.q)'), 0)
-        self.runlua("action('rally',{}, {80,0,80})")
+        # v84 may already have issued its one approach to the old rally.
+        # Preserve that exact queue, or the empty held queue in v82.
+        self.runlua('''oldQueue=a.q; before=table.getn(calls); nclear=table.getn(cleared)
+          if table.getn(a.q)>0 then assert(a.q[1].commandType==2 and a.q[1].x==50) end
+          action('rally',{}, {80,0,80})
+          assert(g.rally[1]==80 and table.getn(g.units)==0 and a.q==oldQueue)
+          assert(table.getn(calls)==before and table.getn(cleared)==nclear)
+          for t=31,100 do now=t; rt:Tick() end
+          assert(a.q==oldQueue and table.getn(calls)==before and table.getn(cleared)==nclear)
+        ''')
         self.assertEqual(self.ev('g.rally[1]'),80)
-        # Unit released from squad; its queue was NOT set to x=80.
         self.assertEqual(self.ev('table.getn(g.units)'),0)
-        self.assertEqual(self.ev('table.getn(a.q)'), 0)
 
     def test_bind_root_and_assistant_then_repeat_is_idempotent(self):
         self.runlua("a=make(11,true); a.guard=root; action('bind',{root,a}); action('bind',{a})")

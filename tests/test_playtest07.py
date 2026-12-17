@@ -12,7 +12,17 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         return self.ev('result.key')
 
     def test_power_running_factory_then_route_auto_starts_without_pause(self):
-        self.runlua("other=make(20,true); other.paused=false; other.rally={50,0,50}; template(other); rt:Action(1,'power',{other}); action('move',{}, {100,0,100}); a=build(other,201); b=build(other,202); now=30; arrive(a); arrive(b); rt:Tick()")
+        self.runlua("""other=make(20,true); other.paused=false; other.rally={50,0,50}; template(other)
+          rt:Action(1,'power',{other}); action('move',{}, {100,0,100})
+          a=build(other,201); b=build(other,202); now=30; rt:Tick()
+          if rt.current[1].sent==0 then
+            assert(a.moveTo and b.moveTo and not other.paused)
+            drive(a); drive(b); now=34; rt:Tick()
+          end
+          assert(rt.current[1].sent==1 and not rt.current[1].fault)
+          local last=calls[table.getn(calls)]
+          assert(last[1]=='move' and last[3][1]==100 and table.getn(last[2])==2 and last[2][1]==a and last[2][2]==b)
+        """)
         self.assertFalse(self.ev('other.paused'))
         self.assertEqual(self.ev('rt.current[1].sent'),1)
         self.assertEqual(self.ev('table.getn(other.q)'),2)
@@ -27,15 +37,17 @@ class SimplifiedAssemblyTests(unittest.TestCase):
     def test_arbitrary_exact_composition_sequence_and_repeats(self):
         self.runlua('setup()')
         self.assertEqual(self.save("{{items={{blueprint='scout',count=1}},repeats=1,formation='GrowthFormation'},{items={{blueprint='tank',count=2},{blueprint='engineer',count=1}},repeats=2,formation='AttackFormation'}}"),'plans_saved')
-        self.runlua("scout=build(root,201,'scout'); eng=build(root,202,'engineer'); a=build(root,203); b=build(root,204); now=30; arrive(scout); arrive(eng); arrive(a); arrive(b); rt:Tick()")
+        # Future-plan units keep their inherited queue while deferred; an
+        # empty queue on deferred units may instead be a player's Stop.
+        self.runlua("scout=build(root,201,'scout'); eng=build(root,202,'engineer'); a=build(root,203); b=build(root,204); now=30; arrive(scout); eng.pos={50,0,50}; a.pos={50,0,50}; b.pos={50,0,50}; rt:Tick()")
         self.assertEqual(self.ev('g.planIndex'),2)
         self.assertEqual(self.ev('g.sent'),1)
-        self.runlua('rt:Tick()')
+        self.runlua('now=230; rt:Tick()')
         self.assertEqual(self.ev('g.sent'),2)
         self.assertEqual(self.ev('g.planIndex'),2)
         self.assertEqual(self.ev('g.planRepeat'),2)
         self.assertEqual(self.ev('dispatchCalls()[2][4]'),'AttackFormation')
-        self.runlua("c=build(root,205); d=build(root,206); e=build(root,207,'engineer'); now=60; arrive(c); arrive(d); arrive(e); rt:Tick()")
+        self.runlua("c=build(root,205); d=build(root,206); e=build(root,207,'engineer'); now=430; arrive(c); arrive(d); arrive(e); rt:Tick()")
         self.assertEqual(self.ev('g.sent'),3)
         self.assertEqual(self.ev('g.planIndex'),1)
 
@@ -76,7 +88,15 @@ class SimplifiedAssemblyTests(unittest.TestCase):
     def test_each_plan_can_use_own_route(self):
         self.runlua('setup()')
         self.save("{{items={{blueprint='tank',count=1}},repeats=1,route={{action='patrol',position={180,0,180}}}}}")
-        self.runlua('a=build(root,201); now=30; rt:Tick(); arrive(a); rt:Tick()')
+        self.runlua('''a=build(root,201); now=30; rt:Tick()
+          if g.sent==0 then
+            assert(a.moveTo and a.moveTo[1]==50 and table.getn(calls)==1)
+            drive(a); now=34; rt:Tick()
+          end
+          assert(g.sent==1 and not g.fault)
+          local last=calls[table.getn(calls)]
+          assert(last[1]=='patrol' and last[3][1]==180 and last[3][3]==180 and last[2][1]==a)
+        ''')
         self.assertEqual(self.ev('table.getn(dispatchCalls())'),1)
         self.assertEqual(self.ev('dispatchCalls()[1][1]'),'patrol')
         self.assertEqual(self.ev('dispatchCalls()[1][3][1]'),180)
@@ -160,24 +180,29 @@ class SimplifiedAssemblyTests(unittest.TestCase):
         from test_playtest_runtime import MOD
         self.lua.execute((MOD/'lua/service.lua').read_text())
         self.runlua("""__blueprints={[3699]={BlueprintId='tank',CategoriesHash={MOBILE=true}}}
+          local original=Runtime.New; local instance
+          function Runtime.New() instance=original(); return instance end
           Request(Runtime,1,'power',{root})
           assert(Sync.SquadAssemblyPlaytest.armies[1].snapshot.catalogue[1]=='tank')
-          local original=Runtime.New
-          function Runtime.New() error('not used') end
-          -- A non-catalogue status failure must also surface to the player.
-          function root:GetBlueprint() error('status probe') end
+          -- A root GetBlueprint error may now be caught defensively. Inject a
+          -- genuine publishing error to exercise the service's pcall branch.
+          function instance:Snapshot() error('status probe') end
           Request(Runtime,1,'focus',{root})
           assert(Sync.SquadAssemblyPlaytest.armies[1].message.key=='status_unavailable')
+          local found=false; for _,line in ipairs(logs) do
+            if string.find(line,'status_failed',1,true) and string.find(line,'status probe',1,true) then found=true end
+          end
+          assert(found)
         """)
 
     def test_repeated_dispatch_has_fixed_buffer_and_linear_metrics_queries(self):
         self.runlua("""setup(); queries=0
           for batch=1,500 do
             local a=build(root,1000+batch*2); local b=build(root,1001+batch*2)
-            now=batch*30; arrive(a); arrive(b); rt:Tick()
+            now=batch*200; arrive(a); arrive(b); rt:Tick()
             assert(table.getn(g.units)==0 and g.sent==batch and not g.fault)
           end
-          a=build(root,9001); b=build(root,9002); now=15030
+          a=build(root,9001); b=build(root,9002); now=100030
           arrive(a); arrive(b); action('toggle'); rt:Tick()
           for _,u in ipairs({a,b}) do
             local old=u.GetCommandQueue

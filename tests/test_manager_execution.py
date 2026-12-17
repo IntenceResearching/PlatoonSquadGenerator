@@ -19,7 +19,7 @@ class ManagerExecutionTests(unittest.TestCase):
             return rt:Action(1,name,{},nil,extra)
           end
           function dispatch(bp,id)
-            local u=build(root,id,bp); now=now+30; arrive(u); rt:Tick()
+            local u=build(root,id,bp); now=now+200; arrive(u); rt:Tick()
             return u
           end
         ''')
@@ -168,13 +168,14 @@ class ManagerUITests(unittest.TestCase):
         self.runlua('''
           Update({army=1,snapshot={id=3,revision=7,state='running',plans={},items={},route={},catalogue={}}})
           buttons['Очистить все сквады']:OnClick(); assert(table.getn(sent)==0)
-          buttons['Очистить все сквады']:OnClick()
+          overlay:OnFrame(0.5); buttons['Очистить все сквады']:OnClick()
           assert(sent[1].Args.action=='squads_clear' and sent[1].Args.groupId==3 and sent[1].Args.expectedRevision==7)
         ''')
 
     def test_cycle_toggle_sends_false_not_implicit_default(self):
         self.runlua('''
-          Update({army=1,snapshot={id=3,revision=7,cycleList=true,state='running',plans={},items={},route={},catalogue={}}})
+          selected={selectionFactory(30)}
+          Update({army=1,groups={{id=3,rootEntityId=30,status='running',factories={}}},snapshot={id=3,entityId=30,revision=7,cycleList=true,state='running',plans={},items={},route={},catalogue={}}})
           buttons['Повтор списка']:OnClick()
           assert(sent[1].Args.action=='cycle_list' and sent[1].Args.value==false)
         ''')
@@ -182,16 +183,18 @@ class ManagerUITests(unittest.TestCase):
     def test_production_button_reads_native_repeat_and_addresses_group(self):
         self.runlua('''
           function GetUnitById(id)
-            return {IsDead=function() return false end,GetArmy=function() return 1 end,IsRepeatQueue=function() return false end}
+            return {GetEntityId=function() return id end,IsDead=function() return false end,GetArmy=function() return 1 end,IsRepeatQueue=function() return false end}
           end
-          Update({army=1,snapshot={id=3,entityId=30,revision=7,state='running',plans={},items={},route={},catalogue={},production={enabled=false,status='off'}}})
+          selected={selectionFactory(30)}
+          Update({army=1,groups={{id=3,rootEntityId=30,status='running',factories={}}},snapshot={id=3,entityId=30,revision=7,state='running',plans={},items={},route={},catalogue={},production={enabled=false,status='off'}}})
           buttons['Автопроизводство']:OnClick()
           assert(sent[1].Args.action=='production_enable' and sent[1].Args.nativeRepeat==false and sent[1].Args.groupId==3)
         ''')
 
     def test_production_disable_does_not_need_unit_snapshot(self):
         self.runlua('''
-          Update({army=1,snapshot={id=3,revision=7,state='running',plans={},items={},route={},catalogue={},production={enabled=true,status='waiting_native'}}})
+          selected={selectionFactory(30)}
+          Update({army=1,groups={{id=3,rootEntityId=30,status='running',factories={}}},snapshot={id=3,entityId=30,revision=7,state='running',plans={},items={},route={},catalogue={},production={enabled=true,status='waiting_native'}}})
           buttons['Автопроизводство']:OnClick()
           assert(sent[1].Args.action=='production_disable' and sent[1].Args.groupId==3)
         ''')

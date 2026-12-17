@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Summary\n- Includes the existing v58–v64 changes on this branch, plus v66.\n- Clears stale pooled squad-card icons and preserves native route point heights, with terrain/surface fallback.\n- Packages v66 in releases.\n\n## Verification\n- 575 model/unit tests passed; git diff --check passed.\n- Not tested in game: verify marker height on slopes/water and stale icons across factories.\n\n## Outstanding\nFactory upgrade inheritance, air dispatch/no safe area, production lock causes, factory tier and Guard classification remain separate unresolved work.",
+  "headRefName": "arena/7ddcc3ba-platoonsquadgenerator",
+  "headRefOid": "a11369bc83d5193704e514da2747a115ea09917f",
+  "isDraft": false,
+  "number": 28,
+  "title": "v66: squad UI and native route height fixes",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/28"
+}

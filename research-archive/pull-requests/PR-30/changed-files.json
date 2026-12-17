@@ -1,0 +1,20 @@
+[
+  {
+    "filename": ".gitignore",
+    "status": "modified",
+    "sha": "c46bb8d3c6070698671cdfa0bbf964feb1f59484",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/DISPATCH-POINT-SELECTION-RECON.md",
+    "status": "added",
+    "sha": "53c2edd0c3f73cd8d9b383cfc624ccf86d26601e",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/INDEPENDENT-DISPATCH-REVIEW.md",
+    "status": "added",
+    "sha": "0390e45f162da747a997011b37c712bc58de38a3",
+    "previous_filename": null
+  }
+]

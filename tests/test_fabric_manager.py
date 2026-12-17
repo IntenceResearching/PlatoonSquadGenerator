@@ -30,7 +30,7 @@ class FabricManagerTests(unittest.TestCase):
           assert(string.find(lists[3].rows[1],'3',1,true) and string.find(lists[3].rows[1],'2',1,true))
           local icon=false; local experimental=false; local disconnected=false
           for _,c in ipairs(controls) do
-            if c.parent==row('factory_slot_1') and c.texture=='/icons/units/override_icon.dds' then icon=c end
+            if c.parent==row('factory_slot_1') and c.texture=='/icons/units/factory_icon.dds' then icon=c end
             if c.text and string.find(c.text,'expfactory',1,true) then experimental=c end
             if c.text and string.find(c.text,'!',1,true) then disconnected=c end
           end
@@ -74,7 +74,7 @@ class FabricManagerTests(unittest.TestCase):
         self.prepare()
         self.runlua('''
           lists[3]:OnClick(1)
-          assert(lists[3].hidden and not lists[1].hidden)
+          assert(lists[3].hidden and lists[1].hidden and not row('plan_card_1').hidden)
           buttons['Повтор +']:OnClick(); buttons['Сохранить сквады']:OnClick()
           assert(sent[1].Args.plans[2].repeats==5 and sent[1].Args.plans[1].repeats==2)
         ''')
@@ -94,7 +94,7 @@ class FabricManagerTests(unittest.TestCase):
         self.runlua('''
           assert(not buttons['Очистить все сквады'].hidden)
           click(buttons['Очистить все сквады']); assert(table.getn(sent)==0)
-          click(buttons['Очистить все сквады'])
+          overlay:OnFrame(0.5); click(buttons['Очистить все сквады'])
           assert(sent[1].Args.action=='squads_clear' and sent[1].Args.groupId==1 and sent[1].Args.expectedRevision==4)
         ''')
 
@@ -124,7 +124,7 @@ class FabricManagerTests(unittest.TestCase):
                   assert(buttons['Очистить все сквады'].Right()<=overlay.Right())
                   assert(buttons['Редактор сквадов'].Right()<=buttons['Очистить все сквады'].Left())
                   buttons['Редактор сквадов']:OnClick()
-                  assert(not lists[1].hidden and overlay.Width()<=480)
+                  assert(lists[1].hidden and not row('plan_card_1').hidden and overlay.Width()<=480)
                 ''')
 
     def test_late_focus_snapshot_cannot_erase_dirty_group(self):

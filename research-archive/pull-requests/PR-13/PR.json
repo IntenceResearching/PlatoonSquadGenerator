@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Что включено\nSource-based отчёт в research/audit-map-markers-factory-counters-v12.md: Maui Group/OnFrame, PostGlow/Text, WorldView:Project и координаты, выбор WorldView/strategic mode, LayoutHelpers/tooltip/LazyVar, Sync/perf и native test plan.\n\n## Обновление по приложенному логу\nПодтверждено: game_28264023.log — PSG v11 на FAF 3841 / commit f643861f1a37c4f7d72d66582d7cd495c442a515. В нём есть четыре LazyVar warnings перед первыми patrol actions: два Top в layouthelpers.lua(371), два Right в layouthelpers.lua(318). Stack доходит до Control/LazyVar, но definition-site отсутствует; лог не ссылается на map_markers.lua или factory_counters.lua. Raw log не добавлялся в репозиторий; в отчёте указан SHA-256 и номера строк.\n\n## Ограничение аудита\nИсходников map_markers.lua/factory_counters.lua или пакета v12 в checkout всё ещё нет. Поэтому PR не утверждает, что code-level аудит v12 завершён, не приписывает v11 ошибки конкретному модулю и не считает mocks доказательством видимости. Нужны исходники v12 или zip для завершения.\n\n## Изменения / проверки\n- Только research-документ; рабочий Lua-код не менялся.\n- Источники FAF закреплены на указанном выше commit.\n- git diff --check прошёл.\n- Нативный тест v12 не выполнялся; PR остаётся Draft до получения исходников и игровой проверки.",
+  "headRefName": "arena/c87bbd06-platoonsquadgenerator",
+  "headRefOid": "23eb03d2bd73378af081f2fa66684e1eb955a751",
+  "isDraft": true,
+  "number": 13,
+  "title": "[Draft] Audit FAF marker rendering path",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/13"
+}
