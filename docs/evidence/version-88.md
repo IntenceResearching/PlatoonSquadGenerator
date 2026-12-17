@@ -95,6 +95,8 @@ upvalue, то есть ноль запаса: любая новая внешня
 
 ## Что смотреть в следующем игровом логе
 
+Пошаговый список действий для этого прогона — [playtest-v88-guide.md](playtest-v88-guide.md).
+
 - Отсутствие `too many upvalues` и `hook_initialization_failed`.
 - Наличие `[PSG_PLAYTEST]` записей после включения группы: это признак того, что
   `runtime.lua` скомпилировался и hook зарегистрировал `SquadAssemblyPlaytest`.
