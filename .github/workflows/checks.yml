@@ -26,7 +26,7 @@ jobs:
           # archives are set aside and rebuilt from source here.
           mkdir -p "$RUNNER_TEMP/committed"
           cp releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip releases/PlatoonSquadGenerator-98.zip releases/PlatoonSquadGenerator-97.zip "$RUNNER_TEMP/committed/"
-          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip
+          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip releases/PlatoonSquadGenerator-98.zip
           python tools/package_squad_playtest.py
           python tools/package_rally88_experiment.py
           python tools/package_rally89_experiment.py
