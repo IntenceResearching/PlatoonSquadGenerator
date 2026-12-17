@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Summary\n- Add a pinned-SHA evidence map for whether FAF APIs can link IssueBuildFactory requests to built units, including parallel Guard production.\n- Record the unresolved runtime return contract, callback/creator/ID findings, and related issue/PR review.\n- Specify a minimal native-client experiment and clarify the related production-ordering reports.\n\n## Validation\n- `git diff --check` passed.\n- Documentation-only; no FAF client or in-game experiment was run.",
+  "headRefName": "arena/a6db5d06-platoonsquadgenerator",
+  "headRefOid": "55f871eb90dfcd9c3ad2160bdc8c6f18e23433f4",
+  "isDraft": false,
+  "number": 27,
+  "title": "Document factory build provenance research",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/27"
+}

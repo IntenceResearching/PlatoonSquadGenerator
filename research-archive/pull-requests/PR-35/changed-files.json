@@ -1,0 +1,20 @@
+[
+  {
+    "filename": "docs/research/AUDIT-V84-8a627cc.md",
+    "status": "added",
+    "sha": "0c473660798da6a58ebef4bf00fa59d81e622949",
+    "previous_filename": null
+  },
+  {
+    "filename": "docs/research/AUDIT-V84-FOLLOWUP-8a627cc.md",
+    "status": "added",
+    "sha": "66b35deebc67053087093884b521891ee51bb051",
+    "previous_filename": null
+  },
+  {
+    "filename": "tools/audits/probe_v84_followup.py",
+    "status": "added",
+    "sha": "bebf26eaf21c2732abed9d3ff76158774ab53e7e",
+    "previous_filename": null
+  }
+]

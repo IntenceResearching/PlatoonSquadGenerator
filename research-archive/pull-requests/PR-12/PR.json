@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Что сделано\n- Исследованы реальные API Maui/FAF и варианты дерева контролов, выбор фабрики и обновление данных.\n- Описаны проверенные текстуры и ограничения для иконок, локализации, tooltip, масштаба и hit-test.\n- Зафиксированы пробелы текущей модели и план последующих изменений и игровых испытаний.\n\n## Проверка\n- Ссылки на файлы FAF проверены по checkout commit a68486dd8b2606f4f03a1337360160c520dc73d2.\n- git diff --check.\n- Игра и движок не запускались; исследование статическое.\n\nРабочий код мода не изменён.",
+  "headRefName": "arena/e514cab0-platoonsquadgenerator",
+  "headRefOid": "adc7cd8192bec4fb98365d379b2c02ba97237440",
+  "isDraft": false,
+  "number": 12,
+  "title": "Research Maui/FAF Squad Manager UI",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/12"
+}

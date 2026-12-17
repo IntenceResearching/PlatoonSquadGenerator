@@ -1,0 +1,10 @@
+{
+  "baseRefName": "main",
+  "body": "## Summary\n- Add an independent audit of experimental v84 at `8a627cc621515899866f294a7b4ce49dcaa01b95`, including safety counterexamples, diagnostics, source references, and a prioritized test plan.\n- List all 55 failures observed when running the full suite with the v84 runtime substituted in an isolated copy.\n- Document unresolved cases: the per-failure root-cause analysis and executable migration of old invariants are **not complete**; the report does not assert that v84 is ready for a game test.\n\n## Verification\n- Clean audit revision: 677 passed, 2 skipped, 27 subtests passed (predominantly v82).\n- Isolated v84 runtime substitution: 55 failed, 622 passed, 2 skipped, 27 subtests passed. Not every test loads that runtime.\n- No game run, runtime changes, release archive, or user-data changes.",
+  "headRefName": "arena/e226d3ba-platoonsquadgenerator",
+  "headRefOid": "0778a950ea37b14589dacbaae55bf0f532bddbd4",
+  "isDraft": false,
+  "number": 35,
+  "title": "Document independent v84 safety and regression audit",
+  "url": "https://github.com/IntenceResearching/PlatoonSquadGenerator/pull/35"
+}
