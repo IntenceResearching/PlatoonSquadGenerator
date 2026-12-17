@@ -19,13 +19,18 @@ jobs:
         run: python -m pip install -r tests/requirements.txt
       - name: Run mock tests and verify packaged files
         run: python -m unittest discover -s tests -v
-      - name: Check reproducible archive
+      - name: Rebuild archives and compare their contents
         run: |
           python tools/package_squad_preview.py
+          # The packagers never replace an existing build, so the committed
+          # archives are set aside and rebuilt from source here.
+          mkdir -p "$RUNNER_TEMP/committed"
+          cp releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip "$RUNNER_TEMP/committed/"
+          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip
           python tools/package_squad_playtest.py
-          # The v88 packager refuses to overwrite an existing archive, so the
-          # committed build is removed and rebuilt here to prove it matches.
-          rm -f releases/PlatoonSquadGenerator-88.zip
           python tools/package_rally88_experiment.py
-          git diff --exit-code -- releases/
+          # Deflate output depends on the runner's zlib version, so the check
+          # compares decompressed contents instead of archive bytes.
+          python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-82.zip" releases/PlatoonSquadGenerator-82.zip
+          python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-88.zip" releases/PlatoonSquadGenerator-88.zip
           python tools/check_repository_layout.py
