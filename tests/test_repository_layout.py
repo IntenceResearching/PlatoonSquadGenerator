@@ -14,7 +14,7 @@ class RepositoryLayoutTests(unittest.TestCase):
     def test_repository_layout(self):
         layout.main()
 
-    def test_retention_is_numeric_and_keeps_ten_latest(self):
+    def test_archives_are_numerically_sorted_without_pruning(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             for version in range(95, 107):
@@ -24,12 +24,20 @@ class RepositoryLayoutTests(unittest.TestCase):
             nested = path / 'nested'
             nested.mkdir()
             (nested / 'PlatoonSquadGenerator-01.zip').write_bytes(b'keep')
-            self.assertEqual(layout.prune_releases(path),
-                             ['PlatoonSquadGenerator-96.zip', 'PlatoonSquadGenerator-95.zip'])
-            self.assertEqual([v for v, _ in layout.releases(path)], list(range(106, 96, -1)))
+            self.assertEqual(layout.prune_releases(path), [])
+            self.assertEqual([v for v, _ in layout.releases(path)], list(range(106, 94, -1)))
             self.assertTrue(other.exists())
             self.assertTrue((nested / 'PlatoonSquadGenerator-01.zip').exists())
             self.assertEqual(layout.prune_releases(path), [])
+
+    def test_existing_archives_are_not_automatically_pruned(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            for version in (48, 57, 71, 82, 83, *range(84, 96)):
+                (path / f'PlatoonSquadGenerator-{version}.zip').write_bytes(b'fixture')
+            self.assertEqual(layout.prune_releases(path), [])
+            for version in (48, 57, 71, 82, 83, *range(84, 96)):
+                self.assertTrue((path / f'PlatoonSquadGenerator-{version}.zip').exists())
 
     def test_invalid_keep_never_deletes(self):
         with tempfile.TemporaryDirectory() as directory:
