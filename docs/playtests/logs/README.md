@@ -11,6 +11,10 @@
 | `game_28281252.log` | v93 | переключатель повтора показывал ВЫКЛ при включённом значении | `docs/evidence/version-93.md` |
 | `game_28281447.log` | v95 | `production_result ok=true type=nil` → группа встала навсегда на `unknown_result` | `docs/evidence/version-97.md` |
 | `game_28281570.log` | v97 | `fault=Invalid enum value Idle` (обе группы), `reason=no_route` до конца, воздушная группа собрала 20 юнитов, а учла 7 | `docs/evidence/version-98.md`, `docs/handoff/NEXT-AGENT.md` |
+| `game_28281786.log` | v99 | `runtime.lua(2415): access to nonexistent global variable "tick"` в `TickGroup` на тике 1247 | `docs/evidence/version-100.md` |
+| `game_28281854.log` | v99 | группа 2: `uel0201 3/15`, `uel0106 0/15`; группа 1 `12/20 reason=no_route` с ~1600 до конца | `docs/evidence/version-99.md` |
+| `game_28281947.log` | v101 | группа 2 (наземный завод): 5 юнитов вышли около тика 1300–1400, команда к ралли пришла на 4482 (`TickGroup` выходил до `stageNeeded` при `no_route`) | `docs/evidence/version-102.md` |
+| `game_28282026.log` | v102 | воздушный батч uea0103 ×10 полный (10/10) на тике ~2987, отослан на 9215: ~6200 тиков `no_route`, `ui_observation age` до 5607; `route_kept` ещё не существовал | `docs/evidence/version-103.md`, `docs/handoff/NEXT-AGENT-v103.md` |
 
 ## Важно
 
