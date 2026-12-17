@@ -1,4 +1,4 @@
-name = "Platoon Squad Generator v95 (experimental)"
+name = "Platoon Squad Generator v103 (experimental)"
 uid = "platoon_squad_generator_103"
 version = 103
 author = "MacJoystick"
