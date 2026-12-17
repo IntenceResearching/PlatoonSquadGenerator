@@ -25,13 +25,14 @@ jobs:
           # The packagers never replace an existing build, so the committed
           # archives are set aside and rebuilt from source here.
           mkdir -p "$RUNNER_TEMP/committed"
-          cp releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip "$RUNNER_TEMP/committed/"
-          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip
+          cp releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip "$RUNNER_TEMP/committed/"
+          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip
           python tools/package_squad_playtest.py
           python tools/package_rally88_experiment.py
           python tools/package_rally89_experiment.py
           python tools/package_rally90_experiment.py
           python tools/package_rally91_experiment.py
+          python tools/package_rally93_experiment.py
           # Deflate output depends on the runner's zlib version, so the check
           # compares decompressed contents instead of archive bytes.
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-82.zip" releases/PlatoonSquadGenerator-82.zip
@@ -39,4 +40,5 @@ jobs:
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-89.zip" releases/PlatoonSquadGenerator-89.zip
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-90.zip" releases/PlatoonSquadGenerator-90.zip
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-91.zip" releases/PlatoonSquadGenerator-91.zip
+          python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-93.zip" releases/PlatoonSquadGenerator-93.zip
           python tools/check_repository_layout.py
