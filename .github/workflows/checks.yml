@@ -23,5 +23,9 @@ jobs:
         run: |
           python tools/package_squad_preview.py
           python tools/package_squad_playtest.py
+          # The v88 packager refuses to overwrite an existing archive, so the
+          # committed build is removed and rebuilt here to prove it matches.
+          rm -f releases/PlatoonSquadGenerator-88.zip
+          python tools/package_rally88_experiment.py
           git diff --exit-code -- releases/
           python tools/check_repository_layout.py
