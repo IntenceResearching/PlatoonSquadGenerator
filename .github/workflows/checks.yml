@@ -25,8 +25,8 @@ jobs:
           # The packagers never replace an existing build, so the committed
           # archives are set aside and rebuilt from source here.
           mkdir -p "$RUNNER_TEMP/committed"
-          cp releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip releases/PlatoonSquadGenerator-98.zip releases/PlatoonSquadGenerator-99.zip releases/PlatoonSquadGenerator-100.zip releases/PlatoonSquadGenerator-101.zip releases/PlatoonSquadGenerator-97.zip "$RUNNER_TEMP/committed/"
-          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip releases/PlatoonSquadGenerator-98.zip releases/PlatoonSquadGenerator-99.zip releases/PlatoonSquadGenerator-100.zip releases/PlatoonSquadGenerator-101.zip
+          cp releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip releases/PlatoonSquadGenerator-98.zip releases/PlatoonSquadGenerator-99.zip releases/PlatoonSquadGenerator-100.zip releases/PlatoonSquadGenerator-101.zip releases/PlatoonSquadGenerator-102.zip releases/PlatoonSquadGenerator-97.zip "$RUNNER_TEMP/committed/"
+          rm releases/PlatoonSquadGenerator-82.zip releases/PlatoonSquadGenerator-88.zip releases/PlatoonSquadGenerator-89.zip releases/PlatoonSquadGenerator-90.zip releases/PlatoonSquadGenerator-91.zip releases/PlatoonSquadGenerator-93.zip releases/PlatoonSquadGenerator-94.zip releases/PlatoonSquadGenerator-95.zip releases/PlatoonSquadGenerator-96.zip releases/PlatoonSquadGenerator-97.zip releases/PlatoonSquadGenerator-98.zip releases/PlatoonSquadGenerator-99.zip releases/PlatoonSquadGenerator-100.zip releases/PlatoonSquadGenerator-101.zip releases/PlatoonSquadGenerator-102.zip
           python tools/package_squad_playtest.py
           python tools/package_rally88_experiment.py
           python tools/package_rally89_experiment.py
@@ -41,6 +41,7 @@ jobs:
           python tools/package_rally99_experiment.py
           python tools/package_rally100_experiment.py
           python tools/package_rally101_experiment.py
+          python tools/package_rally102_experiment.py
           # Deflate output depends on the runner's zlib version, so the check
           # compares decompressed contents instead of archive bytes.
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-82.zip" releases/PlatoonSquadGenerator-82.zip
@@ -57,4 +58,5 @@ jobs:
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-99.zip" releases/PlatoonSquadGenerator-99.zip
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-100.zip" releases/PlatoonSquadGenerator-100.zip
           python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-101.zip" releases/PlatoonSquadGenerator-101.zip
+          python tools/compare_archives.py "$RUNNER_TEMP/committed/PlatoonSquadGenerator-102.zip" releases/PlatoonSquadGenerator-102.zip
           python tools/check_repository_layout.py
