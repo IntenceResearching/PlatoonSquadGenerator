@@ -33,7 +33,7 @@ function Module.New(UI,L,language)
         end
         local views=import('/lua/ui/game/worldview.lua').GetWorldViews()
         local parts={tostring(army),tostring(snapshot.id)}
-        for _,p in ipairs(points) do table.insert(parts,p.key .. p.index .. ':' .. p.position[1] .. ':' .. p.position[3]) end
+        for _,p in ipairs(points) do table.insert(parts,p.key .. p.index .. ':' .. p.position[1] .. ':' .. p.position[2] .. ':' .. p.position[3]) end
         for _,view in pairs(views) do if view and view.Project and view.Width and view.Height and view.Left and view.Top and view.Depth then table.insert(parts,tostring(view)) end end
         table.sort(parts); local signature=table.concat(parts,'|')
         if signature==self.signature then return end

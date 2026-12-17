@@ -85,6 +85,44 @@ class ManagerProductionTests(unittest.TestCase):
         ''')
         self.assertEqual(self.ev('g.production.blocked'), 'unknown_result')
 
+    def test_ambiguous_two_remaining_builds_are_not_automatically_reordered(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); assert(g.production.blocked=='unknown_result' and g.production.issued.tank==2)
+          for i=1,200 do now=now+10; rt:Tick() end
+          assert(table.getn(orders)==1 and g.production.issued.tank==2)
+          -- Observed same-blueprint starts consume the reservations. The mock
+          -- cannot prove their origin or which native queue retained a request.
+          a=build(root,101); b=build(root,102)
+          assert(g.production.issued.tank==0)
+          if g.production.unknownNativeIssue then
+            -- v84 cannot attribute starts to the nil-returning native request.
+            -- Keep the latch, including for other blueprints, until explicit
+            -- confirmation. Matching starts alone do not establish its fate.
+            for i=1,100 do now=now+10; rt:Tick() end
+            assert(table.getn(orders)==1 and g.production.blocked=='unknown_result')
+            assert(request('production_disable').key and request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+            assert(table.getn(orders)==1)
+          else
+            -- Historical v82 resumes after matching starts; separate v84
+            -- tests require the stronger nil/zero/error latch explicitly.
+            rt:Tick(); assert(table.getn(orders)==2 and orders[2].bp=='scout')
+          end
+        """)
+
+    def test_confirmed_recovery_preserves_buffer_and_orders_only_deficit(self):
+        self.prepare()
+        self.runlua("""
+          function IssueBuildFactory(units,bp,n) table.insert(orders,{bp=bp,count=n}); return nil end
+          rt:Tick(); a=build(root,101); assert(table.getn(g.units)==1 and g.production.issued.tank==1)
+          request('production_disable'); assert(request('production_enable',{nativeRepeat=false}).key=='production_unresolved')
+          assert(request('production_enable',{nativeRepeat=false,resolveLock=true}).key=='production_started')
+          assert(table.getn(g.units)==1 and g.units[1].object==a)
+          now=now+10; rt:Tick()
+          assert(table.getn(orders)==2 and orders[2].bp=='tank' and orders[2].count==1)
+        """)
+
     def test_repeat_event_overrides_stale_false_ui_observation(self):
         self.prepare()
         self.runlua('root.PSGNativeRepeat=true; rt:Tick()')
@@ -152,6 +190,18 @@ class ManagerProductionTests(unittest.TestCase):
         self.runlua('Unit.OnStartRepeatQueue(root); assert(root.PSGNativeRepeat==true and root.starts==1); Unit.OnStopRepeatQueue(root)')
         self.assertFalse(self.ev('root.PSGNativeRepeat'))
         self.assertEqual(self.ev('root.stops'), 1)
+
+    def test_upgrade_order_hook_observes_identity_before_delegated_callback(self):
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / 'mods/current/PlatoonSquadGenerator/hook/lua/sim/Unit.lua'
+        self.runlua("""Unit={OnStartBuild=function(self,built,order)
+          seen=self.PSGNativeUpgradeTarget; observedOrder=order; return 'native-result' end}""")
+        self.lua.execute(path.read_text())
+        self.runlua("""candidate=make(44,true); other=make(45,true)
+          result=Unit.OnStartBuild(root,candidate,'Upgrade')
+          assert(seen==candidate and observedOrder=='Upgrade' and result=='native-result')
+          Unit.OnStartBuild(root,other,'MobileBuild'); assert(seen==nil and root.PSGNativeUpgradeTarget==nil)
+        """)
 
     def test_unsupported_part_preflight_prevents_partial_order(self):
         self.prepare()

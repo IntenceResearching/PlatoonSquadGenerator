@@ -2,6 +2,7 @@
 from pathlib import Path
 from zipfile import ZipFile
 import importlib.util
+import os
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,15 +10,34 @@ spec = importlib.util.spec_from_file_location('playtest_packager', ROOT / 'tools
 packager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
 
+# The isolated substitution runner retains the pre-overlay v82 source tree for
+# historical release checks. These tests never claim a v84 archive exists.
+RELEASE_SOURCE_ROOT = Path(os.environ.get('PSG_TEST_V82_SOURCE_ROOT', str(packager.SOURCE_ROOT)))
+RELEASE_VERSION, RELEASE_UID = packager.read_release(RELEASE_SOURCE_ROOT / 'PlatoonSquadGenerator/mod_info.lua')
+if (RELEASE_VERSION, RELEASE_UID) != (82, 'platoon_squad_generator_82'):
+    raise ValueError('historical release checks require the v82 source baseline')
+RELEASE_ARCHIVE = ROOT / 'releases' / f'PlatoonSquadGenerator-{RELEASE_VERSION:02d}.zip'
+
 
 class PlaytestPackageTests(unittest.TestCase):
     def test_archive_matches_sources_and_contains_only_playtest_mod(self):
-        with ZipFile(packager.ARCHIVE) as archive:
+        with ZipFile(RELEASE_ARCHIVE) as archive:
             self.assertEqual(sorted(archive.namelist()), sorted(packager.FILES))
             self.assertIsNone(archive.testzip())
             for name in packager.FILES:
-                self.assertEqual(archive.read(name), (packager.SOURCE_ROOT / name).read_bytes(), name)
+                self.assertEqual(archive.read(name), (RELEASE_SOURCE_ROOT / name).read_bytes(), name)
                 self.assertTrue(name.startswith('PlatoonSquadGenerator/'))
+
+    def test_existing_release_is_not_overwritten(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'existing.zip'
+            path.write_bytes(b'original')
+            with patch.object(packager, 'ARCHIVE', path):
+                with self.assertRaises(FileExistsError):
+                    packager.main()
+            self.assertEqual(path.read_bytes(), b'original')
 
     def test_hooks_and_runtime_have_no_preview_dependency(self):
         for path in (ROOT / 'mods/current/PlatoonSquadGenerator').rglob('*.lua'):
@@ -37,12 +57,12 @@ class PlaytestPackageTests(unittest.TestCase):
     def test_public_metadata_identifies_author_and_describes_gameplay(self):
         from lupa.lua51 import LuaRuntime
         lua = LuaRuntime()
-        lua.execute((ROOT / 'mods/current/PlatoonSquadGenerator/mod_info.lua').read_text())
+        lua.execute((RELEASE_SOURCE_ROOT / 'PlatoonSquadGenerator/mod_info.lua').read_text())
         metadata = lua.globals()
         self.assertEqual(metadata.name, 'Platoon Squad Generator')
         self.assertEqual(metadata.author, 'MacJoystick')
-        self.assertEqual(metadata.version, 57)
-        self.assertEqual(metadata.uid, "platoon_squad_generator_57")
+        self.assertEqual(metadata.version, 82)
+        self.assertEqual(metadata.uid, "platoon_squad_generator_82")
         self.assertEqual(metadata.github, 'https://github.com/IntenceResearching/PlatoonSquadGenerator')
         for section in ('Move or Patrol', 'AI disclosure:', 'Attribution:', 'Compatibility:'):
             self.assertIn(section, metadata.description)

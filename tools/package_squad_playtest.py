@@ -31,9 +31,13 @@ FILES = [f'{MOD_FOLDER}/{name}' for name in (
     'README.md',
     'textures/save-disk.dds',
     'textures/delete-skull.dds',
+    'textures/repeat-minus.dds',
+    'textures/repeat-plus.dds',
+    'textures/cycle-list.dds',
     'lua/runtime.lua',
     'lua/service.lua',
     'lua/ui.lua',
+    'lua/template_import.lua',
     'lua/localization.lua',
     'lua/map_markers.lua',
     'lua/route_diagnostics.lua',
@@ -56,7 +60,8 @@ def main():
     ):
         raise ValueError('Repository and mod LICENSE must use the same standard MIT terms')
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(ARCHIVE, 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
+    # Never silently replace an existing release, including the installed v82.
+    with ZipFile(ARCHIVE, 'x', compression=ZIP_DEFLATED, compresslevel=9) as archive:
         for name in sorted(FILES):
             info = ZipInfo(name, date_time=(2026, 12, 13, 0, 0, 0))
             info.compress_type = ZIP_DEFLATED
