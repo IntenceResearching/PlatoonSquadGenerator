@@ -1,5 +1,22 @@
 -- Experimental gameplay implementation. Single-human sandbox only.
 -- No world scans, ArmyPool, AI changes or control-group bindings.
+-- The diagnostic module is injected by tests; in FAF each sim/UI environment
+-- loads its own copy through the active mod location.
+local D=rawget(_G,'PSGChainDiagnostics105')
+if type(D)~='table' then
+    for _,mod in pairs(__active_mods or {}) do
+        if type(mod)=='table' and type(mod.uid)=='string'
+            and string.find(mod.uid,'^platoon_squad_generator_%d+$') then
+            local module=import(mod.location .. '/lua/chain_diagnostics.lua')
+            local get=rawget(module,'GetChainDiagnostics')
+            if type(get)=='function' then D=get()
+            elseif type(rawget(module,'Wrap'))=='function' then D=module end
+            if type(D)=='table' then rawset(_G,'PSGChainDiagnostics105',D) end
+            break
+        end
+    end
+end
+if type(D)~='table' then error('PSG chain diagnostics unavailable',0) end
 local Runtime = {}
 local function Msg(key,args) return {key=key,args=args or {}} end
 -- Geometry alone does not prove reachability; path and ownership checks remain
@@ -98,7 +115,7 @@ end
 local function recordSearchStart(g,u)
     local evidence=g.searchEvidence
     if not evidence or evidence.unknown or evidence.starts[u] then return end
-    local ok,bp=pcall(function() return u:GetBlueprint().BlueprintId end)
+    local ok,bp=D.Pcall(function() return u:GetBlueprint().BlueprintId end)
     if not ok or type(bp)~='string' then evidence.unknown=true; return end
     if not g.required[bp] then return end
     if evidence.count>=512 then evidence.unknown=true; return end
@@ -132,17 +149,17 @@ local function own(u, army) return u and not u.Dead and u:GetArmy() == army end
 -- Unknown ownership or an unavailable handle is not proof of loss: reopening
 -- a deficit in that state can duplicate a native order still in progress.
 local function productionObjectLost(u,army)
-    local ok,dead=pcall(function() return u.Dead end)
+    local ok,dead=D.Pcall(function() return u.Dead end)
     if ok and dead==true then return true end
     if not ok or (dead~=false and dead~=nil) then return false end
-    local known,owner=pcall(function() return u:GetArmy() end)
+    local known,owner=D.Pcall(function() return u:GetArmy() end)
     return known and type(owner)=='number' and owner~=army
 end
 -- Each probe is sequential and fail-closed. Nil Dead is the engine's usual
 -- not-dead convention, not proof of life beyond the remaining checks.
 -- A read error is not evidence of destruction or transfer.
 local function logRootFailure(g,reason,detail)
-    pcall(function()
+    D.Pcall(function()
         local tick=GetGameTick()
         if type(tick)~='number' then return end
         if g.lastRootDiagnostic and tick>=g.lastRootDiagnostic and tick-g.lastRootDiagnostic<100
@@ -158,30 +175,31 @@ local function rootOwned(g,army)
         logRootFailure(g,reason,detail)
         return false,reason,detail
     end
+    fail=D.Wrap('runtime.rootOwned.fail',fail)
     local u=g.root
     if not u then return fail('object_missing') end
-    local ok,dead=pcall(function() return u.Dead end)
+    local ok,dead=D.Pcall(function() return u.Dead end)
     if not ok then return fail('dead_read_error') end
     if dead==true then return fail('dead_confirmed') end
     if dead~=false and dead~=nil then return fail('dead_unknown',type(dead)) end
     local owner
-    ok,owner=pcall(function() return u:GetArmy() end)
+    ok,owner=D.Pcall(function() return u:GetArmy() end)
     if not ok then return fail('owner_read_error') end
     if type(owner)~='number' then return fail('owner_unknown',type(owner)) end
     if owner~=army then return fail('owner_changed') end
     local id
-    ok,id=pcall(function() return u:GetEntityId() end)
+    ok,id=D.Pcall(function() return u:GetEntityId() end)
     if not ok then return fail('id_read_error') end
     if entityNumber(id)==nil then return fail('id_type',type(id)) end
     local bp
-    ok,bp=pcall(function() return u:GetBlueprint() end)
+    ok,bp=D.Pcall(function() return u:GetBlueprint() end)
     if not ok then return fail('blueprint_read_error') end
     if type(bp)~='table' then return fail('blueprint_type',type(bp)) end
     g.rootCheckReason=nil; g.rootCheckDetail=nil
     return true
 end
 local function rememberRoot(g,unit)
-    local ok,id,bp=pcall(function() return unit:GetEntityId(),unit:GetBlueprint() end)
+    local ok,id,bp=D.Pcall(function() return unit:GetEntityId(),unit:GetBlueprint() end)
     if not ok or entityNumber(id)==nil or type(bp)~='table' or type(bp.BlueprintId)~='string' then
         -- This optional snapshot is for identifying a lost factory in UI;
         -- it is not the authorization check and should not mask its result.
@@ -215,13 +233,13 @@ local function distance(a,b) local dx=a[1]-b[1]; local dz=a[3]-b[3]; return dx*d
 local function unitIdle(u)
     if not u then return false end
     -- A missing IsDead (some harness units) is not evidence of death.
-    local okDead,dead=pcall(function() return u:IsDead() end)
+    local okDead,dead=D.Pcall(function() return u:IsDead() end)
     if okDead and dead then return false end
     -- If 'Busy' cannot be read, idleness cannot be proven: a Move must not be
     -- issued into a unit whose state is unknown.
-    local okBusy,busy=pcall(function() return u:IsUnitState('Busy') end)
+    local okBusy,busy=D.Pcall(function() return u:IsUnitState('Busy') end)
     if not okBusy or busy then return false end
-    local okQueue,queue=pcall(function() return u:GetCommandQueue() end)
+    local okQueue,queue=D.Pcall(function() return u:GetCommandQueue() end)
     if not okQueue or type(queue)~='table' then return false end
     return next(queue)==nil
 end
@@ -241,7 +259,7 @@ function Methods:InfluenceRepeatState(f)
         return nil,'hook_invalid'
     end
     if type(f.IsRepeatQueue)=='function' then
-        local ok,value=pcall(function() return f:IsRepeatQueue() end)
+        local ok,value=D.Pcall(function() return f:IsRepeatQueue() end)
         if ok and type(value)=='boolean' then return value,'sim_read' end
     end
     return nil,'unverified'
@@ -252,20 +270,20 @@ end
 -- The second/third returns are diagnostic only; every rejection still stops.
 function Methods:InfluenceQueueSnapshot(f)
     if not f then return nil,'factory_missing','nil' end
-    local okAPI,getN,getQ=pcall(function() return f.GetNumBuildOrders,f.GetCommandQueue end)
+    local okAPI,getN,getQ=D.Pcall(function() return f.GetNumBuildOrders,f.GetCommandQueue end)
     if not okAPI then return nil,'api_error',getN end
     if type(getN)~='function' then return nil,'count_api_missing',type(getN) end
     if type(getQ)~='function' then return nil,'queue_api_missing',type(getQ) end
-    local okN,total=pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
+    local okN,total=D.Pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
     if not okN then return nil,'count_error',total end
     if type(total)~='number' then return nil,'count_type',type(total) end
     if total~=total or total<0 or total>64 or total~=math.floor(total) then
         return nil,'count_value',tostring(total)
     end
-    local okQ,q=pcall(function() return f:GetCommandQueue() end)
+    local okQ,q=D.Pcall(function() return f:GetCommandQueue() end)
     if not okQ then return nil,'queue_error',q end
     if type(q)~='table' then return nil,'queue_type',type(q) end
-    local okSize,n=pcall(function() return size(q) end)
+    local okSize,n=D.Pcall(function() return size(q) end)
     if not okSize then return nil,'queue_size_error',n end
     if n>128 then return nil,'queue_budget',n end
     local entries=0
@@ -297,10 +315,10 @@ function Methods:InfluenceQueueDiagnostic(g,f,reason,detail)
     local last=g.influenceQueueDiagnosticTick
     if last and tick>=last and tick-last<100 then return end
     g.influenceQueueDiagnosticTick=tick
-    pcall(function()
+    D.Pcall(function()
         local id='?'
         if f then
-            local ok,value=pcall(function() return f:GetEntityId() end)
+            local ok,value=D.Pcall(function() return f:GetEntityId() end)
             if ok then id=tostring(value) end
         end
         local text=string.gsub(tostring(detail or '?'),'[%c%s]+',' ')
@@ -340,6 +358,7 @@ local NATIVE_HANDLE_TIMEOUT_TICKS = 30000
 -- load in FAF with "too many upvalues (limit=32)". A table costs a single slot
 -- however many thresholds it holds, so new tuning values cannot break loading.
 local TUNING={
+    ChainDiagnostics=D, -- shared upvalue slot; not a gameplay threshold
     -- Exit nudge: a unit that rolls off the pad but stalls near the factory
     -- (idle, never clears the departure radius) may get a helping Move only
     -- after explicit group opt-in. Empty queue can be a manual Stop. Attempts
@@ -496,7 +515,7 @@ local function queueHead(u)
 end
 local function setBlocked(u, blocked)
     if not u or not u.SetBlockCommandQueue then return false end
-    local ok = pcall(function() u:SetBlockCommandQueue(blocked) end)
+    local ok = TUNING.ChainDiagnostics.Pcall(function() u:SetBlockCommandQueue(blocked) end)
     return ok
 end
 local function candidate(q)
@@ -602,7 +621,7 @@ local function resolveAssemblyRally(g)
     local target=g.assemblyRally or base
     -- Candidate search extends 24, plus a conservative 64-unit maximum
     -- structure extent. This is a broad phase, not a movement exclusion zone.
-    local ok,near=pcall(GetUnitsInRect,target[1]-90,target[3]-90,target[1]+90,target[3]+90)
+    local ok,near=TUNING.ChainDiagnostics.Pcall(GetUnitsInRect,target[1]-90,target[3]-90,target[1]+90,target[3]+90)
     -- FAF's lua/utilities.lua treats nil from this API as an empty rectangle.
     -- A thrown error or another type remains unknown, never an empty result.
     if not ok or (near~=nil and type(near)~='table') then return nil,'query_unknown' end
@@ -617,12 +636,12 @@ local function resolveAssemblyRally(g)
     for _,u in ipairs(near) do
         count=count+1
         if count>4096 then return nil,'query_crowded' end
-        local known,structure=pcall(function()
+        local known,structure=TUNING.ChainDiagnostics.Pcall(function()
             return EntityCategoryContains(categories.STRUCTURE,u) or EntityCategoryContains(categories.FACTORY,u)
         end)
         if not known then return nil,'query_unknown' end
         if structure then
-            local valid,pos,bp=pcall(function() return u:GetPosition(),u:GetBlueprint() end)
+            local valid,pos,bp=TUNING.ChainDiagnostics.Pcall(function() return u:GetPosition(),u:GetBlueprint() end)
             if not valid or type(pos)~='table' or type(bp)~='table' or type(bp.Physics)~='table' then return nil,'unknown_size' end
             local x,z=bp.Physics.SkirtSizeX,bp.Physics.SkirtSizeZ
             if type(x)~='number' or type(z)~='number' or x~=x or z~=z or x<=0 or z<=0 or x>90 or z>90 then return nil,'unknown_size' end
@@ -643,7 +662,7 @@ local function resolveAssemblyRally(g)
     if not selected then return nil,reason=='occupied' and 'target_occupied' or 'query_unknown' end
     -- Never silently move the centre underneath a staged or moving squad.
     if g.assemblyRally and reason~='original' then return nil,'target_occupied' end
-    local heightOk,point=pcall(checkedPoint,selected)
+    local heightOk,point=TUNING.ChainDiagnostics.Pcall(checkedPoint,selected)
     if not heightOk or not point then return nil,'query_unknown' end
     return point,reason
 end
@@ -651,13 +670,13 @@ local function assemblyLog(g,event,detail)
     if (g.assemblyLogCount or 0)>=1000 then
         if not g.assemblyLogCapped then
             g.assemblyLogCapped=true
-            pcall(function() LOG('[PSG_ASSEMBLY] tick='..tostring(GetGameTick())
+            TUNING.ChainDiagnostics.Pcall(function() LOG('[PSG_ASSEMBLY] tick='..tostring(GetGameTick())
                 ..' army='..tostring(g.army)..' runtime='..tostring(g.runtimeId)..' group='..tostring(g.id)..' event=diagnostic_limit') end)
         end
         return
     end
     g.assemblyLogCount=(g.assemblyLogCount or 0)+1
-    pcall(function()
+    TUNING.ChainDiagnostics.Pcall(function()
         LOG('[PSG_ASSEMBLY] tick='..tostring(GetGameTick())..' army='..tostring(g.army)
             ..' runtime='..tostring(g.runtimeId)..' group='..tostring(g.id)..' revision='..tostring(g.revision)
             ..' batch='..tostring((g.sent or 0)+1)
@@ -745,7 +764,7 @@ end
 local function stagingRadius(units,formationCount)
     local largest=2
     for _,u in ipairs(units) do
-        local ok,bp=pcall(function() return u:GetBlueprint() end)
+        local ok,bp=TUNING.ChainDiagnostics.Pcall(function() return u:GetBlueprint() end)
         if not ok or type(bp)~='table' then return nil end
         if (bp.Footprint~=nil and type(bp.Footprint)~='table')
             or (bp.Physics~=nil and type(bp.Physics)~='table') then return nil end
@@ -784,7 +803,7 @@ local function logConcurrentApproaches(g,force)
                 a={count=0}; attempts[stage.attempt]=a; table.insert(ids,stage.attempt)
             end
             a.count=a.count+1
-            local ok,d=pcall(function() return math.sqrt(distance(position(e.object),stage.target)) end)
+            local ok,d=TUNING.ChainDiagnostics.Pcall(function() return math.sqrt(distance(position(e.object),stage.target)) end)
             if ok and type(d)=='number' and d==d then
                 a.min=not a.min and d or math.min(a.min,d)
                 a.max=not a.max and d or math.max(a.max,d)
@@ -866,7 +885,7 @@ local function pathProbe(self,g,units,point,kind,candidate)
                 end
                 self.pathBudget=self.pathBudget-1
                 local probePoint={point[1],point[2],point[3]}
-                local ok,result=pcall(function() return u:CanPathTo(probePoint) end)
+                local ok,result=TUNING.ChainDiagnostics.Pcall(function() return u:CanPathTo(probePoint) end)
                 if not ok or type(result)~='boolean' then
                     g.pathChecks[kind]=nil; return false,'path_unavailable'
                 end
@@ -926,6 +945,7 @@ function Methods:StageFactoryExit(g)
         return (needed[e.blueprint] or 0)>0
             or (self:InfluenceEnabled() and e.reservedNext==true)
     end
+    approachQuota=TUNING.ChainDiagnostics.Wrap('runtime.StageFactoryExit.approachQuota',approachQuota)
     for _,e in ipairs(g.units) do
         if e.phase=='held' and not e.staged and not e.stage
             and rawequal(e.producer,rec.object) and e.heldTick
@@ -1068,7 +1088,7 @@ function Methods:StageFactoryExit(g)
     assemblyLog(g,'approach_submitting','attempt='..tostring(attempt)..' units='..tostring(size(units))
         ..' rally_src=group'
         ..' rally_x='..tostring(reference[1])..' rally_z='..tostring(reference[3]))
-    local issued,issueError=pcall(IssueFormMove,units,target,g.formation,0)
+    local issued,issueError=TUNING.ChainDiagnostics.Pcall(IssueFormMove,units,target,g.formation,0)
     if not issued then
         assemblyLog(g,'approach_failed','attempt='..tostring(attempt)..' result=unknown_partial')
         error(issueError)
@@ -1077,14 +1097,14 @@ function Methods:StageFactoryExit(g)
     for _,e in ipairs(entries) do
         e.stage.baseline=captureBaseline(e.object)
         if e.exitObservedTick then
-            local idOk,id=pcall(function() return e.object:GetEntityId() end)
+            local idOk,id=TUNING.ChainDiagnostics.Pcall(function() return e.object:GetEntityId() end)
             assemblyLog(g,'approach_assigned','attempt='..tostring(attempt)
                 ..' unit='..(idOk and tostring(id) or '?')
                 ..' exit_to_approach='..tostring(math.max(0,tick-e.exitObservedTick)))
         end
     end
     local ids={}; for _,u in ipairs(units) do
-        local idOk,id=pcall(function() return u:GetEntityId() end)
+        local idOk,id=TUNING.ChainDiagnostics.Pcall(function() return u:GetEntityId() end)
         table.insert(ids,idOk and tostring(id) or '?')
     end
     local producerSet,producerCount={},0
@@ -1123,23 +1143,23 @@ local function diagnosticScalar(v)
     return '?'
 end
 local function diagnosticId(u)
-    local ok,id=pcall(function() return u and u:GetEntityId() end)
+    local ok,id=TUNING.ChainDiagnostics.Pcall(function() return u and u:GetEntityId() end)
     return ok and diagnosticScalar(id) or '?'
 end
 function Methods:UpgradeDiagnostic(g,phase,f,other,pending)
     g.upgradeDiagnostics=(g.upgradeDiagnostics or 0)+1
     if g.upgradeDiagnostics>100 then return end
-    pcall(function()
+    TUNING.ChainDiagnostics.Pcall(function()
         local prefix='[PSG_UPGRADE] tick='..tostring(GetGameTick())..' group='..tostring(g.id)
             ..' phase='..phase..' factory='..diagnosticId(f)..' other='..diagnosticId(other)
             ..' previous_pending='..diagnosticId(pending)..' root='..diagnosticId(g.root)
-        local okN,n=pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
-        local okF,focus=pcall(function() return f:GetFocusUnit() end)
-        local okS,building=pcall(function() return f:IsUnitState('Building') end)
+        local okN,n=TUNING.ChainDiagnostics.Pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
+        local okF,focus=TUNING.ChainDiagnostics.Pcall(function() return f:GetFocusUnit() end)
+        local okS,building=TUNING.ChainDiagnostics.Pcall(function() return f:IsUnitState('Building') end)
         local bp,frac='?','?'
         if okF and focus then
-            local okB,v=pcall(function() return focus:GetBlueprint().BlueprintId end); if okB then bp=diagnosticScalar(v) end
-            local okP,vp=pcall(function() return focus:GetFractionComplete() end); if okP then frac=diagnosticScalar(vp) end
+            local okB,v=TUNING.ChainDiagnostics.Pcall(function() return focus:GetBlueprint().BlueprintId end); if okB then bp=diagnosticScalar(v) end
+            local okP,vp=TUNING.ChainDiagnostics.Pcall(function() return focus:GetFractionComplete() end); if okP then frac=diagnosticScalar(vp) end
         end
         local p=g.production; local issued={}
         if p and p.issued then
@@ -1156,7 +1176,7 @@ function Methods:UpgradeDiagnostic(g,phase,f,other,pending)
         -- Avoid potentially expensive queue materialization if count is unknown
         -- or large. Native queue fields are observations, not proof of origin.
         if not okN or type(n)~='number' or n<0 or n>64 then return end
-        local okQ,q=pcall(function() return f:GetCommandQueue() end)
+        local okQ,q=TUNING.ChainDiagnostics.Pcall(function() return f:GetCommandQueue() end)
         if not okQ or type(q)~='table' then LOG(prefix..' queue=unavailable'); return end
         LOG(prefix..' queue_count='..tostring(size(q))..' truncated='..tostring(size(q)>4))
         for i=1,math.min(4,size(q)) do
@@ -1186,7 +1206,7 @@ local function retireDeadQuietLedger(self,f)
         or (p.unmatchedAt~=nil and (type(p.unmatchedAt)~='table' or next(p.unmatchedAt)~=nil))
         or self.possibleUpgradeLocks[f] then return false end
     for _,n in pairs(p.issued) do if type(n)~='number' or n~=0 then return false end end
-    local ok,dead=pcall(function() return f.Dead end)
+    local ok,dead=TUNING.ChainDiagnostics.Pcall(function() return f.Dead end)
     if not ok or dead~=true then return false end
     local rec=self.bindings[f]
     if rec and (rec.upgradePending or rec.upgradeWaiting) then return false end
@@ -1225,16 +1245,16 @@ function Methods:Install(g, f, automatic)
     table.insert(g.factories, rec)
     if rec.watched then return true end
     rec.watched=true
-    local function safe(fn)
-        return function(a, b)
+    local function safe(fn,name)
+        return D.Wrap(name or 'runtime.Install.callback',function(a, b)
             local g=rec.group
             if rec.retired or not g.enabled or g.fault or self.bindings[f] ~= rec then return end
-            local ok, err = pcall(function()
+            local ok, err = TUNING.ChainDiagnostics.Pcall(function()
                 if rec.automatic and not rec.upgradePending and not rec.upgradeWaiting and not self:GuardValid(rec) then self:RetireHelper(g,rec); return end
                 fn(a,b)
             end)
             if not ok then self:Fail(g, tostring(err)) end
-        end
+        end)
     end
     f:AddOnStartBuildCallback(safe(function(source, u)
         local g=rec.group
@@ -1267,8 +1287,8 @@ function Methods:Install(g, f, automatic)
             elseif p.enabled then p.blocked='unattributed_build' end
         end
         self:Trace(g,'start',u)
-        pcall(function() LOG('[PSG_BUILD] tick='..GetGameTick()..' group='..g.id..' factory='..diagnosticId(f)..' unit='..diagnosticId(u)..' bp='..diagnosticScalar(u:GetBlueprint().BlueprintId)) end)
-    end))
+        TUNING.ChainDiagnostics.Pcall(function() LOG('[PSG_BUILD] tick='..GetGameTick()..' group='..g.id..' factory='..diagnosticId(f)..' unit='..diagnosticId(u)..' bp='..diagnosticScalar(u:GetBlueprint().BlueprintId)) end)
+    end,'runtime.Install.onStart'))
     f:AddOnUnitBuiltCallback(safe(function(source, u)
         local g=rec.group
         if not rawequal(source,f) then error('factory_changed') end
@@ -1293,7 +1313,7 @@ function Methods:Install(g, f, automatic)
         if latest and rawequal(rec.upgradePending,u) then
             self:UpgradeDiagnostic(g,'upgrade_complete',f,u,nil)
             rec.upgradePending=nil; rec.collectPending=nil
-            local ok,upgrading=pcall(function() return f:IsUnitState('Upgrading') end)
+            local ok,upgrading=TUNING.ChainDiagnostics.Pcall(function() return f:IsUnitState('Upgrading') end)
             local verified=rec.upgradeOrderObserved or u.IsUpgrade==true or (ok and upgrading)
             rec.upgradeOrderObserved=nil
             if verified and own(u,g.army) and factory(u) and u:GetFractionComplete()==1 then
@@ -1338,13 +1358,13 @@ function Methods:Install(g, f, automatic)
         table.insert(g.units, {object=u, blueprint=bp, producer=f,
             phase='exit', tick=GetGameTick()})
         self:Trace(g,'collected_waiting_exit',u)
-    end), categories.ALLUNITS)
+    end,'runtime.Install.onBuilt'), categories.ALLUNITS)
     local invalidate = safe(function(source)
         if not rawequal(source, f) then error('factory_identity_unknown') end
         if rec.upgradeWaiting then return end
         if rec.automatic then self:RetireHelper(rec.group,rec); return end
         error('factory_lifecycle_changed')
-    end)
+    end,'runtime.Install.invalidate')
     f:AddUnitCallback(safe(function()
         local g=rec.group
         if rec.upgradePending then
@@ -1354,8 +1374,8 @@ function Methods:Install(g, f, automatic)
             return
         end
         if g.production and g.production.enabled then g.production.blocked='build_cancelled' end
-    end), 'OnFailedToBuild')
-    f:AddUnitCallback(function(source)
+    end,'runtime.Install.onFailed'), 'OnFailedToBuild')
+    f:AddUnitCallback(D.Wrap('runtime.Install.onKilled',function(source)
         -- A disabled watch must also release its binding if its factory dies;
         -- keeping a strong table key would retain every historical factory.
         if rec.retired and rawequal(source,f) and self.bindings[f]==rec then
@@ -1364,7 +1384,7 @@ function Methods:Install(g, f, automatic)
             return
         end
         invalidate(source)
-    end, 'OnKilled')
+    end), 'OnKilled')
     f:AddUnitCallback(invalidate, 'OnGiven')
     f:AddUnitCallback(invalidate, 'OnCaptured')
     return true
@@ -1513,7 +1533,7 @@ end
 -- route table if route commands are present.
 function Methods:FactoryRoute(g)
     if not g.root or not own(g.root, g.army) then return nil end
-    local ok, q = pcall(function() return g.root:GetCommandQueue() end)
+    local ok, q = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetCommandQueue() end)
     if not ok or type(q) ~= 'table' then return nil end
     local route, skipped = routeFromQueue(q, g.rally)
     if skipped > 0 then
@@ -1755,7 +1775,7 @@ function Methods:UpdateRallyScan(g)
         -- Other blueprint types are surplus, not members of this composition.
         if required[e.blueprint] then
             counts[e.blueprint]=(counts[e.blueprint] or 0)+1
-            local ok,valid,pos=pcall(function()
+            local ok,valid,pos=TUNING.ChainDiagnostics.Pcall(function()
                 return own(u,g.army) and u:GetFractionComplete()==1, u:GetPosition()
             end)
             if not ok or not valid or type(pos)~='table' or type(pos[1])~='number' or type(pos[3])~='number'
@@ -1886,7 +1906,7 @@ function Methods:InspectIdleCandidates(g)
         local missing=math.max(0,n-(held[bp] or 0)); need[bp]=missing; total=total+missing
     end
     if total==0 then return {status='no_deficit',possible=0} end
-    local ok,near=pcall(GetUnitsInRect,s.x-s.radius,s.z-s.radius,s.x+s.radius,s.z+s.radius)
+    local ok,near=TUNING.ChainDiagnostics.Pcall(GetUnitsInRect,s.x-s.radius,s.z-s.radius,s.x+s.radius,s.z+s.radius)
     -- The native API's nil convention is not verified. Treat it as an
     -- unavailable observation, never as proof that a search found no units.
     if not ok or type(near)~='table' then return {status='unknown'} end
@@ -1902,7 +1922,7 @@ function Methods:InspectIdleCandidates(g)
         if seen[u] then return {status='unknown'} end
         seen[u]=true
         if not tracked[u] and not idleDepartures[u] then
-            local known,eligible,bp,pos=pcall(function()
+            local known,eligible,bp,pos=TUNING.ChainDiagnostics.Pcall(function()
                 if not own(u,g.army) or not mobile(u) or u:GetFractionComplete()~=1 then return false end
                 local attached=u:IsUnitState('Attached')
                 if attached~=false and attached~=nil then return false end
@@ -1927,7 +1947,7 @@ function Methods:InspectIdleCandidates(g)
                         end
                     end
                     if not excluded then
-                        local idOk,id=pcall(function() return u:GetEntityId() end)
+                        local idOk,id=TUNING.ChainDiagnostics.Pcall(function() return u:GetEntityId() end)
                         local orderId=idOk and entityNumber(id) or nil
                         if not orderId or orderId<1 or ids[orderId] then return {status='unknown'} end
                         ids[orderId]=true; table.insert(possible,{object=u,blueprint=bp,id=orderId})
@@ -1965,13 +1985,13 @@ function Methods:ReserveFoundUnits(g)
     local reserved=0
     for _,e in ipairs(g.units or {}) do
         local u=e.object
-        local ownedOK,owned=pcall(function() return own(u,g.army) end)
+        local ownedOK,owned=TUNING.ChainDiagnostics.Pcall(function() return own(u,g.army) end)
         if ownedOK and owned then
             e.reservedNext=true; e.reserveWait=nil; reserved=reserved+1
             if not e.stage then
-                local qOK,q=pcall(function() return queue(u) end)
-                local idleOK,idle=pcall(function() return unitIdle(u) end)
-                local posOK,pos=pcall(function() return position(u) end)
+                local qOK,q=TUNING.ChainDiagnostics.Pcall(function() return queue(u) end)
+                local idleOK,idle=TUNING.ChainDiagnostics.Pcall(function() return unitIdle(u) end)
+                local posOK,pos=TUNING.ChainDiagnostics.Pcall(function() return position(u) end)
                 local at=posOK and rally and distance(pos,rally)<=25
                 -- Empty is not proof that a player did not press Stop.  Only
                 -- an observed idle claim or an already mod-controlled arrival
@@ -2021,11 +2041,11 @@ function Methods:RecheckReservedWaits(g)
         if e.reservedNext and e.reserveWait and not e.stage then
             inspected=inspected+1
             local u=e.object
-            local ownedOK,owned=pcall(function() return own(u,g.army) end)
+            local ownedOK,owned=TUNING.ChainDiagnostics.Pcall(function() return own(u,g.army) end)
             if ownedOK and owned then
-                local qOK,q=pcall(function() return queue(u) end)
-                local idleOK,idle=pcall(function() return unitIdle(u) end)
-                local posOK,pos=pcall(function() return position(u) end)
+                local qOK,q=TUNING.ChainDiagnostics.Pcall(function() return queue(u) end)
+                local idleOK,idle=TUNING.ChainDiagnostics.Pcall(function() return unitIdle(u) end)
+                local posOK,pos=TUNING.ChainDiagnostics.Pcall(function() return position(u) end)
                 local at=posOK and rally and distance(pos,rally)<=25
                 local mayStage=e.idleClaim==true or e.staged==true or e.commanded==true and e.baseline~=nil
                 if qOK and idleOK and idle and size(q)==0 and mayStage then
@@ -2108,7 +2128,7 @@ function Methods:Buildable(g,bp)
     if type(bp)~='string' or string.len(bp)==0 or string.len(bp)>64 then return false end
     for _,rec in ipairs(g.factories) do
         -- Invalid/mod-removed definitions must not abort the whole Sync.
-        local ok,result=pcall(function() return rec.object:CanBuild(bp) end)
+        local ok,result=TUNING.ChainDiagnostics.Pcall(function() return rec.object:CanBuild(bp) end)
         if ok and result then return true end
     end
     return false
@@ -2347,6 +2367,7 @@ local function partialProductionQuiet(g)
         if next(p.active or {}) then return false end
         return true
     end
+    quiet=TUNING.ChainDiagnostics.Wrap('runtime.partialProductionQuiet.quiet',quiet)
     if not quiet(g.production) then return false end
     for _,rt in ipairs(idleRuntimes) do
         if next(rt.possibleUpgradeLocks or {}) then return false end
@@ -2380,10 +2401,10 @@ function Methods:TickGroup(g)
             if not valid then
                 if rec.automatic then self:RetireHelper(g,rec)
                 else
-                    local ok,id=pcall(function() return rec.object:GetEntityId() end)
+                    local ok,id=TUNING.ChainDiagnostics.Pcall(function() return rec.object:GetEntityId() end)
                     g.faultFactory=ok and id or 0; g.faultRoot=rawequal(rec.object,g.root)
                     g.guardCheckReason=guardReason
-                    pcall(function()
+                    TUNING.ChainDiagnostics.Pcall(function()
                         LOG('[PSG_FACTORY_DIAG] tick='..tostring(GetGameTick())..' group='..tostring(g.id)
                             ..' factory='..tostring(g.faultFactory)..' root='..tostring(g.faultRoot)
                             ..' reason='..tostring(guardReason or 'unknown'))
@@ -2458,11 +2479,12 @@ function Methods:TickGroup(g)
     -- and in-flight entries retain priority, especially after a plan edit.
     local takeoverSlots,takeoverAllowed={},{}
     local function eligibleForTakeover(e)
-        local ok,valid=pcall(function()
+        local ok,valid=TUNING.ChainDiagnostics.Pcall(function()
             return own(e.object,g.army) and e.object:GetFractionComplete()==1
         end)
         return ok and valid==true
     end
+    eligibleForTakeover=TUNING.ChainDiagnostics.Wrap('runtime.TickGroup.eligibleForTakeover',eligibleForTakeover)
     for bp,n in pairs(g.required or {}) do takeoverSlots[bp]=n end
     for _,e in ipairs(g.units) do
         if (e.commanded or e.stage or e.staged) and eligibleForTakeover(e) and (takeoverSlots[e.blueprint] or 0)>0 then
@@ -2635,7 +2657,7 @@ function Methods:TickGroup(g)
                                 and rawequal(e.stage,stage) and g.rally and distance(stage.target,effectiveRally(g))<1
                                 and own(u,g.army) and unitIdle(u) then
                                 recovery.retryTick=tick; recovery.awaitingReturn=true
-                                local issued,err=pcall(IssueMove,{u},stage.target)
+                                local issued,err=TUNING.ChainDiagnostics.Pcall(IssueMove,{u},stage.target)
                                 if not issued then error(err) end
                                 stage.baseline=captureBaseline(u)
                                 assemblyLog(g,'approach_retry','unit='..tostring(u:GetEntityId()))
@@ -2723,7 +2745,7 @@ function Methods:TickGroup(g)
                 e.phase = 'held'
                 if not e.staged and g.rally and distance(position(u),factoryRally(g,e.producer))<=25 then
                     e.staged=true
-                    local idOk,id=pcall(function() return u:GetEntityId() end)
+                    local idOk,id=TUNING.ChainDiagnostics.Pcall(function() return u:GetEntityId() end)
                     assemblyLog(g,'rally_observed','unit='..(idOk and tostring(id) or '?')..' source=near_rally'
                         ..' exit_to_observed='..(e.exitObservedTick and tostring(math.max(0,GetGameTick()-e.exitObservedTick)) or 'unknown'))
                 end
@@ -2854,13 +2876,13 @@ function Methods:TickGroup(g)
     g.dispatchAttempt=(g.dispatchAttempt or 0)+1
     local attempt=g.dispatchAttempt
     assemblyLog(g,'route_submitting','attempt='..tostring(attempt)..' units='..tostring(size(chosen))..' steps='..tostring(size(route)))
-    local cleared,clearError=pcall(IssueClearCommands,chosen)
+    local cleared,clearError=TUNING.ChainDiagnostics.Pcall(IssueClearCommands,chosen)
     if not cleared then
         assemblyLog(g,'route_failed','attempt='..tostring(attempt)..' phase=clear result=unknown_partial')
         error(clearError)
     end
     for i,step in ipairs(route) do
-        local issued,issueError=pcall(function()
+        local issued,issueError=TUNING.ChainDiagnostics.Pcall(function()
             if step.action == 'patrol' then
                 IssueFormPatrol(chosen,step.position,g.formation,0)
             elseif step.action == 'attack' then
@@ -2880,7 +2902,7 @@ function Methods:TickGroup(g)
         ..' remaining='..tostring(size(g.units))..' submitted_batches='..tostring((g.sent or 0)+1))
     rememberDepartures(chosen,tick)
     do
-        local okRecord,recordError=pcall(function() self:RecordDispatch(g,chosen,route,tick) end)
+        local okRecord,recordError=TUNING.ChainDiagnostics.Pcall(function() self:RecordDispatch(g,chosen,route,tick) end)
         if not okRecord then WARN('[PSG_ASSEMBLY] dispatch_record_failed: ' .. tostring(recordError)) end
     end
     -- Other in-flight approaches of this group may still hold claims.
@@ -2900,7 +2922,7 @@ local function unresolvedProductionLock(lock)
         -- Confirmed destruction or transfer of this exact object can open a
         -- deficit. Errors and unknown ownership remain unresolved; never use
         -- garbage collection or an empty queue as evidence of completion.
-        local ok,dead=pcall(function() return unit.Dead end)
+        local ok,dead=TUNING.ChainDiagnostics.Pcall(function() return unit.Dead end)
         local lost=ok and dead==true
         -- Only ledgers with a recorded original army may treat a confirmed
         -- transfer as loss. Old/incomplete records stay conservative.
@@ -2912,7 +2934,7 @@ local function unresolvedProductionLock(lock)
     if activeUnresolved then return true end
     if lock.waiting then
         if not IsCommandDone then return true end
-        local ok,done=pcall(IsCommandDone,lock.waiting)
+        local ok,done=TUNING.ChainDiagnostics.Pcall(IsCommandDone,lock.waiting)
         if not ok or done~=true then return true end
     end
     return false
@@ -3028,7 +3050,7 @@ function Methods:ClaimIdleCandidates(g)
         if claimed>=TUNING.STAGE_MAX_BATCH or size(g.units)>=512 then break end
         if originally[v.object]==v.blueprint and not idleDepartures[v.object] then
             local u=v.object
-            local ok,valid,pos=pcall(function()
+            local ok,valid,pos=TUNING.ChainDiagnostics.Pcall(function()
                 if not own(u,g.army) or not mobile(u) or u:GetFractionComplete()~=1 then return false end
                 local attached=u:IsUnitState('Attached')
                 if attached~=nil and attached~=false then return false end
@@ -3191,7 +3213,7 @@ function Methods:ProductionDiagnostic(g,p)
     local tick=GetGameTick()
     if p.lastDiagnosticTick and tick-p.lastDiagnosticTick<100 then return end
     p.lastDiagnosticTick=tick
-    pcall(function()
+    TUNING.ChainDiagnostics.Pcall(function()
         local active=0
         local trackedByBp,activeByBp={},{}
         for _,e in ipairs(g.units or {}) do trackedByBp[e.blueprint]=(trackedByBp[e.blueprint] or 0)+1 end
@@ -3210,8 +3232,8 @@ function Methods:ProductionDiagnostic(g,p)
         for i,rec in ipairs(g.factories or {}) do
             if i>8 then break end
             local f=rec.object
-            local okN,n=pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
-            local okQ,q=pcall(function() return f:GetCommandQueue() end)
+            local okN,n=TUNING.ChainDiagnostics.Pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
+            local okQ,q=TUNING.ChainDiagnostics.Pcall(function() return f:GetCommandQueue() end)
             LOG('[PSG_RECOVERY] tick='..tick..' army='..diagnosticScalar(g.army)
                 ..' group='..diagnosticScalar(g.id)..' event=factory factory='..diagnosticId(f)
                 ..' pending='..diagnosticId(rec.pending)..' upgrade='..tostring(rec.upgradePending~=nil or rec.upgradeWaiting==true)
@@ -3236,7 +3258,8 @@ function Methods:InfluenceProductionRecovery(g,p)
         p.status=cause
         return true
     end
-    local pauseOK,paused=pcall(function() return g.root:IsPaused() end)
+    hold=TUNING.ChainDiagnostics.Wrap('runtime.InfluenceProductionRecovery.hold',hold)
+    local pauseOK,paused=TUNING.ChainDiagnostics.Pcall(function() return g.root:IsPaused() end)
     if not pauseOK or type(paused)~='boolean' then return hold('pause_unknown') end
     if paused then return hold('factory_paused') end
     if p.blocked=='pause_unknown' or p.blocked=='factory_paused' then
@@ -3321,7 +3344,7 @@ function Methods:ProductionTick(g)
             else outstanding=true end
         end
         if p.waiting and IsCommandDone then
-            local ok,done=pcall(IsCommandDone,p.waiting)
+            local ok,done=TUNING.ChainDiagnostics.Pcall(IsCommandDone,p.waiting)
             if ok and done==true then
                 p.waiting=nil
                 for bp,n in pairs(p.issued) do
@@ -3389,7 +3412,7 @@ function Methods:ProductionTick(g)
     if g.paused then p.status='group_paused'; return end
     if size(g.template)==0 then p.status='waiting_plan'; return end
     if self:InfluenceRed() then
-        local ok,paused=pcall(function() return g.root:IsPaused() end)
+        local ok,paused=TUNING.ChainDiagnostics.Pcall(function() return g.root:IsPaused() end)
         if not ok or type(paused)~='boolean' then p.blocked='pause_unknown'; p.status=p.blocked; return end
         if paused then p.status='factory_paused'; return end
     elseif g.root:IsPaused() then p.status='factory_paused'; return end
@@ -3420,7 +3443,7 @@ function Methods:ProductionTick(g)
         -- A failed or malformed native observation is not a reason to fault
         -- the whole group or to discard/reissue the existing request. Retry
         -- only the observation on a later service tick.
-        local observed,done=pcall(IsCommandDone,p.waiting)
+        local observed,done=TUNING.ChainDiagnostics.Pcall(IsCommandDone,p.waiting)
         if not observed or type(done)~='boolean' then
             p.status='waiting_handle_unknown'
             local tick=GetGameTick()
@@ -3581,7 +3604,7 @@ function Methods:ProductionTick(g)
                 LOG('[PSG_PLAYTEST] group=' .. g.id .. ' event=production_request blueprint=' .. item.blueprint
                     .. ' count=' .. n .. ' plan=' .. g.planIndex .. ' repeat=' .. g.planRepeat)
             end
-            local ok,handle=pcall(IssueBuildFactory,{g.root},item.blueprint,n)
+            local ok,handle=TUNING.ChainDiagnostics.Pcall(IssueBuildFactory,{g.root},item.blueprint,n)
             -- Zero has been observed as a possible return, but its engine
             -- semantics are not established. Never infer rejection or retry.
             if p.issuedCalls<=256 then
@@ -3635,7 +3658,7 @@ function Methods:AutoScanObject(g,object,phase,producer,role)
     local id=object:GetEntityId()
     local key=tostring(g.id) .. ':' .. tostring(id)
     local lines={}; local signature='read_failed'
-    local ok=pcall(function()
+    local ok=TUNING.ChainDiagnostics.Pcall(function()
         local q=queue(object); local pos=position(object)
         local near=g.rally and distance(pos,g.rally)<=(self:Radius(g)*self:Radius(g)) or false
         local attached=object:IsUnitState('Attached')==true
@@ -3649,7 +3672,7 @@ function Methods:AutoScanObject(g,object,phase,producer,role)
             -- reading, the factory's own distance to g.rally, and whether the
             -- factory is a STRUCTURE distinguishes "player re-set rally" from
             -- "factory drove off" without guessing.
-            local okRP, rp = pcall(function() return object:GetRallyPoint() end)
+            local okRP, rp = TUNING.ChainDiagnostics.Pcall(function() return object:GetRallyPoint() end)
             if okRP and type(rp) == 'table' and type(rp[1]) == 'number' and type(rp[3]) == 'number' then
                 local drp = math.sqrt(distance(rp,pos))
                 rallyInfo = ' rally_x=' .. scanScalar(rp[1]) .. ' rally_z=' .. scanScalar(rp[3])
@@ -3657,7 +3680,7 @@ function Methods:AutoScanObject(g,object,phase,producer,role)
             else
                 rallyInfo = ' rally=none'
             end
-            local okStr, isStr = pcall(function() return EntityCategoryContains(categories.STRUCTURE, object) end)
+            local okStr, isStr = TUNING.ChainDiagnostics.Pcall(function() return EntityCategoryContains(categories.STRUCTURE, object) end)
             rallyInfo = rallyInfo .. ' structure=' .. tostring(okStr and isStr or 'err')
             local dgr = g.rally and math.sqrt(distance(pos, g.rally)) or -1
             rallyInfo = rallyInfo .. ' factory_to_rally=' .. scanScalar(dgr)
@@ -3718,7 +3741,7 @@ function Methods:AutoScanTick()
                 visited[object]=true; reads=reads+1
                 local isFactory=scan.index<=size(g.factories)
                 -- Failure in diagnostics must never fault/pause the game group.
-                pcall(function() self:AutoScanObject(g,object,isFactory and 'factory' or record.phase,
+                TUNING.ChainDiagnostics.Pcall(function() self:AutoScanObject(g,object,isFactory and 'factory' or record.phase,
                     not isFactory and record.producer and record.producer:GetEntityId() or g.root:GetEntityId(),isFactory and 'factory' or 'candidate') end)
             end
         end
@@ -3748,7 +3771,7 @@ end
 -- live queue must be a contiguous tail of the issued route; anything else is
 -- a foreign order or unreadable, and returns nil with a reason.
 local function queueProgress(u,steps)
-    local ok,q=pcall(function() return u:GetCommandQueue() end)
+    local ok,q=TUNING.ChainDiagnostics.Pcall(function() return u:GetCommandQueue() end)
     if not ok or type(q)~='table' then return nil,'unreadable' end
     local m,n=size(q),size(steps)
     if m>n then return nil,'foreign' end
@@ -3762,7 +3785,7 @@ local function queueProgress(u,steps)
 end
 
 local function issueRouteSteps(units,route,formation)
-    local cleared,clearError=pcall(IssueClearCommands,units)
+    local cleared,clearError=TUNING.ChainDiagnostics.Pcall(IssueClearCommands,units)
     if not cleared then error(clearError) end
     for _,step in ipairs(route) do
         if step.action=='patrol' then IssueFormPatrol(units,step.position,formation,0)
@@ -3804,7 +3827,7 @@ function Methods:CheckDispatchRecord(rec)
     if size(correctable)==0 then return 'closed','window_passed' end
     local current=self:Route(g)
     if size(current)>0 and not stepsEqual(current,rec.steps) then
-        local ok,err=pcall(issueRouteSteps,correctable,current,g.formation)
+        local ok,err=TUNING.ChainDiagnostics.Pcall(issueRouteSteps,correctable,current,g.formation)
         if not ok then return 'closed','correction_failed' end
         rec.units=correctable
         rec.steps=self:Copy(current)
@@ -3827,7 +3850,7 @@ function Methods:CorrectDispatchedTick()
         local rec=list[self.dispatchCursor]
         if rec and not rec.closed and (rec.checkNow or tick-(rec.lastCheck or rec.tick)>=DISPATCH_CHECK_TICKS) then
             rec.checkNow=false; rec.lastCheck=tick; checks=checks+1
-            local ok,status,reason=pcall(function() return self:CheckDispatchRecord(rec) end)
+            local ok,status,reason=TUNING.ChainDiagnostics.Pcall(function() return self:CheckDispatchRecord(rec) end)
             if not ok then status='closed'; reason='error' end
             if status=='closed' then
                 rec.closed=true
@@ -3857,12 +3880,12 @@ function Methods:OrderHint(army,ids)
     for _,rec in ipairs(self.dispatched) do
         if not rec.closed and rec.army==army and not rec.checkNow then
             for _,u in ipairs(rec.units) do
-                local ok,id=pcall(function() return u:GetEntityId() end)
+                local ok,id=TUNING.ChainDiagnostics.Pcall(function() return u:GetEntityId() end)
                 if ok and wanted[tostring(id)] then rec.checkNow=true; marked=marked+1; break end
             end
         end
     end
-    pcall(function() LOG('[PSG_ASSEMBLY] tick='..tostring(GetGameTick())..' army='..tostring(army)..' event=dispatch_hint marked='..tostring(marked)) end)
+    TUNING.ChainDiagnostics.Pcall(function() LOG('[PSG_ASSEMBLY] tick='..tostring(GetGameTick())..' army='..tostring(army)..' event=dispatch_hint marked='..tostring(marked)) end)
 end
 
 function Methods:Tick()
@@ -3870,7 +3893,7 @@ function Methods:Tick()
     self.pathBudget=PATH_CHECKS_PER_TICK
     self:AutoScanTick()
     do
-        local okCorrect,errCorrect=pcall(function() self:CorrectDispatchedTick() end)
+        local okCorrect,errCorrect=TUNING.ChainDiagnostics.Pcall(function() self:CorrectDispatchedTick() end)
         if not okCorrect then WARN('[PSG_ASSEMBLY] dispatch_correction_failed: ' .. tostring(errCorrect)) end
     end
     -- Rotate first group so bounded native path checks cannot be monopolized
@@ -3881,7 +3904,7 @@ function Methods:Tick()
         self.pathGroupCursor=start
         for step=0,n-1 do
             local g=self.groups[math.mod(start+step-1,n)+1]
-            local ok, err = pcall(function() self:TickGroup(g) end)
+            local ok, err = TUNING.ChainDiagnostics.Pcall(function() self:TickGroup(g) end)
             if not ok then self:Fail(g, tostring(err)) end
         end
     end
@@ -3892,7 +3915,7 @@ function Methods:Tick()
         self.stageGroupCursor=math.mod(self.stageGroupCursor or 0,size(self.groups))+1
         local g=self.groups[self.stageGroupCursor]
         if g.stageNeeded and (not g.lastStageAttempt or GetGameTick()-g.lastStageAttempt>=TUNING.STAGE_INTERVAL) then
-            local ok,err=pcall(function() self:StageFactoryExit(g) end)
+            local ok,err=TUNING.ChainDiagnostics.Pcall(function() self:StageFactoryExit(g) end)
             if not ok then self:Fail(g,tostring(err)) end
             break
         end
@@ -3901,7 +3924,7 @@ function Methods:Tick()
         self.discoveryCursor=math.mod(self.discoveryCursor or 0,size(self.groups))+1
         local g=self.groups[self.discoveryCursor]
         if g.enabled and not g.fault then
-            local ok=pcall(function() self:DiscoverHelpers(g) end)
+            local ok=TUNING.ChainDiagnostics.Pcall(function() self:DiscoverHelpers(g) end)
             if not ok then
                 g.discoveryStatus='unavailable'; g.guardSnapshot=nil; g.guardCursor=nil
                 if g.production and g.production.enabled then g.production.blocked='guard_unknown' end
@@ -3913,7 +3936,7 @@ function Methods:Tick()
         self.productionCursor=math.mod(self.productionCursor or 0,size(self.groups))+1
         local g=self.groups[self.productionCursor]
         if g.production and g.production.enabled then
-            local ok=pcall(function() self:ProductionTick(g) end)
+            local ok=TUNING.ChainDiagnostics.Pcall(function() self:ProductionTick(g) end)
             if not ok then g.production.blocked='unknown_result'; g.production.status='unknown_result' end
             break
         end
@@ -4185,6 +4208,7 @@ function Methods:Action(army, action, units, point, data)
                     assemblyLog(g,'upgrade_successor_quarantine','reason=unresolved_native_request')
                 end
             end
+            quarantineSuccessor=TUNING.ChainDiagnostics.Wrap('runtime.Action.quarantineSuccessor',quarantineSuccessor)
             local rec=self.bindings[g.root]
             if rec then quarantineSuccessor(rec.upgradePending) end
             for _,up in ipairs(g.pendingFactoryUpgrades or {}) do
@@ -4370,7 +4394,7 @@ function Methods:Metrics(g)
             -- Count this observation in the total, not in the ready quota;
             -- in particular do not clear its queue merely to count it. An
             -- empty queue near rally cannot distinguish arrival from Stop.
-            local ok,observed=pcall(function()
+            local ok,observed=TUNING.ChainDiagnostics.Pcall(function()
                 return own(e.object,g.army) and size(queue(e.object))==0
                     and distance(position(e.object),factoryRally(g,e.producer))<=25
             end)
@@ -4440,7 +4464,7 @@ function Methods:Snapshot(army,groupId)
     end
     out.diagnosticUnits={}
     for _,e in ipairs(g.units) do
-        local ok,id=pcall(function()
+        local ok,id=TUNING.ChainDiagnostics.Pcall(function()
             if own(e.object,g.army) then return e.object:GetEntityId() end
         end)
         if ok and entityNumber(id)~=nil then
@@ -4460,9 +4484,9 @@ function Methods:Snapshot(army,groupId)
     -- throw 'Game object has been destroyed' on a dead handle, which took down
     -- every status snapshot (game_28269179). own() checks Dead, but the engine
     -- can destroy the handle before Dead propagates; wrap in pcall.
-    local okEid, eid = pcall(function() return g.root:GetEntityId() end)
+    local okEid, eid = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetEntityId() end)
     out.entityId = okEid and eid or 0
-    local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
+    local okBp, bp = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetBlueprint() end)
     out.height = (okBp and bp and bp.SizeY or 5) + 2
     local metrics=self:Metrics(g)
     for key,value in pairs(metrics) do out[key]=value end
@@ -4516,8 +4540,8 @@ function Methods:Groups(army)
                 if y==nil then return true end
                 return x<y
             end)
-            local okEid, eid = pcall(function() return g.root:GetEntityId() end)
-            local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
+            local okEid, eid = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetEntityId() end)
+            local okBp, bp = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetBlueprint() end)
             if not okEid or not okBp or not bp then
                 -- Root handle destroyed before Dead propagated; skip this group
                 -- so the UI does not receive a stale entry that crashes it.
@@ -4545,14 +4569,14 @@ function Methods:Counters(army)
     local counters={}
     for _,g in ipairs(self.groups) do
         if g.army==army and g.enabled and rootOwned(g,army) then
-            local okEid, eid = pcall(function() return g.root:GetEntityId() end)
-            local okBp, bp = pcall(function() return g.root:GetBlueprint() end)
+            local okEid, eid = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetEntityId() end)
+            local okBp, bp = TUNING.ChainDiagnostics.Pcall(function() return g.root:GetBlueprint() end)
             if not okEid or not okBp or not bp then
                 -- Root handle destroyed before Dead propagated; skip silently.
             else
             local s=self:Metrics(g)
             s.id=g.id; s.entityId=eid
-            local okPos, pos = pcall(function() return position(g.root) end)
+            local okPos, pos = TUNING.ChainDiagnostics.Pcall(function() return position(g.root) end)
             s.root = okPos and pos or {0,0,0}
             s.height=(bp.SizeY or 5)+2; s.planIndex=g.planIndex
             table.insert(counters,{id=s.id,entityId=s.entityId,root=s.root,height=s.height,arrived=s.arrived,total=s.total,planIndex=s.planIndex,reason=s.reason})
@@ -4583,5 +4607,126 @@ function Methods:Counters(army)
     end
     return counters
 end
+-- Explicit chain allowlist.  These assignments intentionally happen after all
+-- definitions: closures see the wrapped local, while pure arithmetic, logging,
+-- copy/scalar helpers and presentation snapshots remain unwrapped.  Reassign
+-- the three early exposed references as well, so no caller retains a raw function.
+selectRallyPoint=D.Wrap('runtime.selectRallyPoint',selectRallyPoint)
+resetSearchEvidence=D.Wrap('runtime.resetSearchEvidence',resetSearchEvidence)
+recordSearchStart=D.Wrap('runtime.recordSearchStart',recordSearchStart)
+recordSearchCompletion=D.Wrap('runtime.recordSearchCompletion',recordSearchCompletion)
+entityNumber=D.Wrap('runtime.entityNumber',entityNumber)
+sameEntityId=D.Wrap('runtime.sameEntityId',sameEntityId)
+own=D.Wrap('runtime.own',own)
+productionObjectLost=D.Wrap('runtime.productionObjectLost',productionObjectLost)
+rootOwned=D.Wrap('runtime.rootOwned',rootOwned)
+rememberRoot=D.Wrap('runtime.rememberRoot',rememberRoot)
+factory=D.Wrap('runtime.factory',factory)
+automaticProducer=D.Wrap('runtime.automaticProducer',automaticProducer)
+mobile=D.Wrap('runtime.mobile',mobile)
+position=D.Wrap('runtime.position',position)
+unitIdle=D.Wrap('runtime.unitIdle',unitIdle)
+queue=D.Wrap('runtime.queue',queue)
+captureBaseline=D.Wrap('runtime.captureBaseline',captureBaseline)
+queueClean=D.Wrap('runtime.queueClean',queueClean)
+sameCommand=D.Wrap('runtime.sameCommand',sameCommand)
+queueIsOurMove=D.Wrap('runtime.queueIsOurMove',queueIsOurMove)
+isOurNudgeMove=D.Wrap('runtime.isOurNudgeMove',isOurNudgeMove)
+playerOverride=D.Wrap('runtime.playerOverride',playerOverride)
+queueHead=D.Wrap('runtime.queueHead',queueHead)
+setBlocked=D.Wrap('runtime.setBlocked',setBlocked)
+candidate=D.Wrap('runtime.candidate',candidate)
+checkedPoint=D.Wrap('runtime.checkedPoint',checkedPoint)
+nativeRoutePoint=D.Wrap('runtime.nativeRoutePoint',nativeRoutePoint)
+pruneDepartureHints=D.Wrap('runtime.pruneDepartureHints',pruneDepartureHints)
+rememberDepartures=D.Wrap('runtime.rememberDepartures',rememberDepartures)
+effectiveRally=D.Wrap('runtime.effectiveRally',effectiveRally)
+rallyKey=D.Wrap('runtime.rallyKey',rallyKey)
+factoryRally=D.Wrap('runtime.factoryRally',factoryRally)
+resolveAssemblyRally=D.Wrap('runtime.resolveAssemblyRally',resolveAssemblyRally)
+setUnits=D.Wrap('runtime.setUnits',setUnits)
+safetyWait=D.Wrap('runtime.safetyWait',safetyWait)
+activeClaimAttempts=D.Wrap('runtime.activeClaimAttempts',activeClaimAttempts)
+rallySafety=D.Wrap('runtime.rallySafety',rallySafety)
+stagingRadius=D.Wrap('runtime.stagingRadius',stagingRadius)
+pathProbe=D.Wrap('runtime.pathProbe',pathProbe)
+retireDeadQuietLedger=D.Wrap('runtime.retireDeadQuietLedger',retireDeadQuietLedger)
+routeFromQueue=D.Wrap('runtime.routeFromQueue',routeFromQueue)
+idleSessionOkay=D.Wrap('runtime.idleSessionOkay',idleSessionOkay)
+registerIdleRuntime=D.Wrap('runtime.registerIdleRuntime',registerIdleRuntime)
+registerIdleGroup=D.Wrap('runtime.registerIdleGroup',registerIdleGroup)
+unregisterIdleGroup=D.Wrap('runtime.unregisterIdleGroup',unregisterIdleGroup)
+quarantineDepartures=D.Wrap('runtime.quarantineDepartures',quarantineDepartures)
+sampleApproachRecovery=D.Wrap('runtime.sampleApproachRecovery',sampleApproachRecovery)
+partialProductionQuiet=D.Wrap('runtime.partialProductionQuiet',partialProductionQuiet)
+unresolvedProductionLock=D.Wrap('runtime.unresolvedProductionLock',unresolvedProductionLock)
+upgradeQuarantined=D.Wrap('runtime.upgradeQuarantined',upgradeQuarantined)
+unresolvedGuardLock=D.Wrap('runtime.unresolvedGuardLock',unresolvedGuardLock)
+idleLedgerQuiet=D.Wrap('runtime.idleLedgerQuiet',idleLedgerQuiet)
+idleAllLedgersQuiet=D.Wrap('runtime.idleAllLedgersQuiet',idleAllLedgersQuiet)
+idleStillAvailable=D.Wrap('runtime.idleStillAvailable',idleStillAvailable)
+automaticIdleSearch=D.Wrap('runtime.automaticIdleSearch',automaticIdleSearch)
+stepsEqual=D.Wrap('runtime.stepsEqual',stepsEqual)
+queueProgress=D.Wrap('runtime.queueProgress',queueProgress)
+issueRouteSteps=D.Wrap('runtime.issueRouteSteps',issueRouteSteps)
+
+Methods.InfluenceMode=D.Wrap('runtime.Methods.InfluenceMode',Methods.InfluenceMode)
+Methods.InfluenceEnabled=D.Wrap('runtime.Methods.InfluenceEnabled',Methods.InfluenceEnabled)
+Methods.InfluenceRed=D.Wrap('runtime.Methods.InfluenceRed',Methods.InfluenceRed)
+Methods.SetInfluenceMode=D.Wrap('runtime.Methods.SetInfluenceMode',Methods.SetInfluenceMode)
+Methods.CycleInfluence=D.Wrap('runtime.Methods.CycleInfluence',Methods.CycleInfluence)
+Methods.InfluenceRepeatState=D.Wrap('runtime.Methods.InfluenceRepeatState',Methods.InfluenceRepeatState)
+Methods.InfluenceQueueSnapshot=D.Wrap('runtime.Methods.InfluenceQueueSnapshot',Methods.InfluenceQueueSnapshot)
+Methods.InfluenceQueueDiagnostic=D.Wrap('runtime.Methods.InfluenceQueueDiagnostic',Methods.InfluenceQueueDiagnostic)
+Methods.InfluenceLedgerQuiet=D.Wrap('runtime.Methods.InfluenceLedgerQuiet',Methods.InfluenceLedgerQuiet)
+Methods.StageFactoryExit=D.Wrap('runtime.Methods.StageFactoryExit',Methods.StageFactoryExit)
+Methods.UpgradeDiagnostic=D.Wrap('runtime.Methods.UpgradeDiagnostic',Methods.UpgradeDiagnostic)
+Methods.Fail=D.Wrap('runtime.Methods.Fail',Methods.Fail)
+Methods.GuardValid=D.Wrap('runtime.Methods.GuardValid',Methods.GuardValid)
+Methods.Install=D.Wrap('runtime.Methods.Install',Methods.Install)
+Methods.RetireHelper=D.Wrap('runtime.Methods.RetireHelper',Methods.RetireHelper)
+Methods.DiscoverHelpers=D.Wrap('runtime.Methods.DiscoverHelpers',Methods.DiscoverHelpers)
+Methods.Wanted=D.Wrap('runtime.Methods.Wanted',Methods.Wanted)
+Methods.FactoryRoute=D.Wrap('runtime.Methods.FactoryRoute',Methods.FactoryRoute)
+Methods.Route=D.Wrap('runtime.Methods.Route',Methods.Route)
+Methods.OwnedQueue=D.Wrap('runtime.Methods.OwnedQueue',Methods.OwnedQueue)
+Methods.UpdateRallyScan=D.Wrap('runtime.Methods.UpdateRallyScan',Methods.UpdateRallyScan)
+Methods.InspectIdleCandidates=D.Wrap('runtime.Methods.InspectIdleCandidates',Methods.InspectIdleCandidates)
+Methods.Activate=D.Wrap('runtime.Methods.Activate',Methods.Activate)
+Methods.ReserveFoundUnits=D.Wrap('runtime.Methods.ReserveFoundUnits',Methods.ReserveFoundUnits)
+Methods.RecheckReservedWaits=D.Wrap('runtime.Methods.RecheckReservedWaits',Methods.RecheckReservedWaits)
+Methods.InfluenceReserveWaiting=D.Wrap('runtime.Methods.InfluenceReserveWaiting',Methods.InfluenceReserveWaiting)
+Methods.InfluenceReserveRecheck=D.Wrap('runtime.Methods.InfluenceReserveRecheck',Methods.InfluenceReserveRecheck)
+Methods.Advance=D.Wrap('runtime.Methods.Advance',Methods.Advance)
+Methods.UnblockAll=D.Wrap('runtime.Methods.UnblockAll',Methods.UnblockAll)
+Methods.Buildable=D.Wrap('runtime.Methods.Buildable',Methods.Buildable)
+Methods.SavePlans=D.Wrap('runtime.Methods.SavePlans',Methods.SavePlans)
+Methods.Catalogue=D.Wrap('runtime.Methods.Catalogue',Methods.Catalogue)
+Methods.Configure=D.Wrap('runtime.Methods.Configure',Methods.Configure)
+Methods.FinishFactoryUpgrade=D.Wrap('runtime.Methods.FinishFactoryUpgrade',Methods.FinishFactoryUpgrade)
+Methods.TickGroup=D.Wrap('runtime.Methods.TickGroup',Methods.TickGroup)
+Methods.ClaimIdleCandidates=D.Wrap('runtime.Methods.ClaimIdleCandidates',Methods.ClaimIdleCandidates)
+Methods.StartProduction=D.Wrap('runtime.Methods.StartProduction',Methods.StartProduction)
+Methods.ClearProductionBlock=D.Wrap('runtime.Methods.ClearProductionBlock',Methods.ClearProductionBlock)
+Methods.ProductionDiagnostic=D.Wrap('runtime.Methods.ProductionDiagnostic',Methods.ProductionDiagnostic)
+Methods.InfluenceProductionRecovery=D.Wrap('runtime.Methods.InfluenceProductionRecovery',Methods.InfluenceProductionRecovery)
+Methods.ProductionTick=D.Wrap('runtime.Methods.ProductionTick',Methods.ProductionTick)
+Methods.AutoScanState=D.Wrap('runtime.Methods.AutoScanState',Methods.AutoScanState)
+Methods.AutoScanObject=D.Wrap('runtime.Methods.AutoScanObject',Methods.AutoScanObject)
+Methods.AutoScanTick=D.Wrap('runtime.Methods.AutoScanTick',Methods.AutoScanTick)
+Methods.RecordDispatch=D.Wrap('runtime.Methods.RecordDispatch',Methods.RecordDispatch)
+Methods.CheckDispatchRecord=D.Wrap('runtime.Methods.CheckDispatchRecord',Methods.CheckDispatchRecord)
+Methods.CorrectDispatchedTick=D.Wrap('runtime.Methods.CorrectDispatchedTick',Methods.CorrectDispatchedTick)
+Methods.OrderHint=D.Wrap('runtime.Methods.OrderHint',Methods.OrderHint)
+Methods.Tick=D.Wrap('runtime.Methods.Tick',Methods.Tick)
+Methods.FindGroup=D.Wrap('runtime.Methods.FindGroup',Methods.FindGroup)
+Methods.ClearSquads=D.Wrap('runtime.Methods.ClearSquads',Methods.ClearSquads)
+Methods.ObserveNativeRoute=D.Wrap('runtime.Methods.ObserveNativeRoute',Methods.ObserveNativeRoute)
+Methods.InfluenceAction=D.Wrap('runtime.Methods.InfluenceAction',Methods.InfluenceAction)
+Methods.Action=D.Wrap('runtime.Methods.Action',Methods.Action)
+
+Runtime.SelectRallyPoint=selectRallyPoint
+Runtime.UnitIdle=unitIdle
+Runtime.New=D.Wrap('runtime.New',Runtime.New)
 function GetRuntime() return Runtime end
 return Runtime

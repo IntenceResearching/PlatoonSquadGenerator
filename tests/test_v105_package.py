@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import package_rally105_experiment as package
 from check_v84_overlay import composition, EXPECTED_OVERLAY
 
-OVERLAY_FILES = EXPECTED_OVERLAY | {'hook/lua/SimCallbacks.lua', 'lua/service.lua'}
+OVERLAY_FILES = EXPECTED_OVERLAY | {'hook/lua/SimCallbacks.lua', 'lua/service.lua', 'lua/chain_diagnostics.lua'}
 
 
 class V105ArchiveTests(unittest.TestCase):
@@ -26,7 +26,8 @@ class V105ArchiveTests(unittest.TestCase):
 
     def test_exact_composition(self):
         sources = composition(package.SOURCE_ROOT / package.MOD_FOLDER, package.OVERLAY,
-                              package.FILES, OVERLAY_FILES)
+                              package.FILES, OVERLAY_FILES,
+                              additive_overlay={'lua/chain_diagnostics.lua'})
         with ZipFile(package.ARCHIVE) as archive:
             self.assertEqual(sorted(archive.namelist()), sorted(package.FILES))
             self.assertIsNone(archive.testzip())

@@ -7,8 +7,9 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from check_v84_overlay import composition, EXPECTED_OVERLAY
-from package_squad_playtest import FILES, MOD_FOLDER, ROOT, SOURCE_ROOT, UID, VERSION, read_release
+from package_squad_playtest import FILES as BASE_FILES, MOD_FOLDER, ROOT, SOURCE_ROOT, UID, VERSION, read_release
 
+FILES = BASE_FILES + [f'{MOD_FOLDER}/lua/chain_diagnostics.lua']
 OVERLAY = ROOT / 'experiments/rally-105' / MOD_FOLDER
 ARCHIVE = ROOT / 'releases/PlatoonSquadGenerator-105.zip'
 
@@ -18,7 +19,9 @@ def build(destination: Path = ARCHIVE):
         raise ValueError('v105 experiment requires the v82 baseline')
     if read_release(OVERLAY / 'mod_info.lua') != (105, 'platoon_squad_generator_105'):
         raise ValueError('unexpected v105 version or UID')
-    files = composition(SOURCE_ROOT / MOD_FOLDER, OVERLAY, FILES, EXPECTED_OVERLAY | {'hook/lua/SimCallbacks.lua', 'lua/service.lua'})
+    files = composition(SOURCE_ROOT / MOD_FOLDER, OVERLAY, FILES, EXPECTED_OVERLAY | {
+        'hook/lua/SimCallbacks.lua', 'lua/service.lua', 'lua/chain_diagnostics.lua'},
+        additive_overlay={'lua/chain_diagnostics.lua'})
     # Read everything before opening the destination, so failed preflight never
     # leaves a partial archive. The 'x' mode protects existing archives.
     content = {f'{MOD_FOLDER}/{name}': source.read_bytes() for name, source, _ in files}

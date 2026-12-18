@@ -7,6 +7,15 @@ do
         if type(mod.uid)=='string' and string.find(mod.uid,'^platoon_squad_generator_%d+$') then location=mod.location; break end
     end
     if location then
+        local D=rawget(_G,'PSGChainDiagnostics105')
+        if type(D)~='table' then
+            local module=import(location .. '/lua/chain_diagnostics.lua')
+            local get=rawget(module,'GetChainDiagnostics')
+            if type(get)=='function' then D=get()
+            elseif type(rawget(module,'Wrap'))=='function' then D=module end
+            if type(D)=='table' then rawset(_G,'PSGChainDiagnostics105',D) end
+        end
+        if type(D)~='table' then error('PSG chain diagnostics unavailable',0) end
         local service=import(location .. '/lua/service.lua')
         local Runtime=import(location .. '/lua/runtime.lua').GetRuntime()
         local simUtils=import('/lua/simutils.lua')
@@ -22,7 +31,7 @@ do
         local probeModule=import(location .. '/lua/probe.lua')
         local getProbe=rawget(probeModule,'GetProbe')
         if type(getProbe)=='function' then
-            local okGet, result=pcall(getProbe)
+            local okGet, result=D.Pcall(getProbe)
             if okGet and type(result)=='table' then Probe=result end
         end
         if type(Probe)~='table' or type(Probe.Run)~='function' then
@@ -34,7 +43,7 @@ do
             -- up in env, so env.GetProbe() returns the Probe table. A 'local'
             -- Probe would NOT be in env -- that was the v44 bug.
             local env=setmetatable({}, {__index=_G})
-            local okLoad, errLoad=pcall(function()
+            local okLoad, errLoad=D.Pcall(function()
                 local fn=assert(loadfile(location .. '/lua/probe.lua'))
                 setfenv(fn, env)
                 fn()
@@ -42,7 +51,7 @@ do
             if okLoad then
                 local fbGetProbe=rawget(env,'GetProbe')
                 if type(fbGetProbe)=='function' then
-                    local okFb, fbResult=pcall(fbGetProbe)
+                    local okFb, fbResult=D.Pcall(fbGetProbe)
                     if okFb and type(fbResult)=='table' and type(fbResult.Run)=='function' then
                         Probe=fbResult
                         LOG('[PSG_PLAYTEST] probe_loaded_fallback OK')
@@ -56,8 +65,8 @@ do
                 WARN('[PSG_PLAYTEST] probe_load_fallback_failed: ' .. tostring(errLoad))
             end
         end
-        Callbacks.SquadAssemblyPlaytest=function(data,units)
-            local ok,err=pcall(function()
+        Callbacks.SquadAssemblyPlaytest=D.Wrap('hook.SquadAssemblyPlaytest',function(data,units)
+            local ok,err=D.Pcall(function()
                 if type(data)~='table' or type(data.action)~='string' then return end
                 if data.action=='probe' then
                     local sel=SecureUnits(units) or {}
@@ -86,10 +95,18 @@ do
                 service.Request(Runtime,simUtils.GetCurrentCommandSourceArmy(),data.action,SecureUnits(units) or {},data.point,data)
             end)
             if not ok then WARN('[PSG_PLAYTEST] request_failed: ' .. tostring(err)) end
-        end
+        end)
     end
 end
 
     end)
-    if not ok then pcall(WARN,'[PSG_PLAYTEST] hook_initialization_failed: '..tostring(err)) end
+    if not ok then
+        local diagnostic=rawget(_G,'PSGChainDiagnostics105')
+        if type(diagnostic)=='table' then
+            diagnostic.Enter('hook.initialize')
+            err=diagnostic.Annotate(err)
+            diagnostic.Leave()
+        end
+        pcall(WARN,'[PSG_PLAYTEST] hook_initialization_failed: '..tostring(err))
+    end
 end

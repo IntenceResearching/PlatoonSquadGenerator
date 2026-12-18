@@ -10,6 +10,9 @@ MOD = ROOT / 'mods/current/PlatoonSquadGenerator'
 class PlaytestRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
+        diagnostics = MOD / 'lua/chain_diagnostics.lua'
+        if diagnostics.exists():
+            self.lua.globals().PSGChainDiagnostics105 = self.lua.execute(diagnostics.read_text())
         self.lua.globals().L = self.lua.execute((MOD / 'lua/localization.lua').read_text())
         self.lua.globals().Runtime = self.lua.execute((MOD / 'lua/runtime.lua').read_text())
         self.lua.execute('''

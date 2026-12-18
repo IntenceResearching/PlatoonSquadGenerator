@@ -55,6 +55,45 @@ class InfluenceServiceTests(unittest.TestCase):
           assert(Sync.SquadAssemblyPlaytest.armies[2].snapshot.influenceMode=='red')
         ''')
 
+    def test_recursive_error_path_crosses_service_and_runtime(self):
+        self.runlua('''
+          D=PSGChainDiagnostics105
+          root=make(77,true)
+          function root:GetArmy() error('service_chain_probe',0) end
+          Request(Runtime,1,'configure',{root})
+          assert(Sync.SquadAssemblyPlaytest.armies[1].message.key=='action_failed')
+          local found=nil
+          for _,text in ipairs(D.Errors) do
+            local parsed=D.Parse(text)
+            if parsed and string.find(parsed.cause,'service_chain_probe',1,true) then found=parsed end
+          end
+          assert(found,'missing annotated service/runtime error')
+          assert(string.find(found.path,'service.Request',1,true))
+          assert(string.find(found.path,'runtime.Methods.Action',1,true))
+          assert(string.find(found.path,'runtime.Methods.Configure',1,true))
+          assert(string.find(found.path,'runtime.own',1,true))
+          assert(D.ActiveDepth()==0)
+        ''')
+
+    def test_tick_error_has_service_path_and_yield_still_works(self):
+        self.runlua('''
+          D=PSGChainDiagnostics105
+          Request(Runtime,1,'configure',{root})
+          function root:GetArmy() error('service_tick_probe',0) end
+          co=coroutine.create(threads[1])
+          assert(coroutine.resume(co))
+          assert(coroutine.resume(co),'diagnostic pcall swallowed or broke WaitTicks')
+          local found=nil
+          for _,text in ipairs(D.Errors) do
+            local parsed=D.Parse(text)
+            if parsed and string.find(parsed.cause,'service_tick_probe',1,true)
+                and string.find(parsed.path,'service.tick',1,true)
+                and string.find(parsed.path,'runtime.Methods.Tick',1,true) then found=parsed end
+          end
+          assert(found,'missing service.tick -> runtime.Tick diagnostic path')
+          assert(D.ActiveDepth()==0)
+        ''')
+
     def test_unauthorized_army_gets_no_runtime_or_influence_reply(self):
         self.runlua('''
           ArmyBrains[2].Human=false

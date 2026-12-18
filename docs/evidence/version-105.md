@@ -66,15 +66,45 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
   сервисом; spoofed `data.army` не выбирает другой runtime.
 - Два human-army mock runtime переключаются независимо. Это не мультиплеерный тест.
 
+## Recursive error identifiers для order → factory → rally → dispatch
+
+- Добавлен общий `lua/chain_diagnostics.lua`. Explicit allowlist покрывает native reads,
+  queue/ownership decisions, factory commands, rally/path/staging/reserve, production
+  callbacks, dispatch/claim и UI/service/hook entry points. Logging, copy, localization,
+  scalar formatting, pure arithmetic и presentation-only readouts имеют явные exclusions.
+  Полная function-by-function matrix: `docs/evidence/version-105-chain-coverage.md`;
+  её полнота механически проверяется `test_v105_chain_coverage.py`.
+- Ошибка получает stable `errorId=PSG-NNNNNN` и nested `path`, например
+  `service.tick>runtime.Methods.Tick>...`. Marker распознаётся и после добавленного
+  default-level `error(err)` префикса `source:line:`, поэтому outer wrappers не mintят
+  новые ID. Ошибка rethrow в прежний fail-closed handler; legitimate `nil`/refusal — не error.
+- Hidden FAF Lua 5.0 `arg`/`arg.n` и `unpack` сохраняют argument/return positions,
+  включая `nil`, `false`, `Msg.key` и multiple returns. Lupa `lua51` probe и regressions
+  это подтверждают для mock runtime, но это ещё не native FAF vararg validation.
+- Diagnostics bounded: depth 24, name 64, path 1024, cause 512, error ring 32;
+  explicit `Report` throttled до 4 log messages/tick и 64/module. Обычная annotation
+  silent, чтобы существующие queue/click handlers не логировали каждую ошибку дважды.
+- Exposed `Runtime.SelectRallyPoint`, `Runtime.UnitIdle`, `Runtime.New` перезаписаны
+  после wrapping. Factory callbacks имеют stable `Install.*` names. Non-yielding service
+  body обёрнут как `service.tick`; `WaitTicks(10)` остаётся outside pcall, и coroutine
+  resume regression подтверждает, что yield не сломан.
+- Wrappers не выдают и не повторяют orders, не очищают manual queue, не меняют
+  pause/repeat и не сбрасывают unknown production history. Queue snapshot по-прежнему
+  не является proof command ownership. Bytecode prototypes всех chain files проверены
+  на FAF-лимит 32 upvalues; максимум runtime после edits — 30.
+
 ## Выполненные проверки
 
-1. `.venv/bin/python -m unittest discover -s tests -v`  
-   **1165 tests, OK, 65.725 s**, exit 0. Печатные diagnostic-сообщения compare
+1. `.venv/bin/python -m unittest discover -s tests`
+   **1182 tests, OK, 66.533 s**, exit 0. Печатные diagnostic-сообщения compare
    archives и `Repository layout OK` не были failing output.
-2. Focused v105-набор входит в этот прогон: 21 influence/reserve/recovery тест,
-   7 UI тестов, 3 service теста и 2 package теста (**33 итого**, отдельно OK в
-   1.006 s). Новые тесты покрывают strict-globals order hook, точную причину
-   queue rejection, отсутствие IssueBuildFactory при ошибке и log rate limit.
+2. Focused v105-набор: 21 influence/reserve/recovery, 8 UI, 5 service, 2 package,
+   10 recursive-diagnostics и 4 coverage-matrix теста (**50 итого**). Покрыты stable
+   nested ID/path, default-level rethrow, cycles, throttling, bounded cause, nil/false/
+   `Msg.key`/multiple returns, exposed references, service yield, отсутствие duplicate
+   orders и FAF-лимит upvalues. Strict-globals order hook и точная причина queue
+   rejection из предыдущей diagnostic-итерации сохранены. Финальный focused progress
+   на втором archive: **50/50 OK, 1.221 s**.
 3. Отдельная overlay-выборка всех тестов из `test_playtest_runtime.py` и
    `test_manager_production.py`: **61 run, 59 OK, 2 ERROR**. Ошибки:
    - `test_existing_rally_relocation_preserves_old_unit_orders`;
@@ -84,9 +114,15 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
    Следовательно, они не введены v105, но здесь не исправлены и не объявляются
    passing. Две прежние ошибки
    `FileNotFoundError` для overlay `service.lua` после добавления файла исчезли;
-   их поведение дополнительно покрыто тремя новыми service-тестами.
-4. Packager создал ZIP в mode `x`; тест сверяет каждый файл с baseline+overlay,
-   CRC через `ZipFile.testzip()`, UID 105 и отказ перезаписать существующий архив.
+   их поведение дополнительно покрыто пятью service-тестами, включая cross-module
+   error path и yielding `service.tick`.
+4. Packager создал ZIP в mode `x` с explicit additive overlay-only
+   `lua/chain_diagnostics.lua`: **22 файла**. Тест сверяет каждый файл с
+   baseline+overlay, CRC через `ZipFile.testzip()`, UID 105 и отказ перезаписать
+   существующий архив. Общий manifest старых v82–v104 packagers не изменён.
+   Финальный archive: **151717 bytes**, SHA-256
+   `6b3e254e8c4ad2cd98767a62b47a8c7f00532c40fdfd6cd68bbd20afc9000213`.
+   Независимый deliberate rebuild дал **22 files, identical contents**, CRC clean.
 
 ## Пользовательский native-лог game_28286243
 
@@ -108,6 +144,10 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
   при отказе. Нужен один повторный red `production_enable` и новый полный лог;
   до появления reason причина queue-отказа не считается исправленной. Для чистой
   compatibility-проверки нужна отдельная one-human skirmish без других модов.
+- Recursive `PSG_CHAIN errorId/path` в этой итерации проверен только Lupa/bytecode-моками.
+  Он не exercise’нут нативно и не может ретроспективно объяснить старый queue refusal.
+  В новом логе нужно проверить реальный FAF Lua 5.0 vararg/return behavior, absence
+  duplicate orders и сохранение fail-closed decisions.
 
 ## Что обязательно проверить в игре
 
@@ -121,3 +161,5 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
   root-lost reply и `order_hint` через native hook.
 - Save/load, несколько настоящих игроков и детерминизм. Двухармийный Lupa-мок
   этих свойств не доказывает.
+- Нативную загрузку `chain_diagnostics.lua` в sim и UI, реальные `PSG_CHAIN` ID/path
+  при native error, multiple returns в FAF Lua 5.0 и отсутствие extra native commands.

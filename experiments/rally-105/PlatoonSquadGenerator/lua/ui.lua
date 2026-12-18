@@ -1,5 +1,20 @@
 -- Compact tabbed UI. Keep state in one table for Lua 5.0's 32-upvalue limit.
-local S={panel=false,armed=false,swallowed=false,
+local D=rawget(_G,'PSGChainDiagnostics105')
+if type(D)~='table' then
+    for _,mod in pairs(__active_mods or {}) do
+        if type(mod)=='table' and type(mod.uid)=='string'
+            and string.find(mod.uid,'^platoon_squad_generator_%d+$') then
+            local module=import(mod.location .. '/lua/chain_diagnostics.lua')
+            local get=rawget(module,'GetChainDiagnostics')
+            if type(get)=='function' then D=get()
+            elseif type(rawget(module,'Wrap'))=='function' then D=module end
+            if type(D)=='table' then rawset(_G,'PSGChainDiagnostics105',D) end
+            break
+        end
+    end
+end
+if type(D)~='table' then error('PSG chain diagnostics unavailable',0) end
+local S={Diagnostics=D,panel=false,armed=false,swallowed=false,
     buttonPos=false,
     snapshot={state='none',items={},route={},plans={},catalogue={}},
     draft={},dirty=false,draftGroup=false,planIndex=1,selectedBlueprint=false,
@@ -34,12 +49,13 @@ local function ResolveEntity(id)
     local number=EntityNumber(id)
     if number==nil then return nil end
     local function try(value)
-        local ok,u=pcall(GetUnitById,value)
+        local ok,u=D.Pcall(GetUnitById,value)
         if not ok or not u then return nil end
-        local idOk,actual=pcall(function() return u:GetEntityId() end)
+        local idOk,actual=D.Pcall(function() return u:GetEntityId() end)
         if not idOk or not SameEntityId(actual,id) then return nil end
         return u
     end
+    try=D.Wrap('ui.ResolveEntity.try',try)
     local u=try(id)
     if u then return u end
     local alternate=type(id)=='number' and tostring(number) or number
@@ -51,12 +67,12 @@ local function SelectedFactory()
     local selected=GetSelectedUnits() or {}
     if table.getn(selected)~=1 then return nil,nil,nil end
     local u=selected[1]
-    local ok,id=pcall(function()
+    local ok,id=D.Pcall(function()
         if u:IsDead() or u:GetArmy()~=GetFocusArmy() then return nil end
         return u:GetEntityId()
     end)
     if not ok or not id then return nil,nil,nil end
-    local bpOk,bp=pcall(function() return u:GetBlueprint() end)
+    local bpOk,bp=D.Pcall(function() return u:GetBlueprint() end)
     if not bpOk then bp=nil end
     local group=nil
     for _,g in ipairs(S.groups or {}) do
@@ -139,7 +155,7 @@ local function Send(action,point,extra)
     if action=='production_enable' or action=='production_disable' or action=='power' then S.togglePending=action; S.toggleWait=0 end
     if action~='focus' then S.armed=false end
     LOG('[PSG_PLAYTEST_UI] send action=' .. action .. ' group=' .. tostring(args.groupId) .. ' draft=' .. tostring(S.draftGroup) .. ' selected=' .. tostring(args.editorEntityId) .. ' request=' .. tostring(args.requestId))
-    local ok,err=pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=args},true)
+    local ok,err=D.Pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=args},true)
     if not ok then
         S.pendingSave=false; S.togglePending=false
         S.influencePending=false; S.influenceRequestId=nil; error(err)
@@ -332,8 +348,8 @@ local function ApplyData(data, army)
     if markerSnapshot.assemblyRally then markerSnapshot.rally=markerSnapshot.assemblyRally end
     for _,item in ipairs({{name='markers',layer=S.markers,data=markerSnapshot},{name='counters',layer=S.counters,data=data.counters or {}}}) do
         if not item.layer.psgDisabled then
-            local ok,err=pcall(item.layer.Update,item.layer,item.data,army)
-            if not ok then item.layer.psgDisabled=true; pcall(item.layer.Clear,item.layer); WARN('[PSG_PLAYTEST_UI] ' .. item.name .. '_disabled: ' .. tostring(err)) end
+            local ok,err=D.Pcall(item.layer.Update,item.layer,item.data,army)
+            if not ok then item.layer.psgDisabled=true; D.Pcall(item.layer.Clear,item.layer); WARN('[PSG_PLAYTEST_UI] ' .. item.name .. '_disabled: ' .. tostring(err)) end
         end
     end
     if data.message then
@@ -367,7 +383,7 @@ end
 -- like the other UI hooks; any failure is silent and leaves the mod on its
 -- periodic checks.
 local function InstallOrderHint()
-    local ok,commandmode=pcall(import,'/lua/ui/game/commandmode.lua')
+    local ok,commandmode=D.Pcall(import,'/lua/ui/game/commandmode.lua')
     if not ok or type(commandmode)~='table' or type(commandmode.OnCommandIssued)~='function' then return end
     -- FAF module environments use strict globals: reading a missing marker via
     -- commandmode.psgOrderHint falls through to _G and raises.  rawget/rawset
@@ -375,9 +391,9 @@ local function InstallOrderHint()
     if rawget(commandmode,'psgOrderHint') then return end
     local previous=commandmode.OnCommandIssued
     rawset(commandmode,'psgOrderHint',true)
-    commandmode.OnCommandIssued=function(command)
+    commandmode.OnCommandIssued=D.Wrap('ui.OrderHint.OnCommandIssued',function(command)
         local result=previous(command)
-        pcall(function()
+        D.Pcall(function()
             local ids={}
             for _,u in ipairs(GetSelectedUnits() or {}) do
                 if table.getn(ids)>=64 then break end
@@ -388,7 +404,7 @@ local function InstallOrderHint()
             end
         end)
         return result
-    end
+    end)
 end
 
 function Create(metadata)
@@ -398,7 +414,7 @@ function Create(metadata)
     S.routeDiagnostics=import(metadata.location .. '/lua/route_diagnostics.lua').GetRouteDiagnostics()
     S.Tooltip=import('/lua/ui/game/tooltip.lua')
     -- Isolated: a failure in the optional hook must never stop the panel or its button.
-    local okHint,errHint=pcall(InstallOrderHint)
+    local okHint,errHint=S.Diagnostics.Pcall(InstallOrderHint)
     if not okHint then WARN('[PSG_PLAYTEST] order_hint_install_failed: ' .. tostring(errHint)) end
     S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
     S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
@@ -418,7 +434,8 @@ function Create(metadata)
         Size(c,w or 160,28); Place(c,parent,x,y); c.Depth:Set(depth+4)
         c:EnableHitTest(); c:UseAlphaHitTest(false)
         c.psgFaces={normal=c.mNormal,active=c.mActive,highlight=c.mHighlight,disabled=c.mDisabled}
-        c.OnClick=function(self,modifiers)
+        local action=type(fn)=='function' and S.Diagnostics.Wrap('ui.Button.'..tostring(key),fn) or fn
+        c.OnClick=S.Diagnostics.Wrap('ui.Button.'..tostring(key)..'.dispatch',function(self,modifiers)
             -- A double click must not simultaneously arm and confirm a
             -- destructive action. Counting unit/repeat clicks remains immediate.
             if key=='delete_squad_icon' or key=='squads_clear' or key=='remove_group' or key=='discard_editor' or key=='export_template' or key=='idle_retry_toggle' then
@@ -426,9 +443,9 @@ function Create(metadata)
                 if self.psgLastClick and now-self.psgLastClick<0.4 then return end
                 self.psgLastClick=now
             end
-            local ok,err=pcall(fn,modifiers)
+            local ok,err=S.Diagnostics.Pcall(action,modifiers)
             if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
-        end
+        end)
         Help(c,key)
         return c
     end
@@ -437,18 +454,19 @@ function Create(metadata)
     local function FlatRow(parent,key,x,y,w,h,fn)
         local c=S.Bitmap(parent); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+4)
         c.psgRowKey=key; c:SetSolidColor('ff182632'); c:EnableHitTest(); c:UseAlphaHitTest(false)
-        c.OnClick=function()
+        local action=type(fn)=='function' and S.Diagnostics.Wrap('ui.FlatRow.'..tostring(key),fn) or fn
+        c.OnClick=S.Diagnostics.Wrap('ui.FlatRow.'..tostring(key)..'.dispatch',function()
             if c.psgHidden then return end
-            local ok,err=pcall(fn)
+            local ok,err=S.Diagnostics.Pcall(action)
             if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] row_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
-        end
-        c.HandleEvent=function(self,event)
+        end)
+        c.HandleEvent=S.Diagnostics.Wrap('ui.FlatRow.'..tostring(key)..'.event',function(self,event)
             if event.Type=='ButtonPress' and event.Modifiers and event.Modifiers.Left then self.psgPressed=true; return true end
             if event.Type=='MouseExit' then self.psgPressed=false end
             if event.Type=='ButtonRelease' and self.psgPressed then self.psgPressed=false; self:OnClick(); return true end
             if event.Type=='WheelRotation' and self.psgWheel then self.psgWheel(event.WheelRotation or 0,event.Modifiers); return true end
             return false
-        end
+        end)
         return c
     end
     -- The count badge over an icon exists only to make the number readable on
@@ -570,7 +588,7 @@ function Create(metadata)
             -- There is no selectable factory. Preserve the player's selection
             -- and suppress follow-focus until it actually changes.
             local selected=GetSelectedUnits() or {}
-            local ok,id=pcall(function() return table.getn(selected)==1 and selected[1]:GetEntityId() or false end)
+            local ok,id=S.Diagnostics.Pcall(function() return table.getn(selected)==1 and selected[1]:GetEntityId() or false end)
             S.ignoreSelectionId=ok and id or false
         else
             local unit=ResolveEntity(g.rootEntityId)
@@ -683,7 +701,7 @@ function Create(metadata)
             S.notice:SetText(T('rally_blocker_unavailable')); return
         end
         local id=sample.ids[1]
-        local ok,unit=pcall(function()
+        local ok,unit=S.Diagnostics.Pcall(function()
             local u=ResolveEntity(id)
             if u and not u:IsDead() and u:GetArmy()==GetFocusArmy() and SameEntityId(u:GetEntityId(),id) then return u end
         end)
@@ -729,6 +747,7 @@ function Create(metadata)
         else return end
         Changed()
     end
+    ChangeUnit=S.Diagnostics.Wrap('ui.ChangeUnit',ChangeUnit)
     for i,tier in ipairs({'ALL','T1','T2','T3','EXP'}) do
         local value=tier
         local c=Button(page,'tier_' .. value,4+(i-1)*66,25,62,function()
@@ -758,7 +777,7 @@ function Create(metadata)
             return Name(slot.bp) .. ' [' .. slot.bp .. '] ' .. tier
         end)
         local previous=slot.button.HandleEvent
-        slot.button.HandleEvent=function(self,event)
+        slot.button.HandleEvent=S.Diagnostics.Wrap('ui.UnitCell.'..tostring(index)..'.event',function(self,event)
             local mods=event.Modifiers
             -- RMB: ALWAYS swallow — never reach the FAF Button. The FAF Button
             -- (lua/maui/button.lua) creates a Dragger on ANY ButtonPress and
@@ -779,7 +798,7 @@ function Create(metadata)
             -- (v51 attempt) caused ButtonRelease to never arrive, so clicks on
             -- unit icons stopped working entirely (game_28270441).
             return previous(self,event)
-        end
+        end)
         S.unitCells[index]=slot
     end
     for i=1,S.gridSlots do UnitCell(i) end
@@ -1140,7 +1159,7 @@ function Create(metadata)
     S.OpenTemplates=function()
         if not S.snapshot.id or S.snapshot.state=='off' or S.draftGroup~=S.snapshot.id then S.notice:SetText(T('no_group')); return end
         if S.pendingSave or S.openingGroup then S.notice:SetText(T('save_waiting')); return end
-        local ok,templates,normalizer=pcall(function()
+        local ok,templates,normalizer=S.Diagnostics.Pcall(function()
             local native=import('/lua/ui/templates_factory.lua')
             local norm=import(metadata.location .. '/lua/template_import.lua').GetTemplateImport()
             return native.GetTemplates(),norm
@@ -1192,7 +1211,7 @@ function Create(metadata)
             S.notice:SetText(T('template_context')); return
         end
         -- Read fresh profile immediately before writing; never silently duplicate.
-        local okRead,existing=pcall(function() return import('/lua/ui/templates_factory.lua').GetTemplates() end)
+        local okRead,existing=S.Diagnostics.Pcall(function() return import('/lua/ui/templates_factory.lua').GetTemplates() end)
         if not okRead or (existing~=nil and type(existing)~='table') then S.notice:SetText(T('export_unknown')); return end
         existing=existing or {}
         if table.getn(existing)>256 then S.notice:SetText(T('template_too_large')); return end
@@ -1201,7 +1220,7 @@ function Create(metadata)
             if same==nil then S.notice:SetText(T('template_bad_existing')); return end
             if same then S.notice:SetText(T('export_duplicate')); return end
         end
-        local ok=pcall(function() import('/lua/ui/templates_factory.lua').CreateBuildTemplate(nativeData) end)
+        local ok=S.Diagnostics.Pcall(function() import('/lua/ui/templates_factory.lua').CreateBuildTemplate(nativeData) end)
         if ok then S.notice:SetText(T('export_done')); S.OpenTemplates() else S.notice:SetText(T('export_unknown')) end
     end)
     -- One renderer for every run switch. `text` is the localization stem:
@@ -1454,7 +1473,7 @@ function Create(metadata)
                 and s.id and s.tick and s.entityId and s.revision and s.state~='off' and s.state~='fault' and table.getn(s.plans or {})>0 then
                 local sample=S.routeDiagnostics.CaptureFactory(s,GetFocusArmy(),ResolveEntity)
                 sample.action='native_route_observe'; sample.groupId=s.id; sample.expectedRevision=s.revision
-                local ok=pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=sample},true)
+                local ok=S.Diagnostics.Pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=sample},true)
                 if not ok and S.nativeRouteStatus then S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_unavailable')})) end
             end
         end
@@ -1495,8 +1514,30 @@ function Create(metadata)
                 end
                 return previous(self,event)
             end
+            view.HandleEvent=S.Diagnostics.Wrap('ui.worldview.'..tostring(view._cameraName or 'main'),view.HandleEvent)
         end
     end
     S.panel.OnDestroy=function() S.pendingSave=false; S.openingGroup=false; S.influencePending=false; S.influenceRequestId=nil; S.Tooltip.DestroyMouseoverDisplay(); S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
+    S.OpenGroup=S.Diagnostics.Wrap('ui.OpenGroup',S.OpenGroup)
+    S.RemoveGroup=S.Diagnostics.Wrap('ui.RemoveGroup',S.RemoveGroup)
+    S.ClearSquads=S.Diagnostics.Wrap('ui.ClearSquads',S.ClearSquads)
+    S.panel.OnFrame=S.Diagnostics.Wrap('ui.panel.OnFrame',S.panel.OnFrame)
+    visibility.OnFrame=S.Diagnostics.Wrap('ui.visibility.OnFrame',visibility.OnFrame)
     LOG('[PSG_PLAYTEST_UI] ready version=' .. tostring(metadata.version))
 end
+
+-- UI chain entry points; layout/text/copy helpers intentionally stay raw.
+EntityNumber=D.Wrap('ui.EntityNumber',EntityNumber)
+SameEntityId=D.Wrap('ui.SameEntityId',SameEntityId)
+Equal=D.Wrap('ui.Equal',Equal)
+ResolveEntity=D.Wrap('ui.ResolveEntity',ResolveEntity)
+SelectedFactory=D.Wrap('ui.SelectedFactory',SelectedFactory)
+Send=D.Wrap('ui.Send',Send)
+Plan=D.Wrap('ui.Plan',Plan)
+Changed=D.Wrap('ui.Changed',Changed)
+ShowTab=D.Wrap('ui.ShowTab',ShowTab)
+Arm=D.Wrap('ui.Arm',Arm)
+ApplyData=D.Wrap('ui.ApplyData',ApplyData)
+InstallOrderHint=D.Wrap('ui.InstallOrderHint',InstallOrderHint)
+Update=D.Wrap('ui.Update',Update)
+Create=D.Wrap('ui.Create',Create)

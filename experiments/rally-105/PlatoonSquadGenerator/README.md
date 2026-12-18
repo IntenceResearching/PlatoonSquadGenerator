@@ -1,6 +1,6 @@
 # v105 — эксперимент с глобальным режимом «Влияние»
 
-**Статус: нужен повторный игровой тест после разбора game_28286243. Это не release candidate.**
+**Статус: нужен повторный игровой тест queue refusal и recursive diagnostics. Это не release candidate.**
 Архив: `releases/PlatoonSquadGenerator-105.zip`. Устанавливать отдельно от других версий.
 
 Кнопка **«Влияние»** на странице «Группы» переключает один режим для всех групп
@@ -29,12 +29,30 @@ staging не может обойти эту пометку. Wait перепро�
 Уже отправленный сквад и произвольные юниты с чужими приказами резервный Move
 не перенаправляет.
 
+## Recursive chain diagnostics
+
+Общий `lua/chain_diagnostics.lua` добавляет stable `PSG_CHAIN errorId=PSG-NNNNNN`
+и nested call path функциям, непосредственно участвующим в цепи **mod order →
+factory order → rally path → squad dispatch**. Включены queue/ownership decisions,
+factory callbacks, rally/staging/reserve, dispatch, UI buttons/worldview, service и
+SimCallbacks. Exposed `Runtime.SelectRallyPoint`, `UnitIdle` и `New` тоже wrapped.
+
+Wrapper сохраняет `nil`, `false`, `Msg.key` и multiple-return positions через hidden
+`arg`/`arg.n`; обычный refusal не считается ошибкой. Ошибка уходит в прежний
+fail-closed handler. Depth/path/cause/ring и optional report logging bounded.
+`WaitTicks` находится outside diagnostic pcall; non-yielding service body имеет id
+`service.tick`. Diagnostics не выдают дополнительные orders и не меняют manual queue,
+pause/repeat, unknown production history или ownership rules.
+
+Полная matrix и exclusions: `docs/evidence/version-105-chain-coverage.md`.
+Это mock/bytecode-проверка, не подтверждение native FAF Lua 5.0 или queue-фикс.
+
 Проверены моки runtime, UI-геометрии на широком редакторе и узкой странице групп,
 обработки поздних ответов, service authority/root-lost reply и двух human-армий.
-Полный набор: **1165/1165 OK**. Отдельная сравнительная выборка 61 runtime/
-production-теста: 59 OK; два assertion-error воспроизводятся и на v104, поэтому
-не считаются регрессией v105, но и не объявляются исправленными. Подробности —
-`docs/evidence/version-105.md`.
+Полный набор: **1182/1182 OK**; focused v105: **50/50 OK**. Отдельная сравнительная
+выборка 61 runtime/production-теста: 59 OK; два assertion-error воспроизводятся и
+на v104, поэтому не считаются регрессией v105, но и не объявляются исправленными.
+Подробности — `docs/evidence/version-105.md`.
 
 **Разбор game_28286243:** подтверждён и исправлен strict-globals сбой order-hint.
 Четыре red `production_enable` получили `queue_unknown`, но ни один заказ не был

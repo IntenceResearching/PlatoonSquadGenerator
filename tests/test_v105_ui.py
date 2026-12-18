@@ -11,7 +11,7 @@ OVERLAY = ROOT / 'experiments/rally-105/PlatoonSquadGenerator'
 
 class OverlayPaths:
     def __truediv__(self, name):
-        if name in ('lua/ui.lua', 'lua/localization.lua'):
+        if name in ('lua/ui.lua', 'lua/localization.lua', 'lua/chain_diagnostics.lua'):
             return OVERLAY / name
         return ROOT / 'mods/current/PlatoonSquadGenerator' / name
 
@@ -137,6 +137,8 @@ class InfluenceUITests(unittest.TestCase):
         source = (OVERLAY / 'lua/ui.lua').read_text(encoding='utf-8')
         hook = source.split('local function InstallOrderHint()', 1)[1].split('\nfunction Create(metadata)', 1)[0]
         lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.globals().PSGChainDiagnostics105 = lua.execute(
+            (OVERLAY / 'lua/chain_diagnostics.lua').read_text(encoding='utf-8'))
         lua.execute('''
           table.getn=function(t) return #t end
           calls=0; callbacks=0
@@ -148,7 +150,7 @@ class InfluenceUITests(unittest.TestCase):
           function GetSelectedUnits() return {{GetEntityId=function() return 123 end}} end
           function SimCallback(data,selected) callbacks=callbacks+1; hint=data; flag=selected end
         ''')
-        lua.execute('local function InstallOrderHint()' + hook + '\ninstall=InstallOrderHint')
+        lua.execute('local D=rawget(_G,"PSGChainDiagnostics105")\nlocal function InstallOrderHint()' + hook + '\ninstall=InstallOrderHint')
         lua.execute('install(); install(); cmd={}; result=cm.OnCommandIssued(cmd)')
         self.assertEqual(lua.eval('calls'), 1)
         self.assertTrue(lua.eval('received==cmd'))
@@ -157,6 +159,30 @@ class InfluenceUITests(unittest.TestCase):
         self.assertEqual(lua.eval('hint.Args.action'), 'orderHint')
         self.assertEqual(lua.eval('hint.Args.ids[1]'), '123')
         self.assertTrue(lua.eval('flag and rawget(cm,"psgOrderHint")==true'))
+
+    def test_recursive_click_error_has_full_path_and_only_one_send(self):
+        self.snapshot()
+        self.runlua('''
+          local button=buttons['Влияние']
+          local original=SimCallback
+          sendCalls=0
+          function SimCallback(...) sendCalls=sendCalls+1; error('ui_send_probe',0) end
+          local errorBefore=PSGChainDiagnostics105.ErrorCount
+          button:OnClick()
+          SimCallback=original
+          assert(sendCalls==1,'click error duplicated the native request')
+          local diagnostic=PSGChainDiagnostics105
+          local found=nil
+          for _,text in ipairs(messages) do
+            local at=string.find(text,'[PSG_CHAIN]',1,true)
+            if at then
+              local parsed=diagnostic.Parse(string.sub(text,at))
+              if parsed and string.find(parsed.cause,'ui_send_probe',1,true) then found=parsed end
+            end
+          end
+          assert(found and found.path=='ui.Button.influence_toggle.dispatch>ui.Button.influence_toggle>ui.Send')
+          assert(diagnostic.ErrorCount==errorBefore+1 and diagnostic.ActiveDepth()==0)
+        ''')
 
     def test_influence_has_no_native_pause_or_repeat_writer(self):
         ui = (OVERLAY / 'lua/ui.lua').read_text(encoding='utf-8')

@@ -4,6 +4,21 @@
 -- armies in index order (1..N) for deterministic processing. Survival/co-op
 -- modes that mark extra armies as Human are handled the same way: each Human
 -- army that sends a request gets its own runtime and its own Sync slot.
+local D=rawget(_G,'PSGChainDiagnostics105')
+if type(D)~='table' then
+    for _,mod in pairs(__active_mods or {}) do
+        if type(mod)=='table' and type(mod.uid)=='string'
+            and string.find(mod.uid,'^platoon_squad_generator_%d+$') then
+            local module=import(mod.location .. '/lua/chain_diagnostics.lua')
+            local get=rawget(module,'GetChainDiagnostics')
+            if type(get)=='function' then D=get()
+            elseif type(rawget(module,'Wrap'))=='function' then D=module end
+            if type(D)=='table' then rawset(_G,'PSGChainDiagnostics105',D) end
+            break
+        end
+    end
+end
+if type(D)~='table' then error('PSG chain diagnostics unavailable',0) end
 local runtimes={}       -- army → {rt, saveReplies, message, requestId}
 local tickStarted=false
 local function Authorized(source)
@@ -19,7 +34,7 @@ local function Publish()
         local entry=runtimes[army]
         if entry then
             local rt=entry.rt
-            local ok,snapshot,counters,groups=pcall(function()
+            local ok,snapshot,counters,groups=D.Pcall(function()
                 return rt:Snapshot(army,entry.groupId),rt:Counters(army),rt:Groups(army)
             end)
             if ok then
@@ -60,29 +75,33 @@ function Request(Runtime, source, action, units, point, data)
     end
     if not tickStarted then
         tickStarted=true
-        ForkThread(function()
-            while true do
-                WaitTicks(10)
-                local n=ArmyBrains and table.getn(ArmyBrains) or 0
-                for army=1,n do
-                    local e=runtimes[army]
-                    if e then
-                        if Authorized(army) then
-                            e.rt:Tick()
-                        else
-                            for _,g in ipairs(e.rt.groups) do
-                                if g.enabled and not g.fault then e.rt:Fail(g,'human_army_changed') end
-                            end
+        local tickBody=D.Wrap('service.tick',function()
+            local n=ArmyBrains and table.getn(ArmyBrains) or 0
+            for army=1,n do
+                local e=runtimes[army]
+                if e then
+                    if Authorized(army) then
+                        e.rt:Tick()
+                    else
+                        for _,g in ipairs(e.rt.groups) do
+                            if g.enabled and not g.fault then e.rt:Fail(g,'human_army_changed') end
                         end
                     end
                 end
-                local ok,err=pcall(Publish)
-                if not ok then WARN('[PSG_PLAYTEST] status_failed: ' .. tostring(err)) end
+            end
+            local ok,err=D.Pcall(Publish)
+            if not ok then WARN('[PSG_PLAYTEST] status_failed: ' .. tostring(err)) end
+        end)
+        ForkThread(function()
+            while true do
+                -- Yield stays outside every diagnostic pcall/wrapper.
+                WaitTicks(10)
+                tickBody()
             end
         end)
     end
     local rt=entry.rt
-    local ok, message=pcall(function() return rt:Action(source,action,units,point,data) end)
+    local ok, message=D.Pcall(function() return rt:Action(source,action,units,point,data) end)
     if not ok then
         local g=rt.current[source]
         if g and action~='native_route_observe' then rt:Fail(g,'action_failed: ' .. tostring(message)) end
@@ -101,3 +120,9 @@ function Request(Runtime, source, action, units, point, data)
     end
     Publish()
 end
+
+-- Only the yielding ForkThread shell is deliberately unwrapped: pcall around
+-- WaitTicks would change coroutine semantics. Its non-yielding tickBody is wrapped.
+Authorized=D.Wrap('service.Authorized',Authorized)
+Publish=D.Wrap('service.Publish',Publish)
+Request=D.Wrap('service.Request',Request)

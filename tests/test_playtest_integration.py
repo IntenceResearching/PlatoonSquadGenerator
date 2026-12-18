@@ -135,6 +135,9 @@ class PlaytestIntegrationTests(unittest.TestCase):
 class PlaytestUITests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
+        diagnostics = MOD / 'lua/chain_diagnostics.lua'
+        if diagnostics.exists():
+            self.lua.globals().PSGChainDiagnostics105 = self.lua.execute(diagnostics.read_text())
         self.lua.globals().localization=self.lua.execute((MOD / 'lua/localization.lua').read_text())
         self.lua.globals().counterModule=self.lua.execute((MOD / 'lua/factory_counters.lua').read_text())
         self.lua.globals().routeDiagnostics=self.lua.execute((MOD / 'lua/route_diagnostics.lua').read_text())
