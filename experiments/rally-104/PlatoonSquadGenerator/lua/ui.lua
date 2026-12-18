@@ -345,12 +345,12 @@ end
 -- never changes an order from the hint alone. Hooked through the module table
 -- like the other UI hooks; any failure is silent and leaves the mod on its
 -- periodic checks.
+local orderHintInstalled = {}
 local function InstallOrderHint()
     local ok,commandmode=pcall(import,'/lua/ui/game/commandmode.lua')
     if not ok or type(commandmode)~='table' or type(commandmode.OnCommandIssued)~='function' then return end
-    if commandmode.psgOrderHint then return end
+    if orderHintInstalled[commandmode] then return end
     local previous=commandmode.OnCommandIssued
-    commandmode.psgOrderHint=true
     commandmode.OnCommandIssued=function(command)
         local result=previous(command)
         pcall(function()
@@ -365,6 +365,7 @@ local function InstallOrderHint()
         end)
         return result
     end
+    orderHintInstalled[commandmode]=true
 end
 
 function Create(metadata)

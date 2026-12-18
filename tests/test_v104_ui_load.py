@@ -6,10 +6,22 @@ from lupa import LuaRuntime
 ROOT = Path(__file__).resolve().parents[1]
 MOD = ROOT / 'experiments/rally-104/PlatoonSquadGenerator'
 
+
+def extract_hook(source):
+    # Include the private registry local when present; the function alone
+    # would reference a nil global. Baseline has no registry line.
+    if 'local orderHintInstalled' in source:
+        start = source.index('local orderHintInstalled')
+    else:
+        start = source.index('local function InstallOrderHint()')
+    end = source.index('\nfunction Create(metadata)', start)
+    return source[start:end]
+
+
 class UIHookTest(unittest.TestCase):
     def test_hook_has_no_unsupported_vararg_expression_and_forwards_command(self):
         source = (MOD / 'lua/ui.lua').read_text(encoding='utf-8')
-        hook = source.split('local function InstallOrderHint()', 1)[1].split('\nfunction Create(metadata)', 1)[0]
+        hook = extract_hook(source)
         self.assertNotIn('...', hook)
         lua = LuaRuntime(unpack_returned_tuples=True)
         lua.execute('''
@@ -20,7 +32,7 @@ class UIHookTest(unittest.TestCase):
           function GetSelectedUnits() return {{GetEntityId=function() return 123 end}} end
           function SimCallback(data, selected) callbacks=callbacks+1; hint=data; flag=selected end
         ''')
-        lua.execute('local function InstallOrderHint()' + hook + '\ninstall = InstallOrderHint')
+        lua.execute(hook + '\ninstall = InstallOrderHint')
         lua.execute('install(); install(); cmd={}; result=cm.OnCommandIssued(cmd)')
         self.assertEqual(lua.eval('calls'), 1)
         self.assertTrue(lua.eval('received == cmd'))
@@ -32,8 +44,8 @@ class UIHookTest(unittest.TestCase):
 
     def test_hint_error_does_not_break_original_order(self):
         source = (MOD / 'lua/ui.lua').read_text(encoding='utf-8')
-        hook = source.split('local function InstallOrderHint()', 1)[1].split('\nfunction Create(metadata)', 1)[0]
+        hook = extract_hook(source)
         lua = LuaRuntime(unpack_returned_tuples=True)
         lua.execute('cm={OnCommandIssued=function(c) return 17 end}; function import(p) return cm end; function GetSelectedUnits() error("failed") end')
-        lua.execute('local function InstallOrderHint()' + hook + '\ninstall = InstallOrderHint; install(); result=cm.OnCommandIssued({})')
+        lua.execute(hook + '\ninstall = InstallOrderHint; install(); result=cm.OnCommandIssued({})')
         self.assertEqual(lua.eval('result'), 17)
