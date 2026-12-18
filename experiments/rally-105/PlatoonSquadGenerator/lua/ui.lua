@@ -369,9 +369,12 @@ end
 local function InstallOrderHint()
     local ok,commandmode=pcall(import,'/lua/ui/game/commandmode.lua')
     if not ok or type(commandmode)~='table' or type(commandmode.OnCommandIssued)~='function' then return end
-    if commandmode.psgOrderHint then return end
+    -- FAF module environments use strict globals: reading a missing marker via
+    -- commandmode.psgOrderHint falls through to _G and raises.  rawget/rawset
+    -- inspect this module only; game_28286243 confirmed the plain-read failure.
+    if rawget(commandmode,'psgOrderHint') then return end
     local previous=commandmode.OnCommandIssued
-    commandmode.psgOrderHint=true
+    rawset(commandmode,'psgOrderHint',true)
     commandmode.OnCommandIssued=function(command)
         local result=previous(command)
         pcall(function()

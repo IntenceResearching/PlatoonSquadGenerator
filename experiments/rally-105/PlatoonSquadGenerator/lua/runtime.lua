@@ -246,26 +246,67 @@ function Methods:InfluenceRepeatState(f)
     end
     return nil,'unverified'
 end
--- A bounded, fail-closed queue observation for red's append-only path.  No
--- command is removed or rewritten here.  malformed/unknown queues remain a
--- hard stop even in red mode.
+-- Fail-closed queue observation for red's append-only path.  The mod-side
+-- caps do not make the native getter paged: GetCommandQueue may materialize
+-- the whole queue before these checks.  No command is removed or rewritten.
+-- The second/third returns are diagnostic only; every rejection still stops.
 function Methods:InfluenceQueueSnapshot(f)
-    if not f or type(f.GetNumBuildOrders)~='function' or type(f.GetCommandQueue)~='function' then return nil end
+    if not f then return nil,'factory_missing','nil' end
+    local okAPI,getN,getQ=pcall(function() return f.GetNumBuildOrders,f.GetCommandQueue end)
+    if not okAPI then return nil,'api_error',getN end
+    if type(getN)~='function' then return nil,'count_api_missing',type(getN) end
+    if type(getQ)~='function' then return nil,'queue_api_missing',type(getQ) end
     local okN,total=pcall(function() return f:GetNumBuildOrders(categories.ALLUNITS) end)
-    if not okN or type(total)~='number' or total~=total or total<0 or total>64 or total~=math.floor(total) then return nil end
+    if not okN then return nil,'count_error',total end
+    if type(total)~='number' then return nil,'count_type',type(total) end
+    if total~=total or total<0 or total>64 or total~=math.floor(total) then
+        return nil,'count_value',tostring(total)
+    end
     local okQ,q=pcall(function() return f:GetCommandQueue() end)
-    if not okQ or type(q)~='table' or size(q)>128 then return nil end
+    if not okQ then return nil,'queue_error',q end
+    if type(q)~='table' then return nil,'queue_type',type(q) end
+    local okSize,n=pcall(function() return size(q) end)
+    if not okSize then return nil,'queue_size_error',n end
+    if n>128 then return nil,'queue_budget',n end
     local entries=0
     for k in pairs(q) do
         entries=entries+1
-        if entries>128 or type(k)~='number' or k<1 or k>size(q) or k~=math.floor(k) then return nil end
+        if entries>128 then return nil,'queue_key_count',entries end
+        if type(k)~='number' or k<1 or k>n or k~=math.floor(k) then
+            return nil,'queue_key',tostring(k)
+        end
     end
-    if entries~=size(q) then return nil end
-    for i=1,size(q) do
+    if entries~=n then return nil,'queue_sparse',entries..'/'..n end
+    for i=1,n do
         local c=q[i]
-        if type(c)~='table' or type(c.commandType)~='number' then return nil end
+        if type(c)~='table' then return nil,'entry_type',i..':'..type(c) end
+        local commandType=c.commandType
+        if type(commandType)~='number' then
+            return nil,'command_type',i..':'..type(commandType)..'='..tostring(commandType)
+        end
+        if commandType~=commandType or commandType<0 or commandType==math.huge
+            or commandType==-math.huge or commandType~=math.floor(commandType) then
+            return nil,'command_value',i..':'..tostring(commandType)
+        end
     end
     return {total=total,queue=q}
+end
+function Methods:InfluenceQueueDiagnostic(g,f,reason,detail)
+    if not g then return end
+    local tick=GetGameTick()
+    local last=g.influenceQueueDiagnosticTick
+    if last and tick>=last and tick-last<100 then return end
+    g.influenceQueueDiagnosticTick=tick
+    pcall(function()
+        local id='?'
+        if f then
+            local ok,value=pcall(function() return f:GetEntityId() end)
+            if ok then id=tostring(value) end
+        end
+        local text=string.gsub(tostring(detail or '?'),'[%c%s]+',' ')
+        WARN('[PSG_PLAYTEST] group='..tostring(g.id)..' event=influence_queue_rejected factory='..id
+            ..' reason='..tostring(reason or '?')..' detail='..string.sub(text,1,180))
+    end)
 end
 function Methods:InfluenceLedgerQuiet(p)
     if not p then return true end
@@ -3085,7 +3126,11 @@ function Methods:StartProduction(g,nativeRepeat,resolveLock)
     for _,rec in ipairs(g.factories) do
         if not self:GuardValid(rec) or rec.pending then return Msg('production_queue_busy') end
         if self:InfluenceRed() then
-            if not self:InfluenceQueueSnapshot(rec.object) then return Msg('production_queue_unknown') end
+            local snapshot,reason,detail=self:InfluenceQueueSnapshot(rec.object)
+            if not snapshot then
+                self:InfluenceQueueDiagnostic(g,rec.object,reason,detail)
+                return Msg('production_queue_unknown')
+            end
         else
             if not rec.object.GetNumBuildOrders then return Msg('production_queue_unknown') end
             local n=rec.object:GetNumBuildOrders(categories.ALLUNITS)
@@ -3460,8 +3505,11 @@ function Methods:ProductionTick(g)
     -- sending the same deficit to each assistant would duplicate production.
     local total,q
     if self:InfluenceRed() then
-        local snapshot=self:InfluenceQueueSnapshot(g.root)
-        if not snapshot then p.blocked='queue_unknown'; p.status=p.blocked; return end
+        local snapshot,reason,detail=self:InfluenceQueueSnapshot(g.root)
+        if not snapshot then
+            self:InfluenceQueueDiagnostic(g,g.root,reason,detail)
+            p.blocked='queue_unknown'; p.status=p.blocked; return
+        end
         total=snapshot.total; q=snapshot.queue
         local queued,buildEntries={},0
         for _,c in ipairs(q) do

@@ -2,10 +2,11 @@
 
 ## Статус и граница доказательств
 
-v105 — завершённая кодовая/mock-итерация эксперимента, **не release candidate**.
-Native FAF, реальный save/load и настоящий мультиплеер в этом окружении не
-запускались. Все результаты ниже получены Lupa-моками и инспекцией ZIP; они не
-доказывают поведение двигателя, ownership команд или синхронизацию клиентов.
+v105 — экспериментальная кодовая/mock-итерация, **не release candidate**.
+Native FAF в этом окружении не запускался. Пользовательский лог `game_28286243`
+разобран отдельно ниже: он подтверждает один UI-дефект и отказ red-preflight,
+но не доказывает ownership команд, save/load или синхронизацию клиентов.
+Остальные результаты получены Lupa-моками и инспекцией ZIP.
 
 Архив: `releases/PlatoonSquadGenerator-105.zip`.
 Overlay: `experiments/rally-105/PlatoonSquadGenerator/`.
@@ -55,6 +56,11 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
   старого id не заменяет snapshot и не снимает pending более нового нажатия.
   Общий с plans_save счётчик id проверен отдельно: durable save-reply по-прежнему
   снимает pendingSave и разрешает следующее сохранение без duplicate apply.
+- Order-hint marker читается/записывается через `rawget`/`rawset`: strict module
+  globals не превращают проверку отсутствующего `psgOrderHint` в ошибку Create.
+- При отказе red queue snapshot sim пишет throttled `influence_queue_rejected`
+  с factory, точным `reason` и ограниченным `detail` (не чаще раза в 100 тиков
+  на группу). Это диагностика следующего native-лога, не разрешение очереди.
 - Overlay `lua/service.lua` сохраняет `groupId` для influence reply, поэтому
   root-lost tombstone не подменяется текущей группой. Source army авторизуется
   сервисом; spoofed `data.army` не выбирает другой runtime.
@@ -63,10 +69,12 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
 ## Выполненные проверки
 
 1. `.venv/bin/python -m unittest discover -s tests -v`  
-   **1162 tests, OK, 56.318 s**, exit 0. Печатные diagnostic-сообщения compare
+   **1165 tests, OK, 65.725 s**, exit 0. Печатные diagnostic-сообщения compare
    archives и `Repository layout OK` не были failing output.
-2. Focused v105-набор входит в этот прогон: 19 influence/reserve/recovery тестов,
-   6 UI тестов, 3 service теста и 2 package теста (**30 итого**).
+2. Focused v105-набор входит в этот прогон: 21 influence/reserve/recovery тест,
+   7 UI тестов, 3 service теста и 2 package теста (**33 итого**, отдельно OK в
+   1.006 s). Новые тесты покрывают strict-globals order hook, точную причину
+   queue rejection, отсутствие IssueBuildFactory при ошибке и log rate limit.
 3. Отдельная overlay-выборка всех тестов из `test_playtest_runtime.py` и
    `test_manager_production.py`: **61 run, 59 OK, 2 ERROR**. Ошибки:
    - `test_existing_rally_relocation_preserves_old_unit_orders`;
@@ -79,6 +87,27 @@ Baseline v82, v104 и `mods/current/` не перезаписывались.
    их поведение дополнительно покрыто тремя новыми service-тестами.
 4. Packager создал ZIP в mode `x`; тест сверяет каждый файл с baseline+overlay,
    CRC через `ZipFile.testzip()`, UID 105 и отказ перезаписать существующий архив.
+
+## Пользовательский native-лог game_28286243
+
+- Клиент `2026.11.2`, game version `66`, **game type `coop`**; в партии загружено много
+  сторонних gameplay/UI-модов. Это вне заявленной compatibility "one-human
+  single-player skirmish", поэтому лог не позволяет изолировать модовый конфликт.
+- Переключения yellow/red получили правильные reply (`influence_yellow`,
+  `influence_red`). Четыре включения production завершились
+  `production_queue_unknown` (строки лога 5573, 5641, 6489, 6516). Во всём логе
+  нет `production_request` или `production_result`: новый заказ не выдавался.
+- Рядом с отказами auto-scan видит пустую queue root и по одной Guard-записи у
+  помощников. Старый формат лога не различает numeric `15` и string `"15"`,
+  поэтому гипотеза о `command_type` **не доказана**. Неизвестно также, какой из
+  root/helper snapshot отклонён и на каком именно check.
+- Подтверждён отдельный дефект: `order_hint_install_failed` в `ui.lua:372`,
+  `access to nonexistent global variable "psgOrderHint"`. Plain read Marker в
+  strict module environment исправлен на `rawget`/`rawset` и покрыт mock-тестом.
+- Обновлённый архив пишет `event=influence_queue_rejected reason=... detail=...`
+  при отказе. Нужен один повторный red `production_enable` и новый полный лог;
+  до появления reason причина queue-отказа не считается исправленной. Для чистой
+  compatibility-проверки нужна отдельная one-human skirmish без других модов.
 
 ## Что обязательно проверить в игре
 

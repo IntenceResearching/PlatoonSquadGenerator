@@ -2,6 +2,7 @@
 from pathlib import Path
 from unittest.mock import patch
 import unittest
+from lupa.lua51 import LuaRuntime
 import test_playtest_integration as integration
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,6 +132,31 @@ class InfluenceUITests(unittest.TestCase):
           assert(table.getn(sent)==2,'durable save reply left pendingSave set')
           assert(sent[2].Args.action=='plans_save' and sent[2].Args.requestId>id)
         ''')
+
+    def test_order_hint_hook_supports_faf_strict_module_globals(self):
+        source = (OVERLAY / 'lua/ui.lua').read_text(encoding='utf-8')
+        hook = source.split('local function InstallOrderHint()', 1)[1].split('\nfunction Create(metadata)', 1)[0]
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute('''
+          table.getn=function(t) return #t end
+          calls=0; callbacks=0
+          cm={OnCommandIssued=function(cmd) calls=calls+1; received=cmd; return 42 end}
+          setmetatable(cm,{__index=function(t,k)
+            error('access to nonexistent global variable "'..k..'"',2)
+          end})
+          function import(path) assert(path=='/lua/ui/game/commandmode.lua'); return cm end
+          function GetSelectedUnits() return {{GetEntityId=function() return 123 end}} end
+          function SimCallback(data,selected) callbacks=callbacks+1; hint=data; flag=selected end
+        ''')
+        lua.execute('local function InstallOrderHint()' + hook + '\ninstall=InstallOrderHint')
+        lua.execute('install(); install(); cmd={}; result=cm.OnCommandIssued(cmd)')
+        self.assertEqual(lua.eval('calls'), 1)
+        self.assertTrue(lua.eval('received==cmd'))
+        self.assertEqual(lua.eval('result'), 42)
+        self.assertEqual(lua.eval('callbacks'), 1)
+        self.assertEqual(lua.eval('hint.Args.action'), 'orderHint')
+        self.assertEqual(lua.eval('hint.Args.ids[1]'), '123')
+        self.assertTrue(lua.eval('flag and rawget(cm,"psgOrderHint")==true'))
 
     def test_influence_has_no_native_pause_or_repeat_writer(self):
         ui = (OVERLAY / 'lua/ui.lua').read_text(encoding='utf-8')

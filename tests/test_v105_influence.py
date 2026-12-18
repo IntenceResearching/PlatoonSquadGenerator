@@ -174,6 +174,36 @@ class InfluenceTests(unittest.TestCase):
           assert(g.production.unknownNativeIssue==true)
         ''')
 
+    def test_queue_rejection_logs_exact_reason_without_issuing_or_spamming(self):
+        self.runlua('''
+          influence_prepare(1); assert(rt:SetInfluenceMode('red'))
+          function root:GetNumBuildOrders() error('native count denied') end
+          local before=table.getn(logs)
+          assert(influence_enable().key=='production_queue_unknown')
+          assert(table.getn(logs)==before+1 and table.getn(orders)==0)
+          local message=logs[table.getn(logs)]
+          assert(string.find(message,'event=influence_queue_rejected',1,true))
+          assert(string.find(message,'factory=10',1,true))
+          assert(string.find(message,'reason=count_error',1,true))
+          assert(string.find(message,'native count denied',1,true))
+          assert(influence_enable().key=='production_queue_unknown')
+          assert(table.getn(logs)==before+1,'same-tick rejection spammed the log')
+          now=100; assert(influence_enable().key=='production_queue_unknown')
+          assert(table.getn(logs)==before+2 and table.getn(orders)==0)
+        ''')
+
+    def test_queue_snapshot_identifies_nonnumeric_command_type(self):
+        self.runlua('''
+          influence_prepare(1); root.q={{commandType='15'}}
+          function root:GetNumBuildOrders() return 0 end
+          local snapshot,reason,detail=rt:InfluenceQueueSnapshot(root)
+          assert(not snapshot and reason=='command_type')
+          assert(string.find(detail,'string=15',1,true))
+          root.q[1].commandType=15
+          snapshot=rt:InfluenceQueueSnapshot(root)
+          assert(snapshot and snapshot.total==0 and snapshot.queue[1].commandType==15)
+        ''')
+
     def test_yellow_reserves_found_unit_moves_by_formation_and_rechecks_smoothly(self):
         self.runlua('''
           influence_prepare(2); root.q={}; g.rally={50,0,50}; g.assemblyRally=nil
