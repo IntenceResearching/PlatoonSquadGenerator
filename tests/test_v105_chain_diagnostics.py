@@ -114,6 +114,77 @@ class ChainDiagnosticsKernelTests(unittest.TestCase):
           assert(D.ActiveDepth()==0)
         ''')
 
+    def make_faf_shape_lua(self):
+        """Model FAF Lua 5.0's one-argument unpack and older string library.
+
+        This is a compatibility regression model, not a native LuaPlus run.
+        """
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute('''
+          table.getn=function(t) return #t end
+          local rangedUnpack=unpack
+          function unpack(t)
+            local n=t.n
+            if n==nil then n=table.getn(t) end
+            return rangedUnpack(t,1,n)
+          end
+          string.match=nil
+          function pack(...) return arg end
+        ''')
+        lua.globals().D = lua.execute(
+            (MOD / 'lua/chain_diagnostics.lua').read_text(encoding='utf-8'))
+        return lua
+
+    def test_faf_shape_unpack_preserves_arguments_returns_and_empty_results(self):
+        lua = self.make_faf_shape_lua()
+        lua.execute('''
+          calls=0
+          function values(a,b,c,d,e,f)
+            calls=calls+1
+            assert(a==1 and b==nil and c==false and d==4 and e==nil and f==6)
+            return a,b,c,d,e,f
+          end
+          local wrapped=D.Wrap('test.faf_values',values)
+          local r=pack(wrapped(1,nil,false,4,nil,6))
+          assert(r.n==6,'wrapped return count was '..tostring(r.n))
+          assert(r[1]==1 and r[2]==nil and r[3]==false and r[4]==4 and r[5]==nil and r[6]==6)
+          assert(calls==1 and D.ActiveDepth()==0)
+          calls=0
+          local p=pack(D.Pcall(values,1,nil,false,4,nil,6))
+          assert(p.n==7 and p[1]==true,'protected return count was '..tostring(p.n))
+          assert(p[2]==1 and p[3]==nil and p[4]==false and p[5]==4 and p[6]==nil and p[7]==6)
+          assert(calls==1 and D.ActiveDepth()==0)
+          local empty=D.Wrap('test.faf_empty',function() calls=calls+1 end)
+          local e=pack(empty())
+          assert(e.n==0,'empty wrapped result gained a value: '..tostring(e.n))
+          assert(calls==2 and D.ActiveDepth()==0)
+          local trailing=D.Wrap('test.faf_trailing',function() return 1,nil end)
+          local t=pack(trailing())
+          assert(t.n==2 and t[1]==1 and t[2]==nil,'trailing nil was lost')
+          local tp=pack(D.Pcall(function() return 1,nil end))
+          assert(tp.n==3 and tp[1]==true and tp[2]==1 and tp[3]==nil,'protected trailing nil was lost')
+          local argCount=D.Wrap('test.faf_argcount',function(a,b,...) return arg.n end)
+          local ac=pack(argCount(1,nil,nil))
+          assert(ac.n==1 and ac[1]==1,'hidden arg.n lost a trailing nil argument')
+        ''')
+
+    def test_faf_shape_error_is_annotated_once_and_unwinds(self):
+        lua = self.make_faf_shape_lua()
+        lua.execute('''
+          calls=0
+          local bad=D.Wrap('test.faf_error',function()
+            calls=calls+1; error('faf_error_probe',0)
+          end)
+          local result=pack(pcall(bad))
+          assert(result.n==2 and result[1]==false)
+          assert(calls==1,'error path invoked the callback more than once')
+          assert(D.ErrorCount==1,'error was not annotated exactly once')
+          local parsed=D.Parse(result[2])
+          assert(parsed and parsed.path=='test.faf_error')
+          assert(string.find(parsed.cause,'faf_error_probe',1,true))
+          assert(D.ActiveDepth()==0,'diagnostic stack leaked after error')
+        ''')
+
     def test_all_chain_prototypes_fit_faf_32_upvalue_limit(self):
         paths = [
             MOD / 'lua/chain_diagnostics.lua', MOD / 'lua/runtime.lua',
