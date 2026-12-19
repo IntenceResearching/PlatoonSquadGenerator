@@ -1,0 +1,112 @@
+-- PSG import failures must never abort FAF's shared SimCallbacks module.
+do
+    local ok,err=pcall(function()
+do
+    local location=false
+    for _,mod in pairs(__active_mods or {}) do
+        if type(mod.uid)=='string' and string.find(mod.uid,'^platoon_squad_generator_%d+$') then location=mod.location; break end
+    end
+    if location then
+        local D=rawget(_G,'PSGChainDiagnostics105')
+        if type(D)~='table' then
+            local module=import(location .. '/lua/chain_diagnostics.lua')
+            local get=rawget(module,'GetChainDiagnostics')
+            if type(get)=='function' then D=get()
+            elseif type(rawget(module,'Wrap'))=='function' then D=module end
+            if type(D)=='table' then rawset(_G,'PSGChainDiagnostics105',D) end
+        end
+        if type(D)~='table' then error('PSG chain diagnostics unavailable',0) end
+        local service=import(location .. '/lua/service.lua')
+        local Runtime=import(location .. '/lua/runtime.lua').GetRuntime()
+        local simUtils=import('/lua/simutils.lua')
+        -- Load probe.lua the same way runtime.lua is loaded: via its accessor.
+        -- FAF import() returns the module ENVIRONMENT, not the return value.
+        -- A 'local' table in the file is invisible to import, so probe.lua
+        -- exports GetProbe() as a global in its environment. We use rawget to
+        -- check for GetProbe WITHOUT triggering the __index=_G fallthrough:
+        -- on a module where GetProbe is absent (old version), a plain
+        -- module.GetProbe would fall through to _G.GetProbe and throw under
+        -- FAF strict globals.
+        local Probe=nil
+        local probeModule=import(location .. '/lua/probe.lua')
+        local getProbe=rawget(probeModule,'GetProbe')
+        if type(getProbe)=='function' then
+            local okGet, result=D.Pcall(getProbe)
+            if okGet and type(result)=='table' then Probe=result end
+        end
+        if type(Probe)~='table' or type(Probe.Run)~='function' then
+            WARN('[PSG_PLAYTEST] probe_import_failed type=' .. type(Probe)
+                .. ' hasGetProbe=' .. tostring(getProbe~=nil)
+                .. ' path=' .. tostring(location) .. '/lua/probe.lua')
+            -- Fallback: bypass import's cache with loadfile + setfenv. This
+            -- creates a fresh environment; GetProbe (a global in the file) ends
+            -- up in env, so env.GetProbe() returns the Probe table. A 'local'
+            -- Probe would NOT be in env -- that was the v44 bug.
+            local env=setmetatable({}, {__index=_G})
+            local okLoad, errLoad=D.Pcall(function()
+                local fn=assert(loadfile(location .. '/lua/probe.lua'))
+                setfenv(fn, env)
+                fn()
+            end)
+            if okLoad then
+                local fbGetProbe=rawget(env,'GetProbe')
+                if type(fbGetProbe)=='function' then
+                    local okFb, fbResult=D.Pcall(fbGetProbe)
+                    if okFb and type(fbResult)=='table' and type(fbResult.Run)=='function' then
+                        Probe=fbResult
+                        LOG('[PSG_PLAYTEST] probe_loaded_fallback OK')
+                    else
+                        WARN('[PSG_PLAYTEST] probe_fallback_no_run type=' .. type(fbResult))
+                    end
+                else
+                    WARN('[PSG_PLAYTEST] probe_fallback_no_accessor')
+                end
+            else
+                WARN('[PSG_PLAYTEST] probe_load_fallback_failed: ' .. tostring(errLoad))
+            end
+        end
+        Callbacks.SquadAssemblyPlaytest=D.Wrap('hook.SquadAssemblyPlaytest',function(data,units)
+            local ok,err=D.Pcall(function()
+                if type(data)~='table' or type(data.action)~='string' then return end
+                if data.action=='probe' then
+                    local sel=SecureUnits(units) or {}
+                    local dest=data.point
+                    if type(dest)=='table' and type(dest[1])=='number' then
+                        dest={dest[1],dest[2] or 0,dest[3]}
+                    else
+                        dest=nil
+                    end
+                    LOG('[PSG_PLAYTEST] request action=probe case=' .. tostring(data.case) .. ' units=' .. tostring(table.getn(sel)))
+                    if type(Probe)~='table' or type(Probe.Run)~='function' then
+                        WARN('[PSG_PLAYTEST] probe_not_available')
+                        return
+                    end
+                    Probe.Run(data.case or 'flat', sel, dest, data.ticks or 900)
+                    return
+                end
+                if data.action=='orderHint' then
+                    -- Runtime is the module, not an army runtime instance.
+                    -- Route through the same authorized per-army service path
+                    -- as every other command; Action translates this to the
+                    -- instance's OrderHint method.
+                    service.Request(Runtime,simUtils.GetCurrentCommandSourceArmy(),'order_hint',SecureUnits(units) or {},data.point,data)
+                    return
+                end
+                service.Request(Runtime,simUtils.GetCurrentCommandSourceArmy(),data.action,SecureUnits(units) or {},data.point,data)
+            end)
+            if not ok then WARN('[PSG_PLAYTEST] request_failed: ' .. tostring(err)) end
+        end)
+    end
+end
+
+    end)
+    if not ok then
+        local diagnostic=rawget(_G,'PSGChainDiagnostics105')
+        if type(diagnostic)=='table' then
+            diagnostic.Enter('hook.initialize')
+            err=diagnostic.Annotate(err)
+            diagnostic.Leave()
+        end
+        pcall(WARN,'[PSG_PLAYTEST] hook_initialization_failed: '..tostring(err))
+    end
+end

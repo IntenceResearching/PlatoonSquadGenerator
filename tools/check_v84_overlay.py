@@ -28,8 +28,13 @@ def tree_files(directory):
     return result
 
 
-def composition(base, overlay, names, expected_overlay=EXPECTED_OVERLAY):
-    """Return (relative name, selected path, origin) after exact set checks."""
+def composition(base, overlay, names, expected_overlay=EXPECTED_OVERLAY, additive_overlay=frozenset()):
+    """Return (relative name, selected path, origin) after exact set checks.
+
+    additive_overlay is an explicit versioned exception for new files which
+    have no v82 baseline counterpart.  Existing callers retain the strict
+    baseline == manifest check by default.
+    """
     expected = set()
     for name in names:
         path = PurePosixPath(name)
@@ -41,9 +46,13 @@ def composition(base, overlay, names, expected_overlay=EXPECTED_OVERLAY):
         expected.add(relative)
     baseline = tree_files(base)
     changed = tree_files(overlay)
-    if baseline != expected:
-        raise ValueError(f'baseline/manifest mismatch: missing={sorted(expected-baseline)}, extra={sorted(baseline-expected)}')
-    if changed != set(expected_overlay) or not changed <= expected:
+    additive = set(additive_overlay)
+    if not additive <= expected or not additive <= set(expected_overlay):
+        raise ValueError(f'invalid additive overlay: {sorted(additive)}')
+    baseline_expected = expected - additive
+    if baseline != baseline_expected:
+        raise ValueError(f'baseline/manifest mismatch: missing={sorted(baseline_expected-baseline)}, extra={sorted(baseline-baseline_expected)}')
+    if changed != set(expected_overlay) or not changed <= expected or not additive <= changed:
         raise ValueError(f'overlay mismatch: expected={sorted(expected_overlay)}, actual={sorted(changed)}')
     return [(name, (overlay if name in changed else base) / name,
              'overlay' if name in changed else 'base') for name in sorted(expected)]
