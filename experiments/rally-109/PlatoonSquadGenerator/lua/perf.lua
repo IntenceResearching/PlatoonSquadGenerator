@@ -1,0 +1,197 @@
+-- Bounded, allocation-light performance counters for the v107 lag diagnosis.
+-- This module only measures; it never changes gameplay decisions and never
+-- throws into a caller.  Every log line it writes is capped, because an
+-- unbounded diagnostic log is itself a lag source (game_28263638 produced
+-- 40 MB from per-frame tracebacks).
+--
+-- FAF/Lua 5.0 constraints kept here:
+--   * no table.pack, no goto, no integer division;
+--   * table.getn instead of the length operator on string keys is fine either
+--     way, but getn keeps this file readable next to the rest of the mod;
+--   * engine globals are read through rawget(_G, ...) so the strict module
+--     environment cannot turn a missing global into an error.
+local M={enabled=true,available=false,sections={},order={},reports=0,
+    MAX_REPORTS=120,stopped=false,slowLogged=0,MAX_SLOW=12,
+    frames={n=0,total=0,max=0,over33=0,over50=0,over100=0,worst=0}}
+
+local oslib=rawget(_G,'os')
+local clock=nil
+if type(oslib)=='table' then
+    local candidate=rawget(oslib,'clock')
+    if type(candidate)=='function' then
+        local ok,value=pcall(candidate)
+        if ok and type(value)=='number' then clock=candidate; M.available=true end
+    end
+end
+
+local function logger()
+    local log=rawget(_G,'LOG')
+    if type(log)=='function' then return log end
+    local warn=rawget(_G,'WARN')
+    if type(warn)=='function' then return warn end
+    return nil
+end
+
+-- One protected write.  pcall here costs nothing in the hot path because this
+-- function is only called from Report/SlowFrame, not per frame or per tick.
+local function emit(text)
+    local log=logger()
+    if not log then return false end
+    local ok=pcall(log,text)
+    return ok and true or false
+end
+
+function M.Now()
+    if clock==nil then return nil end
+    local ok,value=pcall(clock)
+    if ok and type(value)=='number' then return value end
+    return nil
+end
+
+-- Difference to a previous Now() value.  Callers use this instead of comparing
+-- clocks themselves, so a missing clock cannot turn into an arithmetic error.
+function M.Since(start)
+    if type(start)~='number' then return nil end
+    local now=M.Now()
+    if now==nil then return nil end
+    return now-start
+end
+
+local function section(name,counted)
+    local s=M.sections[name]
+    if not s then
+        s={n=0,total=0,max=0,count=0}
+        M.sections[name]=s
+        table.insert(M.order,name)
+    end
+    if counted then s.count=(s.count or 0)+counted end
+    return s
+end
+
+-- Add one duration sample (seconds).
+function M.Add(name,dt)
+    if not M.enabled or type(dt)~='number' or dt~=dt then return end
+    if dt<0 then dt=0 end
+    local s=section(name)
+    s.n=s.n+1; s.total=s.total+dt
+    if dt>s.max then s.max=dt end
+end
+
+-- Add one occurrence count (publishes, skipped publishes, frames, ...).
+function M.Count(name,amount)
+    if not M.enabled then return end
+    local s=section(name,tonumber(amount) or 1)
+    if s.n==0 then s.n=0 end
+    return s
+end
+
+local function milliseconds(value)
+    if type(value)~='number' or value~=value then return '0.00' end
+    return string.format('%.2f',value*1000)
+end
+
+local function buildParts()
+    local parts={}
+    local i
+    for i=1,table.getn(M.order) do
+        local name=M.order[i]
+        local s=M.sections[name]
+        if (s.count or 0)>0 then table.insert(parts,name..'#'..tostring(s.count)) end
+        if s.n>0 then
+            table.insert(parts,name..'='..milliseconds(s.total/s.n)..'/'..milliseconds(s.max))
+        end
+        s.n=0; s.total=0; s.max=0; s.count=0
+    end
+    return parts
+end
+
+-- Emit one compact line for a whole window and reset the window counters.
+-- Returns false once the report budget is exhausted, so a long session cannot
+-- grow the log without bound.
+function M.Report(prefix,extra)
+    if not M.enabled then return false end
+    if M.stopped then return false end
+    if M.reports>=M.MAX_REPORTS then
+        M.stopped=true
+        emit(prefix..' reporting=stopped reason=cap lines='..tostring(M.MAX_REPORTS))
+        return false
+    end
+    local parts=buildParts()
+    M.reports=M.reports+1
+    local line=prefix..' win='..tostring(M.reports)
+    if type(extra)=='string' and string.len(extra)>0 then line=line..' '..extra end
+    if table.getn(parts)>0 then line=line..' '..table.concat(parts,' ') end
+    return emit(line)
+end
+
+-- Accumulate one UI frame duration (seconds) for the frame-health window.
+function M.Frame(dt)
+    if not M.enabled or type(dt)~='number' or dt~=dt then return end
+    if dt<0 then dt=0 end
+    local f=M.frames
+    f.n=f.n+1; f.total=f.total+dt
+    if dt>f.max then f.max=dt end
+    if dt>f.worst then f.worst=dt end
+    if dt>0.033 then f.over33=f.over33+1 end
+    if dt>0.050 then f.over50=f.over50+1 end
+    if dt>0.100 then f.over100=f.over100+1 end
+end
+
+-- Frame-health line: this is the measurement that can confirm or rule out
+-- real client-side lag for the whole session, independent of the mod's own
+-- work.  fps is derived from the measured average frame time.
+function M.FrameReport(prefix,extra)
+    if not M.enabled then return false end
+    local f=M.frames
+    if f.n==0 then return false end
+    if M.reports>=M.MAX_REPORTS then M.stopped=true; return false end
+    local average=f.total/f.n
+    local fps=0
+    if average>0 then fps=1/average end
+    M.reports=M.reports+1
+    local line=prefix..' frames='..tostring(f.n)
+        ..' fps='..string.format('%.1f',fps)
+        ..' avg_ms='..milliseconds(average)
+        ..' max_ms='..milliseconds(f.max)
+        ..' over33='..tostring(f.over33)
+        ..' over50='..tostring(f.over50)
+        ..' over100='..tostring(f.over100)
+    if type(extra)=='string' and string.len(extra)>0 then line=line..' '..extra end
+    f.n=0; f.total=0; f.max=0; f.over33=0; f.over50=0; f.over100=0
+    return emit(line)
+end
+
+-- A bounded record of the worst frames, so a reported stutter can be matched
+-- to a log position.  Only frames above one tenth of a second are recorded,
+-- and only MAX_SLOW lines per session.
+function M.SlowFrame(dt,detail)
+    if not M.enabled then return false end
+    if type(dt)~='number' or dt~=dt or dt<0.1 then return false end
+    if M.slowLogged>=M.MAX_SLOW then return false end
+    M.slowLogged=M.slowLogged+1
+    local line='[PSG_PERF] slow_frame dt_ms='..milliseconds(dt)
+        ..' frame='..tostring(M.slowLogged)
+    if type(detail)=='string' and string.len(detail)>0 then line=line..' '..detail end
+    return emit(line)
+end
+
+function M.Reset()
+    local i
+    for i=1,table.getn(M.order) do
+        local s=M.sections[M.order[i]]
+        s.n=0; s.total=0; s.max=0; s.count=0
+    end
+    M.frames={n=0,total=0,max=0,over33=0,over50=0,over100=0,worst=0}
+    M.reports=0; M.stopped=false; M.slowLogged=0
+end
+
+function M.SnapshotOf(name)
+    local s=M.sections[name]
+    if not s then return {n=0,total=0,max=0,count=0} end
+    return {n=s.n,total=s.total,max=s.max,count=s.count or 0}
+end
+
+-- import() returns a module environment in FAF, whereas the test harness
+-- executes this file directly and receives the returned table.
+function GetPerf() return M end
+return M

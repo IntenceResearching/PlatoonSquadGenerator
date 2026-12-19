@@ -15,6 +15,8 @@
 | `game_28281854.log` | v99 | группа 2: `uel0201 3/15`, `uel0106 0/15`; группа 1 `12/20 reason=no_route` с ~1600 до конца | `docs/evidence/version-99.md` |
 | `game_28281947.log` | v101 | группа 2 (наземный завод): 5 юнитов вышли около тика 1300–1400, команда к ралли пришла на 4482 (`TickGroup` выходил до `stageNeeded` при `no_route`) | `docs/evidence/version-102.md` |
 | `game_28282026.log` | v102 | воздушный батч uea0103 ×10 полный (10/10) на тике ~2987, отослан на 9215: ~6200 тиков `no_route`, `ui_observation age` до 5607; `route_kept` ещё не существовал | `docs/evidence/version-103.md`, `docs/handoff/NEXT-AGENT-v103.md` |
+| `game_28292578.log` | v109 | `influence_queue_rejected … detail=cfunction` (отказ производства), 138 запросов `order_hint` без `order_hint_install status=`, ни одной `[PSG_PERF] ui_frame`; полный список сим-модов и `Hooked /lua/system/Blueprints.lua` — три командирских мода | `docs/evidence/version-110-cfunction.md`, `docs/ENGINE-RULES.md` E-31/O-7 |
+| `game_28292730.log` | v110 | `cfunction`-фикс подтверждён (`api types LOG=cfunction`, `order_hint_install status=installed`, `native_route_accepted commands=10`, `[PSG_PERF] ui_frame`), но производство стояло: `fault=… runtime.lua(341): attempt to perform arithmetic on field 'huge'`, `reason=fault`, `production status=off` (обе группы) | `docs/evidence/version-111-lua50.md` |
 
 ## Важно
 
