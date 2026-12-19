@@ -1,5 +1,6 @@
 """Playable build mocks: native FAF engine/UI behavior still needs game testing."""
 from pathlib import Path
+import re
 import unittest
 from lupa.lua51 import LuaRuntime
 
@@ -7,12 +8,26 @@ ROOT = Path(__file__).resolve().parents[1]
 MOD = ROOT / 'mods/current/PlatoonSquadGenerator'
 
 
+def install_chain_diagnostics(lua, mod):
+    """Install the versioned diagnostic singleton used by the selected source."""
+    diagnostics = mod / 'lua/chain_diagnostics.lua'
+    if not diagnostics.exists():
+        return
+    names = set()
+    for relative in ('lua/runtime.lua', 'lua/service.lua', 'lua/ui.lua',
+                     'hook/lua/SimCallbacks.lua'):
+        source = mod / relative
+        if source.exists():
+            names.update(re.findall(r'PSGChainDiagnostics\d+', source.read_text(encoding='utf-8')))
+    if len(names) != 1:
+        raise ValueError(f'expected one diagnostic global for {mod}, found {sorted(names)}')
+    setattr(lua.globals(), names.pop(), lua.execute(diagnostics.read_text(encoding='utf-8')))
+
+
 class PlaytestRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
-        diagnostics = MOD / 'lua/chain_diagnostics.lua'
-        if diagnostics.exists():
-            self.lua.globals().PSGChainDiagnostics105 = self.lua.execute(diagnostics.read_text())
+        install_chain_diagnostics(self.lua, MOD)
         self.lua.globals().L = self.lua.execute((MOD / 'lua/localization.lua').read_text())
         self.lua.globals().Runtime = self.lua.execute((MOD / 'lua/runtime.lua').read_text())
         self.lua.execute('''

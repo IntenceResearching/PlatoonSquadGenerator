@@ -380,149 +380,31 @@ end
 -- v103: the local player's order to selected units is reported to the sim as a
 -- hint. The sim only marks matching dispatch records for an immediate check and
 -- never changes an order from the hint alone. Hooked through the module table
--- like the other UI hooks; any failure leaves the mod on its periodic checks.
+-- like the other UI hooks; any failure is silent and leaves the mod on its
+-- periodic checks.
 local function InstallOrderHint()
-    -- Diagnostic events are observations, not proof that the sim accepted a hint.
-    -- Keep logging optional and protected so it cannot break installation or the
-    -- original command callback (including minimal UI test environments).
-    local function OrderHintLog(text,warning)
-        local logger=rawget(_G,warning and 'WARN' or 'LOG')
-        if type(logger)=='function' then D.Pcall(logger,text) end
-    end
     local ok,commandmode=D.Pcall(import,'/lua/ui/game/commandmode.lua')
-    if not ok or type(commandmode)~='table' or type(commandmode.OnCommandIssued)~='function' then
-        OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=skipped reason=unavailable')
-        return
-    end
+    if not ok or type(commandmode)~='table' or type(commandmode.OnCommandIssued)~='function' then return end
     -- FAF module environments use strict globals: reading a missing marker via
     -- commandmode.psgOrderHint falls through to _G and raises.  rawget/rawset
     -- inspect this module only; game_28286243 confirmed the plain-read failure.
-    -- The separate pending journal is not an installed marker.  It retains the
-    -- exact previous/wrapped pair if assignment succeeded but a later step failed,
-    -- so a reload can finish or roll back that attempt without wrapping it again.
-    local marker=rawget(commandmode,'psgOrderHint')
-    local pending=rawget(commandmode,'psgOrderHintPending')
-    if pending==nil and marker then
-        OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=skipped reason=marker_present')
-        return
-    end
+    if rawget(commandmode,'psgOrderHint') then return end
     local previous=commandmode.OnCommandIssued
-    local wrapped=nil
-    local function assignHandler(value)
-        commandmode.OnCommandIssued=value
-    end
-    local function currentHandler()
-        return commandmode.OnCommandIssued
-    end
-    if pending~=nil then
-        if type(pending)~='table' or type(pending.previous)~='function'
-            or type(pending.wrapped)~='function' then
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=failed reason=pending_invalid',true)
-            error('order hint retry journal is invalid',0)
-        end
-        if previous~=pending.previous and previous~=pending.wrapped then
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=failed reason=pending_conflict',true)
-            error('order hint retry journal conflicts with current handler',0)
-        end
-        if marker then
-            if previous==pending.wrapped then
-                -- The prior attempt published its marker and only journal cleanup
-                -- remained.  Do not create another wrapper on this reload.
-                local clearOk,clearErr=D.Pcall(rawset,commandmode,'psgOrderHintPending',nil)
-                if clearOk then
-                    OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=skipped reason=marker_present')
-                else
-                    OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=skipped reason=marker_present journal_cleanup_failed: '..tostring(clearErr),true)
-                end
-                return
+    rawset(commandmode,'psgOrderHint',true)
+    commandmode.OnCommandIssued=D.Wrap('ui.OrderHint.OnCommandIssued',function(command)
+        local result=previous(command)
+        D.Pcall(function()
+            local ids={}
+            for _,u in ipairs(GetSelectedUnits() or {}) do
+                if table.getn(ids)>=64 then break end
+                table.insert(ids,tostring(u:GetEntityId()))
             end
-            -- A marker beside the restored previous handler is stale.  Clear it
-            -- before retrying; never clear a marker beside an unknown handler.
-            local clearOk,clearErr=D.Pcall(rawset,commandmode,'psgOrderHint',nil)
-            local readOk,readValue=D.Pcall(rawget,commandmode,'psgOrderHint')
-            if not clearOk or not readOk or readValue~=nil then
-                OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=rollback_failed reason=stale_marker journal=retained',true)
-                error('order hint stale marker could not be cleared: '..tostring(clearErr or readValue),0)
+            if table.getn(ids)>0 then
+                SimCallback({Func='SquadAssemblyPlaytest',Args={action='orderHint',ids=ids}},true)
             end
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=retrying reason=stale_marker')
-        else
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=retrying reason=pending')
-        end
-        previous=pending.previous
-        wrapped=pending.wrapped
-    else
-        wrapped=D.Wrap('ui.OrderHint.OnCommandIssued',function(command)
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_wrapper status=invoked')
-            local result=previous(command)
-            local hintOk,hintErr=D.Pcall(function()
-                local ids={}
-                for _,u in ipairs(GetSelectedUnits() or {}) do
-                    if table.getn(ids)>=64 then break end
-                    table.insert(ids,tostring(u:GetEntityId()))
-                end
-                local count=table.getn(ids)
-                if count>0 then
-                    OrderHintLog('[PSG_PLAYTEST_UI] order_hint_submit status=attempt ids='..count)
-                    SimCallback({Func='SquadAssemblyPlaytest',Args={action='orderHint',ids=ids}},true)
-                    OrderHintLog('[PSG_PLAYTEST_UI] order_hint_submit status=returned ids='..count)
-                else
-                    OrderHintLog('[PSG_PLAYTEST_UI] order_hint_submit status=skipped reason=no_ids')
-                end
-            end)
-            if not hintOk then
-                OrderHintLog('[PSG_PLAYTEST_UI] order_hint_submit status=failed: '..tostring(hintErr),true)
-            end
-            return result
         end)
-        -- Do not mark or erase the previous handler until a real wrapper exists.
-        if type(wrapped)~='function' then
-            error('order hint diagnostic wrapper did not return a function',0)
-        end
-        local journal={previous=previous,wrapped=wrapped}
-        local journalOk,journalErr=D.Pcall(rawset,commandmode,'psgOrderHintPending',journal)
-        if not journalOk then
-            error('order hint retry journal write failed: '..tostring(journalErr),0)
-        end
-        local readOk,readJournal=D.Pcall(rawget,commandmode,'psgOrderHintPending')
-        if not readOk or readJournal~=journal then
-            error('order hint retry journal readback failed: '..tostring(readJournal),0)
-        end
-    end
-
-    local function rollback(cause)
-        local assignOk,assignErr=D.Pcall(assignHandler,previous)
-        local currentOk,current=D.Pcall(currentHandler)
-        local restored=currentOk and current==previous
-        local markerOk,markerErr=D.Pcall(rawset,commandmode,'psgOrderHint',nil)
-        local markerReadOk,markerValue=D.Pcall(rawget,commandmode,'psgOrderHint')
-        local markerCleared=markerOk and markerReadOk and markerValue==nil
-        -- Retain the journal even after a successful rollback.  It makes the next
-        -- attempt idempotent and preserves evidence if rollback itself was refused.
-        if restored and markerCleared then
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=rolled_back journal=retained')
-        else
-            OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=rollback_failed handler_restored='..tostring(restored)..' marker_cleared='..tostring(markerCleared)..' journal=retained',true)
-        end
-        error('order hint install failed: '..tostring(cause)..'; handler_restored='..tostring(restored)..'; marker_cleared='..tostring(markerCleared)..'; journal=retained; rollback_assign='..tostring(assignOk)..' '..tostring(assignErr),0)
-    end
-
-    local assignOk,assignErr=D.Pcall(assignHandler,wrapped)
-    if not assignOk then rollback(assignErr) end
-    local readbackOk,readback=D.Pcall(rawget,commandmode,'OnCommandIssued')
-    if not readbackOk then rollback(readback) end
-    if readback~=wrapped then rollback('order hint handler assignment did not stick') end
-    -- Publish the installed marker only after the assigned wrapper reads back.
-    local markerOk,markerErr=D.Pcall(rawset,commandmode,'psgOrderHint',true)
-    if not markerOk then rollback(markerErr) end
-    local markerReadOk,markerValue=D.Pcall(rawget,commandmode,'psgOrderHint')
-    if not markerReadOk then rollback(markerValue) end
-    if markerValue~=true then rollback('order hint marker write did not stick') end
-    local journalOk,journalErr=D.Pcall(rawset,commandmode,'psgOrderHintPending',nil)
-    if not journalOk then
-        OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=installed journal_cleanup_failed: '..tostring(journalErr),true)
-        return
-    end
-    OrderHintLog('[PSG_PLAYTEST_UI] order_hint_install status=installed')
+        return result
+    end)
 end
 
 function Create(metadata)

@@ -31,7 +31,7 @@ def tree_files(directory):
 def composition(base, overlay, names, expected_overlay=EXPECTED_OVERLAY, additive_overlay=frozenset()):
     """Return (relative name, selected path, origin) after exact set checks.
 
-    additive_overlay is an explicit v105-only exception for new files which
+    additive_overlay is an explicit versioned exception for new files which
     have no v82 baseline counterpart.  Existing callers retain the strict
     baseline == manifest check by default.
     """

@@ -1,5 +1,11 @@
 # UI-02: order-hint installation, partial assignment и diagnostics (v105)
 
+> **Historical snapshot.** Этот отчёт фиксирует incremental UI-02 на remote `59d606f`
+> и его тогдашний scope без новой сборки. После разделения артефактов v105 restored to
+> its historical ZIP, а UI-02 перенесён в отдельный experimental v106. Текущие состав,
+> проверки и archive hash: `docs/evidence/version-106-ui02.md`. Утверждение
+> «новая сборка не выпускается» ниже относится только к оригинальному scope этого отчёта.
+
 Локальная дата проверки: 2026-12-18. Это source-only experimental change и evidence
 для отдельного PR, не release и не native FAF confirmation. PR не мерджится, старый
 `releases/PlatoonSquadGenerator-105.zip` не изменяется, новая сборка не выпускается.

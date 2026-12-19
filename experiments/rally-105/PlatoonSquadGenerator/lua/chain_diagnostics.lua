@@ -24,20 +24,6 @@ local logWindowCount=0
 local function pack(...)
     return arg
 end
--- FAF Lua 5.0's unpack(list) ignores optional range arguments and uses list.n;
--- Lua 5.1 and LuaPlus 5.1 accept the range.  Use a direct full-range unpack
--- when n already matches; otherwise shift into a fresh, explicitly sized table
--- so both forms return exactly the requested positions, including nils.
-local function unpackValues(values,first,last)
-    local count=last-first+1
-    if count<=0 then return end
-    if first==1 and values.n==last then
-        return nativeUnpack(values,1,last)
-    end
-    local shifted={n=count}
-    for i=1,count do shifted[i]=values[first+i-1] end
-    return nativeUnpack(shifted,1,count)
-end
 local function scalar(value)
     local result=pack(nativePcall(nativeTostring,value))
     if result[1] and type(result[2])=='string' then return result[2] end
@@ -86,7 +72,7 @@ local function annotate(err)
     -- error(err) at the default level prepends source:line before an already
     -- annotated string.  Recognize the marker anywhere so nested rethrows keep
     -- the original id/path instead of minting one id per wrapper.
-    if type(err)=='string' and string.find(err,'%[PSG_CHAIN%] errorId=PSG%-%d+ path=') then
+    if type(err)=='string' and string.match(err,'%[PSG_CHAIN%] errorId=PSG%-%d+ path=') then
         return err
     end
     sequence=sequence+1
@@ -127,12 +113,12 @@ end
 function M.Pcall(fn,...)
     local args=arg or {n=0}
     local n=argumentCount(args)
-    local result=pack(nativePcall(fn,unpackValues(args,1,n)))
+    local result=pack(nativePcall(fn,nativeUnpack(args,1,n)))
     if not result[1] then
         result[2]=annotate(result[2])
         result.n=2
     end
-    return unpackValues(result,1,result.n)
+    return nativeUnpack(result,1,result.n)
 end
 function M.Wrap(name,fn)
     if type(fn)~='function' then nativeError('diagnostic wrapper requires a function: '..scalar(name),0) end
@@ -142,17 +128,17 @@ function M.Wrap(name,fn)
         if not M.Enter(name) then
             nativeError(annotate('recursive diagnostic depth exceeded at '..scalar(name)),0)
         end
-        local result=pack(M.Pcall(fn,unpackValues(args,1,n)))
+        local result=pack(M.Pcall(fn,nativeUnpack(args,1,n)))
         M.Leave()
         if not result[1] then nativeError(result[2],0) end
-        return unpackValues(result,2,result.n)
+        return nativeUnpack(result,2,result.n)
     end
 end
 function M.Parse(err)
     if type(err)~='string' then return nil end
     local at=string.find(err,PREFIX..' errorId=',1,true)
     if not at then return nil end
-    local _,_,id,path,cause=string.find(string.sub(err,at),'^%[PSG_CHAIN%] errorId=([^ ]+) path=([^ ]+) cause=(.*)$')
+    local id,path,cause=string.match(string.sub(err,at),'^%[PSG_CHAIN%] errorId=([^ ]+) path=([^ ]+) cause=(.*)$')
     if not id then return nil end
     return {errorId=id,path=path,cause=cause}
 end
