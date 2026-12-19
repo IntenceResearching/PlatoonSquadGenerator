@@ -54,9 +54,9 @@
 | E-27 | Одиночная patrol-команда без соседей при завершении удаляется: «вечного патруля на одну точку» одной командой не бывает | тот же §7 | reference-source (ветка `GetNextCommand()==nullptr`) | 1/1 | **A-src** |
 | E-28 | `IssueFormPatrol` с `NoFormation`/невалидной формацией не двигает юнитов и не возвращает `SimCommand` (ручек `IsCommandDone` нет) | тот же §7 | reference-source: fa `platoon.lua#L4169-L4176`, `engine/Sim.lua#L904-L913`, `sim/FormationCommands.lua#L76-L78` | 1/1 | **A-src** |
 | E-29 | `GetCurrentCommandSourceArmy()` может «залипнуть» после смены стороны; надёжный признак «кто играет» в UI — `GetFocusArmy()`, `ArmyBrains[x].Human` не меняется | `docs/research/FAF-CHEATS-AND-COOP.md:11,101,121` | reference-source (`SimUtils.lua:1784`, кэш карты источников) | 1/1 иссл. | **A-src** |
-| E-30 | Превышение 32 upvalue ломает импорт модуля **в рантайме**: после отказа `runtime.lua` перестаёт импортироваться общий `SimCallbacks.lua` (и с ним начальные события) | `game_28280911` (OnPlayerQuery 120 ошибок), `game_28280916` (34) | после переработки v88 — 0 таких строк; smoke-компиляция Lua 5.0 в CI-наборе | 2/2 лога → 0 | **A** |
+| E-30 | Превышение 32 upvalue ломает импорт модуля **в рантайме**: после отказа `runtime.lua` перестаёт импортироваться общий `SimCallbacks.lua` (и с ним начальные события) | `game_28280911` (OnPlayerQuery 120 ошибок), `game_28280916` (34) | после переработки v88 — 0 таких строк; проверка Lua 5.0 в CI добавлена при ревизии v112 | 2/2 лога → 0 | **A** |
 | E-31 | Порядок сим-модов в игре ≠ порядок в лобби; blueprint-моды применяются в порядке списка `Active game mods for blueprint loading`, и применение каждого подтверждается строкой `Blueprints Loading: modded files from "<Mod>"` | `game_28292578`: лобби `1346` (PSG нет) vs запуск `1849` (PSG первый), список `1930–1939`, подтверждения `1941`, `1960` | сверка с пакетом PSG: в архиве нет `hook/lua/system/Blueprints.lua`, записей в `Blueprints`/`Enhancements` в коде нет | 1/1 сессия | **A** |
-| E-32 | Игровой Lua — **5.0**: полей `math.huge`, `table.pack`, `goto`, `//` нет; любая граница «бесконечности» задаётся литералом | `game_28292730` строка `3873`: `runtime.lua(341): attempt to perform arithmetic on field 'huge' (a nil value)` на любой непустой очереди фабрики → `reason=fault`, `production status=off` | `tests/test_v111_lua50.py` с `math.huge=nil`; полный прогон 1315 OK | 1/1 игра, 10/10 тестов | **A** |
+| E-32 | Игровой LuaPlus: `math.huge` отсутствовал в данном логе; для переносимости использовать совместимую с Lua 5.0 базу и проверять в игре | `game_28292730` строка `3873`: `runtime.lua(341): attempt to perform arithmetic on field 'huge' (a nil value)` на любой непустой очереди фабрики → `reason=fault`, `production status=off` | `tests/test_v111_lua50.py` с `math.huge=nil`; полный прогон 1315 OK | 1/1 игра, 10/10 тестов | **A** |
 
 ## 2. Карточки: как применять
 
@@ -116,8 +116,10 @@
   чужие хуки. Отсутствие пункта (1) у мода означает, что стоимость/параметры blueprint-ов он
   менять не может по построению.
 
-### E-32. Игровой Lua — 5.0, а не 5.1
-- в игре нет `math.huge`, `table.pack`, `goto`, `//`; `math.mod` есть (это 5.0-имя), а `math.fmod` — уже 5.1;
+### E-32. Игровой LuaPlus и совместимость с Lua 5.0
+
+Ревизия v112: отсутствие `math.huge` в логе не доказывает точную версию движка или отсутствие всех расширений LuaPlus. Lua 5.0 используется как консервативная база; см. `docs/evidence/version-112-lua-compat.md`. В стандартном Lua 5.0 нет и `string.match`; применяйте `string.find`, если нужен только факт совпадения. Компиляция стандартным интерпретатором проверяет синтаксис, но не подтверждает игровые API.
+- в исследованной игровой среде отсутствовал `math.huge`; в стандартном Lua 5.0 также нет `table.pack` и `math.fmod`, а `math.mod` есть. Состав расширений других сборок LuaPlus требует отдельной проверки;
 - проверка «значение не бесконечность» делается числовой границей (`x>4096`), NaN — через `x~=x`;
   `x==math.huge` в игре падает с `attempt to perform arithmetic on field 'huge' (a nil value)`.
 - **Применять:** перед сборкой — прогон `tests/test_v111_lua50.py` и полного набора; любое новое поле
