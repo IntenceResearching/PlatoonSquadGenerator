@@ -3,7 +3,7 @@
 **Статус документа:** первичный к изучению. Читать до любых правок Lua и до любых выводов
 по логам. Документ собирает *закономерные* («так устроен движок») вещи, а не список багов мода.
 
-**Обновлён:** 2026-12-19, по состоянию v110; 32 правила (E-1…E-32), 6 методических (M-1…M-6), 7 открытых (O-1…O-7) (`experiments/rally-110`, архив
+**Обновлён:** 2026-12-19, по состоянию v114; 33 правила (E-1…E-33), 6 методических (M-1…M-6), 7 открытых (O-1…O-7) (`experiments/rally-110`, архив
 `releases/PlatoonSquadGenerator-110.zip`).
 
 ## 0. Как читать (и что здесь НЕ считается доказательством)
@@ -136,6 +136,34 @@
 - `IssueFormPatrol` без валидной формации не двигает юниты и не даёт ручки на ноги маршрута.
 - **Применять:** копию маршрута выдавать как `FormMove` для Move-шагов и `FormPatrol` для Patrol-шагов; успех проверять по факту (позиции/очередь), а не по возвращённому объекту.
 
+### E-33. Числовые часы движка: `GetGameTime()` — строка
+
+`GetGameTime()` объявлена в `engine/User.lua` как возвращающая **форматированную
+строку**, а не число (`Returns a formatted string displaying the time the game
+has been played`; FAF печатает её в UI: `ui/dialogs/score.lua:128`,
+`ui/game/objectives2.lua:122`). Проверка `type(GetGameTime())=='number'` в игре
+никогда не проходит. Чисел-секунд у движка несколько: `GetGameTimeSeconds()`
+(игровое время, шаг раз в тик; `engine/Core.lua`), `GetSystemTimeSeconds()` и
+`CurrentTime()` (стена; `engine/User.lua`), `GetSystemTimeSecondsOnlyForProfileUse()`
+(sim-часы профилирования, которыми пользуется сам FAF `lua/SimCallbacks.lua`).
+`os.clock` в игровом окружении может отсутствовать.
+
+- **Замечено:** `game_28292730` — троттлинг order-hint в v111 не сработал ни
+  разу (182 `order_hint_wrapper status=invoked`, **0** `repeated=` во всех 14
+  логах) именно из-за `type(GetGameTime())=='number'`; `[PSG_PERF]` писал
+  `clock=nil,available=false` → `Perf.Add/Since` no-op, `ui_work` без времён.
+- **Применять:** для секундных интервалов/`Since()` брать wall-clock
+  (`GetSystemTimeSeconds`/`CurrentTime`, в sim — `GetSystemTimeSecondsOnlyForProfileUse`),
+  а `GetGameTime()` разбирать как `H:MM:SS`/`MM:SS`, если только он доступен;
+  `GetGameTimeSeconds()` годится для игровых таймеров, но НЕ для замера
+  стоимости внутри тика (шаг 1 тик → 0.00). Глобалы читать через
+  `rawget(_G,…)`: окружение модуля пробрасывает в строгий `_G`, который бросает
+  ошибку на отсутствующем имени.
+- **Проверено:** `tests/test_v114_lua50.py` (моки + стандартный Lua 5.0);
+  `docs/evidence/version-114-clock.md`. Достоверность **A** для типов API
+  (`engine/User.lua`, FAF UI), **B** для конкретных имён, доступных в данной
+  сборке LuaPlus.
+
 ### E-19/E-20. Цена диагностики
 - лог без бюджета — источник лага (41 МБ, 94154 ошибки);
 - публикация payload на каждый приказ измеримо дорога (215 в сессии).
@@ -164,7 +192,7 @@
 | O-1 | Принимает ли движок где-либо **callable tables** (`__call`) вместо функций | ранний harness v105 показывал, что только-`cfunction` недостаточно для сконструированных callable-table случаев | игрового наблюдения значения-таблицы на месте API нет |
 | O-2 | Откуда остальные `GetResource: Invalid name` (25 строк в `game_28292578`) | guard v108 покрыл только `S.SetIcon` | трассы/счётчики по каждому источнику |
 | O-3 | 8 строк `circular dependency in lazy evaluation` в v109-логе | trace — `control.lua`/`lazyvar.lua`, PSG не назван | привязка к конкретному контролу мода |
-| O-4 | Реальный лаг | замер v107/v108 не работал (E-1/E-2). В `game_28292730` строки появились: `ui_frame fps=53.5 avg=18.70 max=406` в начале и `fps=27.0 avg=37.09 max=691` через 50 с, `over100=85`; 740 из 962 строк PSG были диагностикой order-hint (лог-спам убран в v111) | нужен тот же замер на v111: если `over33` остаётся высоким — искать в Render/маркерах, не в логе |
+| O-4 | Реальный лаг | замер v107/v108 не работал (E-1/E-2). В `game_28292730` строки появились: `ui_frame fps=53.5 avg=18.70 max=406` в начале и `fps=27.0 avg=37.09 max=691` через 50 с, `over100=85`; 740 из 962 строк PSG были диагностикой order-hint (лог-спам убран в v111). Но `clock=nil,available=false` (v114: E-33), поэтому `ui_work` показывает только счётчики, а `sim` без `tick=` | нужен замер на v114 с часами: если `over33` остаётся высоким — искать в Render/маркерах, не в логе |
 | O-5 | Стоимость оставшихся 138 `order_hint` | publish убран, SimCallback остался | замер по `[PSG_PERF] sim … hint#` |
 | O-6 | save/load и multiplayer | не проверялись ни в одной версии | отдельный прогон |
 | O-7 | Почему при включённом PSG игрок видит обычную (не низкую) цену апгрейдов ACU | в `game_28292578` мод «Low Commander Upgrades Costs» загрузил свои blueprint-ы (`Blueprints Loading: modded files from "Low Commander Upgrades Costs" mod`); у PSG нет hook `system/Blueprints.lua` и нет записей в `Blueprints`/`Enhancements`; лобби-список не совпадает с игровым | нужна пара сессий «с PSG / без PSG» с ценой апгрейда в UI и списком модов из лога |

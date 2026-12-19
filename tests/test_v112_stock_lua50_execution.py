@@ -1,4 +1,4 @@
-"""Execute packaged v112 and v113 paths in stock Lua 5.0, with mocked engine/UI APIs.
+"""Execute packaged v112, v113 and v114 paths in stock Lua 5.0, with mocked engine/UI APIs.
 
 The existing Python fixture contains the common Lua mock environment. Reuse
 its literal rather than silently maintaining a second divergent copy. These
@@ -210,6 +210,10 @@ class StockLua50ExecutionTests(unittest.TestCase):
 
 class V113StockLua50ExecutionTests(StockLua50ExecutionTests):
     archive = ROOT / 'releases/PlatoonSquadGenerator-113.zip'
+
+
+class V114StockLua50ExecutionTests(StockLua50ExecutionTests):
+    archive = ROOT / 'releases/PlatoonSquadGenerator-114.zip'
 
 
 if __name__ == '__main__':
