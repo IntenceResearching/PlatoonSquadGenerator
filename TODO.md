@@ -6,6 +6,15 @@
 Документы по старым версиям могут содержать устаревшие предположения; успешный
 mock-тест не заменяет проверку в FAF.
 
+В v115 по логу `game_28294802` (v114) исправлены: бесконечный
+`status=repeat_unknown` (UI-наблюдение `IsRepeatQueue()`), незакрывающиеся
+защитные латчи `rally_changed`/`guard_changed` (перепроверка после
+положительного чтения, не по времени), несовпадение `status` и `blocked`
+(`hold()`), `dispatch_forgot reason=foreign` для повёрнутой очереди Patrol
+(`patrol_rotated` + `dispatch_rotated`, диагностика `unit=/first=` для
+настоящего `foreign`) и три отсутствовавших ключа локализации. В игре v115
+ещё не проверена.
+
 Метки: **[ошибка]** — подтверждённая проблема; **[не проверено]** — нет
 достаточного игрового подтверждения; **[исследовать]** — причина или решение не
 установлены; **[не реализовано]** — запланированная работа, не исправление.
@@ -123,6 +132,41 @@ mock-тест не заменяет проверку в FAF.
   сборки; для `math.huge` такой тест уже есть (`tests/test_v111_lua50.py`).
 - [ ] **[не проверено]** Native-прогон v111: ждём `production status=active`,
   `blueprint=… missing=0`, отсутствие `fault=` и заметно меньше строк `PSG_`.
+
+## Продолжение ревизии v112
+
+- [x] **[исправлено в v113, проверено на модели]** Повторная установка order-hint
+  после ошибки при исходном `OnCommandIssued` типа `cfunction` отвергала журнал:
+  в v113 используется `not callable(pending.previous)`. Тест воспроизводит отказ
+  v112 и проверяет настоящий код из архива v113 на Lua 5.0. Подробнее в
+  `docs/evidence/version-113-order-hint.md`.
+- [ ] **[не проверено]** v113 в FAF/SCFA: выполнить сценарий проверки из отчёта;
+  успешное выполнение Lua 5.0 с моками не подтверждает native API и multiplayer.
+
+## v113 → v114: троттлинг order-hint и часов perf (из `game_28292730`)
+
+- [x] **[исправлено]** Троттлинг order-hint в v111 был мёртв: он читал
+  `GetGameTime()`, а движок возвращает форматированную строку
+  (`engine/User.lua`), поэтому `type(value)=='number'` не проходило и `now`
+  оставался `nil`. Во всех 14 логах — **0** `repeated=` при 182
+  `order_hint_wrapper status=invoked` в `game_28292730`. В v114 время берётся
+  из числовых часов (`GetSystemTimeSeconds`/`CurrentTime`/`GetGameTimeSeconds`,
+  затем разобранный `H:MM:SS`/`MM:SS` из `GetGameTime()`); глобалы читаются
+  через `rawget(_G,…)`. Проверено mock/Lua 5.0: `tests/test_v114_lua50.py`.
+- [x] **[исправлено]** `[PSG_PERF]` не имел часов в поле:
+  `api types ... clock=nil,available=false`, `ui_init ... clock=false`. Без
+  часов `Perf.Add/Since` — no-op, поэтому `ui_work` не показывал времена
+  `render/apply/onframe`, а `sim` — `tick=`. В v114 `perf.lua` при отсутствии
+  `os.clock` берёт wall-clock секунды движка
+  (`GetSystemTimeSeconds`/`CurrentTime`/`GetSystemTimeSecondsOnlyForProfileUse`)
+  и печатает `source=`. `GetGameTimeSeconds` резервом не сделан намеренно
+  (шаг раз в тик → `Since()` = 0.00).
+- [x] **[исправлено]** `IconButton` не проверял пустой путь текстуры (E-18/O-2).
+- [ ] **[не проверено]** v114 в FAF/SCFA: ждём `available=true,source=GetSystemTimeSeconds`,
+  колонки `render/apply/onframe` и `tick=` в `[PSG_PERF]`, `repeated=N` в
+  order-hint. Native-прогон не выполнялся.
+- [ ] **[не проверено]** O-4 (реальный лаг) по-прежнему открыт: теперь v114 даёт
+  для него времена, но замер ещё не снят в игре.
 
 ## Исторические артефакты
 

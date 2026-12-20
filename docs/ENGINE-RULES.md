@@ -3,7 +3,7 @@
 **Статус документа:** первичный к изучению. Читать до любых правок Lua и до любых выводов
 по логам. Документ собирает *закономерные* («так устроен движок») вещи, а не список багов мода.
 
-**Обновлён:** 2026-12-19, по состоянию v110; 32 правила (E-1…E-32), 6 методических (M-1…M-6), 7 открытых (O-1…O-7) (`experiments/rally-110`, архив
+**Обновлён:** 2026-12-19, по состоянию v114; 33 правила (E-1…E-33), 6 методических (M-1…M-6), 7 открытых (O-1…O-7) (`experiments/rally-110`, архив
 `releases/PlatoonSquadGenerator-110.zip`).
 
 ## 0. Как читать (и что здесь НЕ считается доказательством)
@@ -54,9 +54,9 @@
 | E-27 | Одиночная patrol-команда без соседей при завершении удаляется: «вечного патруля на одну точку» одной командой не бывает | тот же §7 | reference-source (ветка `GetNextCommand()==nullptr`) | 1/1 | **A-src** |
 | E-28 | `IssueFormPatrol` с `NoFormation`/невалидной формацией не двигает юнитов и не возвращает `SimCommand` (ручек `IsCommandDone` нет) | тот же §7 | reference-source: fa `platoon.lua#L4169-L4176`, `engine/Sim.lua#L904-L913`, `sim/FormationCommands.lua#L76-L78` | 1/1 | **A-src** |
 | E-29 | `GetCurrentCommandSourceArmy()` может «залипнуть» после смены стороны; надёжный признак «кто играет» в UI — `GetFocusArmy()`, `ArmyBrains[x].Human` не меняется | `docs/research/FAF-CHEATS-AND-COOP.md:11,101,121` | reference-source (`SimUtils.lua:1784`, кэш карты источников) | 1/1 иссл. | **A-src** |
-| E-30 | Превышение 32 upvalue ломает импорт модуля **в рантайме**: после отказа `runtime.lua` перестаёт импортироваться общий `SimCallbacks.lua` (и с ним начальные события) | `game_28280911` (OnPlayerQuery 120 ошибок), `game_28280916` (34) | после переработки v88 — 0 таких строк; smoke-компиляция Lua 5.0 в CI-наборе | 2/2 лога → 0 | **A** |
+| E-30 | Превышение 32 upvalue ломает импорт модуля **в рантайме**: после отказа `runtime.lua` перестаёт импортироваться общий `SimCallbacks.lua` (и с ним начальные события) | `game_28280911` (OnPlayerQuery 120 ошибок), `game_28280916` (34) | после переработки v88 — 0 таких строк; проверка Lua 5.0 в CI добавлена при ревизии v112 | 2/2 лога → 0 | **A** |
 | E-31 | Порядок сим-модов в игре ≠ порядок в лобби; blueprint-моды применяются в порядке списка `Active game mods for blueprint loading`, и применение каждого подтверждается строкой `Blueprints Loading: modded files from "<Mod>"` | `game_28292578`: лобби `1346` (PSG нет) vs запуск `1849` (PSG первый), список `1930–1939`, подтверждения `1941`, `1960` | сверка с пакетом PSG: в архиве нет `hook/lua/system/Blueprints.lua`, записей в `Blueprints`/`Enhancements` в коде нет | 1/1 сессия | **A** |
-| E-32 | Игровой Lua — **5.0**: полей `math.huge`, `table.pack`, `goto`, `//` нет; любая граница «бесконечности» задаётся литералом | `game_28292730` строка `3873`: `runtime.lua(341): attempt to perform arithmetic on field 'huge' (a nil value)` на любой непустой очереди фабрики → `reason=fault`, `production status=off` | `tests/test_v111_lua50.py` с `math.huge=nil`; полный прогон 1315 OK | 1/1 игра, 10/10 тестов | **A** |
+| E-32 | Игровой LuaPlus: `math.huge` отсутствовал в данном логе; для переносимости использовать совместимую с Lua 5.0 базу и проверять в игре | `game_28292730` строка `3873`: `runtime.lua(341): attempt to perform arithmetic on field 'huge' (a nil value)` на любой непустой очереди фабрики → `reason=fault`, `production status=off` | `tests/test_v111_lua50.py` с `math.huge=nil`; полный прогон 1315 OK | 1/1 игра, 10/10 тестов | **A** |
 
 ## 2. Карточки: как применять
 
@@ -116,8 +116,10 @@
   чужие хуки. Отсутствие пункта (1) у мода означает, что стоимость/параметры blueprint-ов он
   менять не может по построению.
 
-### E-32. Игровой Lua — 5.0, а не 5.1
-- в игре нет `math.huge`, `table.pack`, `goto`, `//`; `math.mod` есть (это 5.0-имя), а `math.fmod` — уже 5.1;
+### E-32. Игровой LuaPlus и совместимость с Lua 5.0
+
+Ревизия v112: отсутствие `math.huge` в логе не доказывает точную версию движка или отсутствие всех расширений LuaPlus. Lua 5.0 используется как консервативная база; см. `docs/evidence/version-112-lua-compat.md`. В стандартном Lua 5.0 нет и `string.match`; применяйте `string.find`, если нужен только факт совпадения. Компиляция стандартным интерпретатором проверяет синтаксис, но не подтверждает игровые API.
+- в исследованной игровой среде отсутствовал `math.huge`; в стандартном Lua 5.0 также нет `table.pack` и `math.fmod`, а `math.mod` есть. Состав расширений других сборок LuaPlus требует отдельной проверки;
 - проверка «значение не бесконечность» делается числовой границей (`x>4096`), NaN — через `x~=x`;
   `x==math.huge` в игре падает с `attempt to perform arithmetic on field 'huge' (a nil value)`.
 - **Применять:** перед сборкой — прогон `tests/test_v111_lua50.py` и полного набора; любое новое поле
@@ -133,6 +135,34 @@
 - одна точка патруля без соседей исчезает при завершении;
 - `IssueFormPatrol` без валидной формации не двигает юниты и не даёт ручки на ноги маршрута.
 - **Применять:** копию маршрута выдавать как `FormMove` для Move-шагов и `FormPatrol` для Patrol-шагов; успех проверять по факту (позиции/очередь), а не по возвращённому объекту.
+
+### E-33. Числовые часы движка: `GetGameTime()` — строка
+
+`GetGameTime()` объявлена в `engine/User.lua` как возвращающая **форматированную
+строку**, а не число (`Returns a formatted string displaying the time the game
+has been played`; FAF печатает её в UI: `ui/dialogs/score.lua:128`,
+`ui/game/objectives2.lua:122`). Проверка `type(GetGameTime())=='number'` в игре
+никогда не проходит. Чисел-секунд у движка несколько: `GetGameTimeSeconds()`
+(игровое время, шаг раз в тик; `engine/Core.lua`), `GetSystemTimeSeconds()` и
+`CurrentTime()` (стена; `engine/User.lua`), `GetSystemTimeSecondsOnlyForProfileUse()`
+(sim-часы профилирования, которыми пользуется сам FAF `lua/SimCallbacks.lua`).
+`os.clock` в игровом окружении может отсутствовать.
+
+- **Замечено:** `game_28292730` — троттлинг order-hint в v111 не сработал ни
+  разу (182 `order_hint_wrapper status=invoked`, **0** `repeated=` во всех 14
+  логах) именно из-за `type(GetGameTime())=='number'`; `[PSG_PERF]` писал
+  `clock=nil,available=false` → `Perf.Add/Since` no-op, `ui_work` без времён.
+- **Применять:** для секундных интервалов/`Since()` брать wall-clock
+  (`GetSystemTimeSeconds`/`CurrentTime`, в sim — `GetSystemTimeSecondsOnlyForProfileUse`),
+  а `GetGameTime()` разбирать как `H:MM:SS`/`MM:SS`, если только он доступен;
+  `GetGameTimeSeconds()` годится для игровых таймеров, но НЕ для замера
+  стоимости внутри тика (шаг 1 тик → 0.00). Глобалы читать через
+  `rawget(_G,…)`: окружение модуля пробрасывает в строгий `_G`, который бросает
+  ошибку на отсутствующем имени.
+- **Проверено:** `tests/test_v114_lua50.py` (моки + стандартный Lua 5.0);
+  `docs/evidence/version-114-clock.md`. Достоверность **A** для типов API
+  (`engine/User.lua`, FAF UI), **B** для конкретных имён, доступных в данной
+  сборке LuaPlus.
 
 ### E-19/E-20. Цена диагностики
 - лог без бюджета — источник лага (41 МБ, 94154 ошибки);
@@ -162,7 +192,7 @@
 | O-1 | Принимает ли движок где-либо **callable tables** (`__call`) вместо функций | ранний harness v105 показывал, что только-`cfunction` недостаточно для сконструированных callable-table случаев | игрового наблюдения значения-таблицы на месте API нет |
 | O-2 | Откуда остальные `GetResource: Invalid name` (25 строк в `game_28292578`) | guard v108 покрыл только `S.SetIcon` | трассы/счётчики по каждому источнику |
 | O-3 | 8 строк `circular dependency in lazy evaluation` в v109-логе | trace — `control.lua`/`lazyvar.lua`, PSG не назван | привязка к конкретному контролу мода |
-| O-4 | Реальный лаг | замер v107/v108 не работал (E-1/E-2). В `game_28292730` строки появились: `ui_frame fps=53.5 avg=18.70 max=406` в начале и `fps=27.0 avg=37.09 max=691` через 50 с, `over100=85`; 740 из 962 строк PSG были диагностикой order-hint (лог-спам убран в v111) | нужен тот же замер на v111: если `over33` остаётся высоким — искать в Render/маркерах, не в логе |
+| O-4 | Реальный лаг | замер v107/v108 не работал (E-1/E-2). В `game_28292730` строки появились: `ui_frame fps=53.5 avg=18.70 max=406` в начале и `fps=27.0 avg=37.09 max=691` через 50 с, `over100=85`; 740 из 962 строк PSG были диагностикой order-hint (лог-спам убран в v111). Но `clock=nil,available=false` (v114: E-33), поэтому `ui_work` показывает только счётчики, а `sim` без `tick=` | нужен замер на v114 с часами: если `over33` остаётся высоким — искать в Render/маркерах, не в логе |
 | O-5 | Стоимость оставшихся 138 `order_hint` | publish убран, SimCallback остался | замер по `[PSG_PERF] sim … hint#` |
 | O-6 | save/load и multiplayer | не проверялись ни в одной версии | отдельный прогон |
 | O-7 | Почему при включённом PSG игрок видит обычную (не низкую) цену апгрейдов ACU | в `game_28292578` мод «Low Commander Upgrades Costs» загрузил свои blueprint-ы (`Blueprints Loading: modded files from "Low Commander Upgrades Costs" mod`); у PSG нет hook `system/Blueprints.lua` и нет записей в `Blueprints`/`Enhancements`; лобби-список не совпадает с игровым | нужна пара сессий «с PSG / без PSG» с ценой апгрейда в UI и списком модов из лога |
