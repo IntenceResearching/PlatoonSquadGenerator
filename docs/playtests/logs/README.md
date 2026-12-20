@@ -17,6 +17,7 @@
 | `game_28282026.log` | v102 | воздушный батч uea0103 ×10 полный (10/10) на тике ~2987, отослан на 9215: ~6200 тиков `no_route`, `ui_observation age` до 5607; `route_kept` ещё не существовал | `docs/evidence/version-103.md`, `docs/handoff/NEXT-AGENT-v103.md` |
 | `game_28292578.log` | v109 | `influence_queue_rejected … detail=cfunction` (отказ производства), 138 запросов `order_hint` без `order_hint_install status=`, ни одной `[PSG_PERF] ui_frame`; полный список сим-модов и `Hooked /lua/system/Blueprints.lua` — три командирских мода | `docs/evidence/version-110-cfunction.md`, `docs/ENGINE-RULES.md` E-31/O-7 |
 | `game_28292730.log` | v110 | `cfunction`-фикс подтверждён (`api types LOG=cfunction`, `order_hint_install status=installed`, `native_route_accepted commands=10`, `[PSG_PERF] ui_frame`), но производство стояло: `fault=… runtime.lua(341): attempt to perform arithmetic on field 'huge'`, `reason=fault`, `production status=off` (обе группы) | `docs/evidence/version-111-lua50.md` |
+| `game_28294802.log` | v114 | часы v114 подтверждены (`ready version=114`, `source=GetSystemTimeSeconds`, `repeated=83`, `[PSG_PERF] sim … tick_total=`), но все три группы встали: `production status=repeat_unknown blocked=repeat_unknown` с тика 3250, `blocked reason=rally_changed` (гр. 2 с 898), `status=repeat_unknown blocked=guard_changed` (гр. 3 с 3445), 4× `dispatch_forgot reason=foreign` | `docs/evidence/version-115-stalls.md` |
 
 ## Важно
 
