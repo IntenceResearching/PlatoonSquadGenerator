@@ -128,6 +128,10 @@ class V116CompatibilityTests(CompatibilityTests):
     archive = ROOT / 'releases/PlatoonSquadGenerator-116.zip'
     version = 116
 
+class V117CompatibilityTests(CompatibilityTests):
+    archive = ROOT / 'releases/PlatoonSquadGenerator-117.zip'
+    version = 117
+
 
 if __name__ == '__main__':
     unittest.main()

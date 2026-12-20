@@ -1,0 +1,13 @@
+name = "Platoon Squad Generator v117 (dense-base rally query)"
+uid = "platoon_squad_generator_117"
+version = 117
+author = "MacJoystick"
+copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
+github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+description = "v117 fixes the dispatch freeze observed in game_28297444 (Hanna Oasis): a clear rally inside a dense base failed the assembly safety query forever because selectRallyPoint rejected the whole request when more than 256 structures sat within +-90 of the point, before the point itself was ever tested, and resolveAssemblyRally reported all six failure branches as one query_unknown. Structures that cannot touch any candidate position are now filtered out exactly (a box farther than half+26 from the rally can never overlap the search), the bound matches the rect entry cap of 4096, and every skip logs its own reason (query_rect, query_keys, query_crowded, query_category, select_too_many, select_invalid, height_unknown) while the panel reuses the existing wording. Keeps the v116 handleless issued reconciliation, the v115 repeat observation and protective-latch recheck, and the v114 [PSG_PERF] numeric clock."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = {}

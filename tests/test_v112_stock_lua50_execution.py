@@ -222,6 +222,9 @@ class V115StockLua50ExecutionTests(StockLua50ExecutionTests):
 class V116StockLua50ExecutionTests(StockLua50ExecutionTests):
     archive = ROOT / 'releases/PlatoonSquadGenerator-116.zip'
 
+class V117StockLua50ExecutionTests(StockLua50ExecutionTests):
+    archive = ROOT / 'releases/PlatoonSquadGenerator-117.zip'
+
 
 if __name__ == '__main__':
     unittest.main()
