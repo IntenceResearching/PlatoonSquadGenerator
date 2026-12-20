@@ -85,7 +85,7 @@
 
 **Native FAF/SCFA не запускался.** Mock/Lupa не доказывают поведение движка.
 
-## Игровой чек-лист (следующий запуск)
+## Игровой чек-лист (следующий запуск) — **ПРОЙДЕН: `game_28298023`**
 
 1. Одиночная сессия, плотная база (спавн шаблонов со стенами вокруг rally).
 2. В `game.log`: `event=assembly_target` (без `_wait`) у обеих групп;
@@ -95,6 +95,32 @@
    select_invalid|height_unknown`), что и закрывает M-1.
 4. Маркеры v115/v116 остаются на месте (`repeat_observed`,
    `production_latch_cleared`, `production_handleless_reconciled`).
+
+## Игровая проверка — `game_28298023` (2026-12-20)
+
+Сессия: Hanna Oasis (`scmp_028`), version=117, Engine ver. 3841,
+`Exit code: 0`; лог `docs/playtests/logs/game_28298023.log` (10853 строки).
+Отзыв владельца: «мод наконец работает, даже не на красном моде».
+
+- **Пункт 2:** `event=assembly_target` ×9 — **все `result=original`**
+  (g1: тики 7363, 14284; g2: 7651, 9190, 10000, 11368, 12403, 13501,
+  14806). `assembly_target_wait` ×0, `dispatch_wait_*` ×0,
+  `query_unknown` ×0, `fault=`/`errorId` ×0.
+- **Пункт 3:** не наступил — отказов ралли в сессии нет, новые имена
+  причин не понадобились.
+- **Пункт 4:** `repeat_observed` ×2, `production_handleless_reconciled` ×23 —
+  на месте; `production_latch_cleared` ×0 — условный маркер не сработал
+  (снятия латча в сессии не было).
+- **Отправки:** `dispatch_recorded` ×12 → `dispatch_rotated` ×12 →
+  `dispatch_forgot reason=window_passed` ×12 — все 12 сквадов ушли, и по
+  всем 20 юнитов подтверждены патрульным разворотом (`runtime.lua:4091-4097`:
+  запись закрывается, когда ни один юнит не остаётся в окне коррекции —
+  штатный исход, не ошибка; `queueProgress` → `patrol_rotated`, E-26).
+- **Нерегрессионное наблюдение:** стейджинг сквада g2 batch7 занял ~5
+  игровых минут (тики 15301→17983, 16× `approach_timeout`,
+  `stage_none … other_producer=7`, `STAGE_TIMEOUT=600`) — узел
+  exit→approach, не связан с v117 (отказов ралли нет); разбор и план
+  пошагового сужения таймингов — в TODO, раздел «v116 → v117».
 
 ## Ограничения
 
