@@ -1,6 +1,6 @@
 # Логи игровых тестов
 
-Сырые логи FAF, присланные владельцем проекта во время сессий разработки v93–v98.
+Сырые логи FAF, присланные владельцем проекта во время сессий разработки v93–v117.
 Лежат здесь как первичный источник: по ним найдены все поломки последних версий.
 
 | Файл | Версия мода | Что этот лог показал | Разбор |
@@ -18,6 +18,8 @@
 | `game_28292578.log` | v109 | `influence_queue_rejected … detail=cfunction` (отказ производства), 138 запросов `order_hint` без `order_hint_install status=`, ни одной `[PSG_PERF] ui_frame`; полный список сим-модов и `Hooked /lua/system/Blueprints.lua` — три командирских мода | `docs/evidence/version-110-cfunction.md`, `docs/ENGINE-RULES.md` E-31/O-7 |
 | `game_28292730.log` | v110 | `cfunction`-фикс подтверждён (`api types LOG=cfunction`, `order_hint_install status=installed`, `native_route_accepted commands=10`, `[PSG_PERF] ui_frame`), но производство стояло: `fault=… runtime.lua(341): attempt to perform arithmetic on field 'huge'`, `reason=fault`, `production status=off` (обе группы) | `docs/evidence/version-111-lua50.md` |
 | `game_28294802.log` | v114 | часы v114 подтверждены (`ready version=114`, `source=GetSystemTimeSeconds`, `repeated=83`, `[PSG_PERF] sim … tick_total=`), но все три группы встали: `production status=repeat_unknown blocked=repeat_unknown` с тика 3250, `blocked reason=rally_changed` (гр. 2 с 898), `status=repeat_unknown blocked=guard_changed` (гр. 3 с 3445), 4× `dispatch_forgot reason=foreign` | `docs/evidence/version-115-stalls.md` |
+| `game_28297444.log` | v116 | зависание доставки на плотной базе (Hanna Oasis): 92× `assembly_target_wait reason=query_unknown` (тики 1182…2892+), ни одного `event=assembly_target`, сквады собраны (30/30, 20/20) — корень: лимит 256 в `selectRallyPoint` **до** проверки точки; открытые вопросы v116 закрыты, сплит причин → v117 | `docs/evidence/version-117-dense-rally.md` |
+| `game_28298023.log` | v117 | подтверждение v117: 9× `event=assembly_target` все `result=original`, 0 `_wait`/`query_unknown`/`fault=`; `window_passed` ×12 — штатное закрытие отправок (все юниты развернулись по патрулю). Сквад g2 batch7 стоял в стейджинге тики 15301→17983 (~5 мин, сериальные заходы 26/28/30, 16× `approach_timeout`, `other_producer=7`) — драйвер v118 (параллельные заходы); гипотеза «отряд создан после стопа» подтверждена только для карточного цикла шаблона (ожидаемо при `production off`) | `docs/evidence/version-117-dense-rally.md`, `docs/evidence/version-118-parallel-approach.md` |
 
 ## Важно
 
