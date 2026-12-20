@@ -6,7 +6,7 @@
 
 **[Скачать PlatoonSquadGenerator-12.zip](releases/PlatoonSquadGenerator-12.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
-Экспериментальная сборка после ревизии v111: **[PlatoonSquadGenerator-115.zip](releases/PlatoonSquadGenerator-115.zip)** · [результаты проверки Lua](docs/evidence/version-112-lua-compat.md) · [v113](docs/evidence/version-113-order-hint.md) · [v114](docs/evidence/version-114-clock.md) · [v115](docs/evidence/version-115-stalls.md). В игре v115 ещё не проверена.
+Экспериментальная сборка после ревизии v111: **[PlatoonSquadGenerator-116.zip](releases/PlatoonSquadGenerator-116.zip)** · [результаты проверки Lua](docs/evidence/version-112-lua-compat.md) · [v113](docs/evidence/version-113-order-hint.md) · [v114](docs/evidence/version-114-clock.md) · [v115](docs/evidence/version-115-stalls.md) · [v116](docs/evidence/version-116-reconciliation.md). В игре v115/v116 ещё не проверены.
 
 ## Навигация по репозиторию
 

@@ -12,8 +12,17 @@ mock-тест не заменяет проверку в FAF.
 положительного чтения, не по времени), несовпадение `status` и `blocked`
 (`hold()`), `dispatch_forgot reason=foreign` для повёрнутой очереди Patrol
 (`patrol_rotated` + `dispatch_rotated`, диагностика `unit=/first=` для
-настоящего `foreign`) и три отсутствовавших ключа локализации. В игре v115
-ещё не проверена.
+настоящего `foreign`) и три отсутствовавших ключа локализации.
+
+Открытые пункты последнего комментария PR #43 закрыты в **v116**:
+реконсиляция `issued` для `prod_issued_no_handle` (`handlelessPending`
+списывается наблюдёнными стартами, `event=production_handleless_reconciled`,
+поле `handleless={bp=n}` в `production status=` и `[PSG_RECOVERY]`,
+`retireDeadQuietLedger` учитывает резерв) и обновление
+`docs/ENGINE-RULES.md` под v115/v116 (E-26 применён, E-11 дополнен
+сверкой; новых правил движка не добавлено). Подробности —
+`docs/evidence/version-116-reconciliation.md`. В игре не проверены ни
+v115, ни v116.
 
 Метки: **[ошибка]** — подтверждённая проблема; **[не проверено]** — нет
 достаточного игрового подтверждения; **[исследовать]** — причина или решение не

@@ -124,5 +124,10 @@ class V115CompatibilityTests(CompatibilityTests):
     version = 115
 
 
+class V116CompatibilityTests(CompatibilityTests):
+    archive = ROOT / 'releases/PlatoonSquadGenerator-116.zip'
+    version = 116
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -3,8 +3,10 @@
 **Статус документа:** первичный к изучению. Читать до любых правок Lua и до любых выводов
 по логам. Документ собирает *закономерные* («так устроен движок») вещи, а не список багов мода.
 
-**Обновлён:** 2026-12-19, по состоянию v114; 33 правила (E-1…E-33), 6 методических (M-1…M-6), 7 открытых (O-1…O-7) (`experiments/rally-110`, архив
-`releases/PlatoonSquadGenerator-110.zip`).
+**Обновлён:** 2026-12-20, по состоянию v116; 33 правила (E-1…E-33), 6 методических (M-1…M-6), 7 открытых (O-1…O-7).
+Под v115/v116 новых правил движка не добавлено: E-26 применён в
+`queueProgress` (v115, `patrol_rotated`), E-11 — в реконсиляции
+`issued` (v116, `production_handleless_reconciled`).
 
 ## 0. Как читать (и что здесь НЕ считается доказательством)
 
@@ -50,7 +52,7 @@
 | E-23 | Снимок `state='none'` (пустая земля/чужой юнит) затирает открытый редактор | `game_28292236` (редактор терял группу) | `test_v109_editor.test_no_group_snapshot_keeps_the_open_editor` | 1/1 | **B** |
 | E-24 | Сеть: `WSAECONNABORTED` не привязан к PSG (часть ошибок до первого запроса мода) | `docs/evidence/version-107-perf.md:11` (361 в v106) | сравнение логов разных сессий | 2/2 | **B** |
 | E-25 | Падение клиента в конце сессии пришло из `maui/button.lua(131)` (OnRelease удалённого объекта), PSG в трейсе нет | `game_28292236`, `game_28292578` | трасса в логах | 2/2 | **A** (факт) / **C** (причина) |
-| E-26 | Завершённая `Patrol`/`FormPatrol` переносится в конец очереди (`MoveFirstCommandToBack`), непатрульные команды удаляются → цикл патруля образуется сам, замыкать повторной точкой не нужно | `docs/research/FACTORY-ROUTE-INHERITANCE.md` §7 | reference-source: faf-re `IAiCommandDispatchImpl.cpp#L983-L1044` | 1/1 иссл. + нет контрпримеров | **A-src** |
+| E-26 | Завершённая `Patrol`/`FormPatrol` переносится в конец очереди (`MoveFirstCommandToBack`), непатрульные команды удаляются → цикл патруля образуется сам, замыкать повторной точкой не нужно | `docs/research/FACTORY-ROUTE-INHERITANCE.md` §7 | reference-source: faf-re `IAiCommandDispatchImpl.cpp#L983-L1044`; применено в v115: `queueProgress` принимает циклический сдвиг как `patrol_rotated` (4 ложных `dispatch_forgot` в `game_28294802`) | 1/1 иссл. + нет контрпримеров | **A-src** |
 | E-27 | Одиночная patrol-команда без соседей при завершении удаляется: «вечного патруля на одну точку» одной командой не бывает | тот же §7 | reference-source (ветка `GetNextCommand()==nullptr`) | 1/1 | **A-src** |
 | E-28 | `IssueFormPatrol` с `NoFormation`/невалидной формацией не двигает юнитов и не возвращает `SimCommand` (ручек `IsCommandDone` нет) | тот же §7 | reference-source: fa `platoon.lua#L4169-L4176`, `engine/Sim.lua#L904-L913`, `sim/FormationCommands.lua#L76-L78` | 1/1 | **A-src** |
 | E-29 | `GetCurrentCommandSourceArmy()` может «залипнуть» после смены стороны; надёжный признак «кто играет» в UI — `GetFocusArmy()`, `ArmyBrains[x].Human` не меняется | `docs/research/FAF-CHEATS-AND-COOP.md:11,101,121` | reference-source (`SimUtils.lua:1784`, кэш карты источников) | 1/1 иссл. | **A-src** |
@@ -92,6 +94,12 @@
 - блокировка очереди до схода с пада морит слот — не блокировать;
 - `IssueBuildFactory` при успехе может вернуть `nil` — судить по факту постройки, а не по handle.
 - **Применять:** «намерение → вызов → сверка по факту», без ретраев по таймеру на неопределённом результате.
+  Сверка должна быть и **видимой**: v116 ведёт `handlelessPending[bp]` для
+  заявок без дескриптора, списывает её теми же наблюдёнными стартами, что и
+  `issued`, пишет `event=production_handleless_reconciled` и печатает
+  `handleless={bp=n}` в `production status=`/`[PSG_RECOVERY]`; незакрытая
+  часть не даёт выбросить журнал мёртвой фабрики
+  (`tests/test_v116_lua50.py`, `docs/evidence/version-116-reconciliation.md`).
 
 ### E-12/E-13/E-14. Латчи и ожидание
 - любой latch на транзиентном условии обязан переоцениваться каждый тик;
@@ -192,7 +200,7 @@ has been played`; FAF печатает её в UI: `ui/dialogs/score.lua:128`,
 | O-1 | Принимает ли движок где-либо **callable tables** (`__call`) вместо функций | ранний harness v105 показывал, что только-`cfunction` недостаточно для сконструированных callable-table случаев | игрового наблюдения значения-таблицы на месте API нет |
 | O-2 | Откуда остальные `GetResource: Invalid name` (25 строк в `game_28292578`) | guard v108 покрыл только `S.SetIcon` | трассы/счётчики по каждому источнику |
 | O-3 | 8 строк `circular dependency in lazy evaluation` в v109-логе | trace — `control.lua`/`lazyvar.lua`, PSG не назван | привязка к конкретному контролу мода |
-| O-4 | Реальный лаг | замер v107/v108 не работал (E-1/E-2). В `game_28292730` строки появились: `ui_frame fps=53.5 avg=18.70 max=406` в начале и `fps=27.0 avg=37.09 max=691` через 50 с, `over100=85`; 740 из 962 строк PSG были диагностикой order-hint (лог-спам убран в v111). Но `clock=nil,available=false` (v114: E-33), поэтому `ui_work` показывает только счётчики, а `sim` без `tick=` | нужен замер на v114 с часами: если `over33` остаётся высоким — искать в Render/маркерах, не в логе |
+| O-4 | Реальный лаг | замер v107/v108 не работал (E-1/E-2). В `game_28292730` строки появились: `ui_frame fps=53.5 avg=18.70 max=406` в начале и `fps=27.0 avg=37.09 max=691` через 50 с, `over100=85`; 740 из 962 строк PSG были диагностикой order-hint (лог-спам убран в v111). Часы подтверждены в `game_28294802` (v114): `api types ... available=true,source=GetSystemTimeSeconds`, `[PSG_PERF] ui_work` с `render/apply/onframe` и `sim ... tick_total=` | нужен замер на v114+ с работающими часами: если `over33` остаётся высоким — искать в Render/маркерах, не в логе |
 | O-5 | Стоимость оставшихся 138 `order_hint` | publish убран, SimCallback остался | замер по `[PSG_PERF] sim … hint#` |
 | O-6 | save/load и multiplayer | не проверялись ни в одной версии | отдельный прогон |
 | O-7 | Почему при включённом PSG игрок видит обычную (не низкую) цену апгрейдов ACU | в `game_28292578` мод «Low Commander Upgrades Costs» загрузил свои blueprint-ы (`Blueprints Loading: modded files from "Low Commander Upgrades Costs" mod`); у PSG нет hook `system/Blueprints.lua` и нет записей в `Blueprints`/`Enhancements`; лобби-список не совпадает с игровым | нужна пара сессий «с PSG / без PSG» с ценой апгрейда в UI и списком модов из лога |
