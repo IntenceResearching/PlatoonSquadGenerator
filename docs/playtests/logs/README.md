@@ -1,6 +1,6 @@
 # Логи игровых тестов
 
-Сырые логи FAF, присланные владельцем проекта во время сессий разработки v93–v118.
+Сырые логи FAF, присланные владельцем проекта во время сессий разработки v93–v120.
 Лежат здесь как первичный источник: по ним найдены все поломки последних версий.
 
 | Файл | Версия мода | Что этот лог показал | Разбор |
@@ -21,6 +21,7 @@
 | `game_28297444.log` | v116 | зависание доставки на плотной базе (Hanna Oasis): 92× `assembly_target_wait reason=query_unknown` (тики 1182…2892+), ни одного `event=assembly_target`, сквады собраны (30/30, 20/20) — корень: лимит 256 в `selectRallyPoint` **до** проверки точки; открытые вопросы v116 закрыты, сплит причин → v117 | `docs/evidence/version-117-dense-rally.md` |
 | `game_28298023.log` | v117 | подтверждение v117: 9× `event=assembly_target` все `result=original`, 0 `_wait`/`query_unknown`/`fault=`; `window_passed` ×12 — штатное закрытие отправок (все юниты развернулись по патрулю). Сквад g2 batch7 стоял в стейджинге тики 15301→17983 (~5 мин, сериальные заходы 26/28/30, 16× `approach_timeout`, `other_producer=7`) — драйвер v118 (параллельные заходы); гипотеза «отряд создан после стопа» подтверждена только для карточного цикла шаблона (ожидаемо при `production off`) | `docs/evidence/version-117-dense-rally.md`, `docs/evidence/version-118-parallel-approach.md` |
 | `game_28300326.log` | v118 | **провал v118**: ни один сквад не собрался — 6× `approach_submitting` (слоты {1,4,7} у обеих групп), затем 58× `approach_wait reason=ring_slots_busy` (тики 1920→5052), доехали 17 из 45 юнитов, `dispatch_*`=0, `waiting_squad` вечно; гейт `flights=2` работал, Lua-ошибок нет. Корень: `math.mod` = C `fmod` → отрицательный остаток в дистанции слота блокировал всё кольцо → фикс v119 (знакобезопасная дистанция + фаза 3) | `docs/evidence/version-119-ring-slot-deadlock.md` |
+| `game_28300726.log` | v120 | **чек-лист v119 зелёный** (`ring_slots_busy`=0, `fault=`=0, `dispatch_recorded` ×19, `phase=3`→`approach_ended`), харденинг v120 без дефектов (`import_err=`/`counter_disabled`/`marker_disabled`=0); но авиа-группа (g3) — `count=15/15 ready=15` и **262× `reason=no_route`** до конца: все 57 выборок `CaptureFactory` — `invalid`, маршрут жил только в 120-тиковых baseline-окнах, патруль завода пропал ~8167–9350 → фикс v121 (построчный парс очереди + `exitRoute`) | `docs/evidence/version-121-air-route-observation.md`, `docs/reports/WORK-REPORT-2026-12-20.md` §11 |
 
 ## Важно
 

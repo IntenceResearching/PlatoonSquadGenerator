@@ -1,0 +1,13 @@
+name = "Platoon Squad Generator v121 (air route observation)"
+uid = "platoon_squad_generator_121"
+version = 121
+author = "MacJoystick"
+copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
+github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+description = "v121 fixes the air-group route defect from the owner's v120 playtest (game_28300726): CaptureFactory now dense-collects the factory command queue and validates entries one by one (holes, extra keys, one malformed entry or a dict-shaped position can no longer reject the whole sample; anomalies are rate-limited WARNed as capture_invalid), a route carried by a just-tracked unit at baseline time is planted as a rally-keyed group exit route (baseline_route / exit_route_kept, same staleness policy as confirmedRoute, cleared by a validated empty observation), and dispatch is no longer a 120-tick race when the UI observation is invalid. Keeps the v120 audit hardening, the v119 ring-slot deadlock fix, v118 parallel flights, and all earlier fixes, including the [PSG_PERF] UI perf report."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = {}
