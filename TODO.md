@@ -332,6 +332,33 @@ mock-тест не заменяет проверку в FAF.
 - [ ] **Шаг 3 (ротация производителя, `other_producer=7`)** — после
   игровой проверки v122.
 
+## game_28301389 → v123: эскалация `path_unreachable` + bind-time adopt
+
+- [x] **Разбор `game_28301389`** (v122, `docs/playtests/analysis-game_28301389.md`):
+  g3 — 46 танков AFK, `pathProbe CanPathTo(rally)→false`, 625
+  `approach_wait reason=path_unreachable` без unit/координат, тихая
+  бесконечная остановка (владелец воспроизвёл детерминированно);
+  g1 — 13/15: модуль не считал уже произведённые до bind перехватчики,
+  `candidate_released ×100`, ручной догон владельцем (H2 подтверждена).
+- [x] **Фикс v123 готов** (согласие владельца 2026-12-21, оба пункта):
+  (a) `TUNING.PATH_UNREACHABLE_LIMIT=10` — после 10 непрерывных
+  неудач эпизод один раз эскалируется в `rally_unreachable`
+  (assembly+WARN) с `unit=`/`x=`/`z=`/`fails=`; `approach_wait`
+  несёт те же поля; сброс эпизода только при успехе батчевого probe;
+  (b) `Methods:AdoptPresentUnits` при первом bind — юниты, уже
+  стоящие у фабрики, проходят проверки idle-claim и вписываются в
+  `g.units` с логом `bind_adopted`. Fail-closed `candidate_released`
+  и контракт retry (v90) не тронуты; логика без UI/пропусков.
+  Тесты `test_v123_lua50.py` (4, дискриминация на rally-122 для обоих
+  сценариев) + `test_v123_package.py` (2), полный набор **1522 OK**;
+  evidence — `docs/evidence/version-123-path-unreachable-and-bind-adopt.md`.
+- [ ] **Игровая проверка v123** — чек-лист в evidence v123: один
+  `rally_unreachable` с виновником вместо сотен безымянных
+  `approach_wait` при повторе застревания; `bind_adopted` доводит
+  tracked до штатного при уже построенных юнитах (гейт g1 13/15 →
+  15/15); без регрессий (`candidate_released`, `approach_timeout`=0,
+  `approach_ended`, кольцо, наземные группы).
+
 ## Проверка аудита → v120 (харденинг)
 
 - [x] **Прогон внешнего аудита по текущему коду** (пункт → вердикт:
