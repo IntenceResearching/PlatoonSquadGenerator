@@ -1,0 +1,13 @@
+name = "Platoon Squad Generator v124 (fail-safe staging: retry gate, empty-queue timeout, shore acceptance)"
+uid = "platoon_squad_generator_124"
+version = 124
+author = "MacJoystick"
+copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
+github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+description = "v124 makes staging fail-safe end to end (owner directive: robustness first, player orders only slightly adjusted, never forbidden). game_28302584 stranded one interceptor forever: it completed its GrowthFormation move at an outer formation slot outside the arrival tolerance, its queue emptied, the stall timers (which require a non-empty queue) never ran, and the recovery retry gate compared the ring-slot target to the rally -- a comparison no slot approach can pass -- so approach_retry was dead code (0 uses in the whole log). v124 fixes the retry gate against the planned centre, adds the same bounded timeout outcome for empty-queue stragglers (Busy units or blocked retries), and adds the owner's shore acceptance: a pure air unit whose assembly point lies across a landscape transition is accepted at the nearest reachable-landscape point (same radius applied once more from it), bounded by the displacement guard; water rallies stay allowed and orders are never moved. Keeps the v123 rally_unreachable escalation and bind-time adoption, v122 staging timeouts, and all earlier fixes, including the [PSG_PERF] UI perf report."
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = {}

@@ -375,14 +375,26 @@ mock-тест не заменяет проверку в FAF.
   `distance(stage.target,effectiveRally(g))<1` невыполним при
   `spread≥6`; `approach_retry`=0 за весь лог). Итог: вечный тихий стоп
   `phase='staging'`, юнит невидим для ready и stage_none.
-- [ ] **Фикс v124 (кандидат, ждёт согласия)**: (1) гейт retry сравнивать
-  `effectiveRally` с сохранённой точкой планирования `e.stage.center`,
-  а не со слотом — ветка v90 (`approach_retry` → `quickReturns` →
-  `approach_stuck_excluded`) оживает; (2) жёсткий фолбэк
-  `approach_timeout` по `STAGE_HARD_TIMEOUT` для пустой очереди
-  не-«прибыл» (в т.ч. `Busy`) — никаких вечных тихих стопов.
-  Тесты lua50 + дискриминация на rally-123 (слот 17.8 → retry →
-  прибытие; перенос ралли → гейт цел; Busy → таймаут с `stalled=`).
+- [x] **Фикс v124 готов** (директива владельца 2026-12-21 «всё на благо
+  отказоустойчивости», приказы слегка двигать аккуратно, без запретов):
+  (1) гейт retry сравнивает `effectiveRally` с сохранённой точкой
+  планирования `e.stage.center`, а не со слотом — ветка v90
+  (`approach_retry` → `quickReturns` → `approach_stuck_excluded`) оживает,
+  stall-часы сбрасываются при retry; (2) жёсткий фолбэк
+  `approach_timeout stalled= queue=empty` → `approach_abandoned` после
+  `STAGE_RETRY_LIMIT` для пустой очереди (`Busy` или заблокированный
+  retry); (3) береговой приём по схеме владельца: чисто воздушный батч с
+  точкой за переходом ландшафта засчитывает прибытие у ближайшей точки
+  суши (тот же радиус от неё, общий предел — guard-граница вытеснения),
+  `approach_ended … shore=true`; приказы не двигаются, вода не запрещена.
+  Тесты `test_v124_lua50.py` (6, дискриминация на rally-123 для обоих
+  сценариев) + `test_v124_package.py` (2), полный набор **1530 OK**;
+  evidence — `docs/evidence/version-124-fail-safe-staging.md`.
+- [ ] **Игровая проверка v124** — чек-лист в evidence v124: повтор
+  слот-сценария даёт `approach_retry`→`approach_ended` и полный состав;
+  ралли у воды даёт `shore=true` без мувов в воду; без регрессий
+  (`approach_timeout` редок и различим по `queue=empty`, `approach_abandoned`
+  только после 4 повторов, наземные группы и кольцо как в v123).
 
 ## Проверка аудита → v120 (харденинг)
 
