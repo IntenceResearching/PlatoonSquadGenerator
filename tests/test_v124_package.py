@@ -42,7 +42,17 @@ class V124ArchiveTests(unittest.TestCase):
             metadata = archive.read('PlatoonSquadGenerator/mod_info.lua')
             self.assertIn(b'platoon_squad_generator_124', metadata)
             self.assertIn(b'version = 124', metadata)
-            self.assertIn(b'[PSG_PERF]', metadata)
+            # Owner's mod_info standard (2026-12-21): brief expected
+            # functionality, credits, AI disclosure, authorship and license
+            # (the v82 baseline wording). No feature list in the name, no
+            # 'experimental' stage label -- the version shows the stage.
+            self.assertIn(b'name = "Platoon Squad Generator v124"', metadata)
+            self.assertNotIn(b'v124 (', metadata)
+            self.assertNotIn(b'experimental', metadata.lower())
+            self.assertIn(b'collects newly built units', metadata)
+            self.assertIn(b'License: MIT', metadata)
+            self.assertIn(b'Attribution: original mod author MacJoystick', metadata)
+            self.assertIn(b'AI disclosure', metadata)
 
             runtime = archive.read('PlatoonSquadGenerator/lua/runtime.lua')
             # v124: the retry gate compares the PLANNED centre, not the
