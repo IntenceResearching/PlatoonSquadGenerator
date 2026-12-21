@@ -256,3 +256,56 @@ v119 в игре не запускался.
   в игре не запускался — чек-лист в evidence (ноль `ring_slots_busy`,
   `phase=3` не встречается, обе группы до `dispatch_recorded`).
   Шаг 2 ускорения (таймауты стейджинга) — после игрового подтверждения.
+
+## 10. Проверка релевантности аудита → v120 (2026-12-20/21)
+
+**Запрос владельца:** оценить, насколько актуален внешний статический
+аудит старой версии мода (без чтения кода на первом шаге), затем —
+«давай проведём сейчас проверки», и, получив таблицу вердиктов, —
+«можно и сейчас выполнить, нет?» → четыре дешёвых фикса → **v120**.
+
+### 10.1 Что проверено и что показали проверки
+
+Прогон по текущему коду (v82-база + overlay v119; сводка вердиктов
+выдана owner'у до начала правок):
+
+- **Опровергнуто / неактуально:** `string.match`/`gmatch` (0
+  совпадений), `OnSync` без `previous()` (вызывает), фиксированное
+  смещение-2 (габариты per-box + фильтр `halfX+26`), «сырой Y»
+  (пересчёт высоты в `checkedPoint`), «probe обещает вмешательство»
+  (только семантика `IsCommandDone` в заголовке).
+- **Подтверждено, но by-design / смягчено:** `signatureOf` depth 4 +
+  `PUBLISH_HEARTBEAT=30` (E-19: цена диагностики известна), payload
+  до skip (E-19), `productionObjectLost` undefined→false (комментарий),
+  `SameComposition` без MOBILE (caller'ы передают `validated.items`),
+  `route_diagnostics` по-записному (по дизайну, UI-only), probe-land
+  без проверок (диагностика).
+- **Подтверждено и дешёво чинится (четыре пункта → v120):**
+  импорт `probe.lua` без отдельного `pcall`; `SetLit` — claim до
+  guard'а; `failed`/`psgFailed` без сброса; `PSGNativeUpgradeTarget`
+  без очистки при остановке/провале.
+
+### 10.2 Сборка v120
+
+- `experiments/rally-120` = overlay v119 + три baseline-файла
+  (`factory_counters`, `map_markers`, `hook/lua/sim/Unit.lua`) →
+  **12** overlay-файлов в `OVERLAY_FILES` упаковщика.
+- Фиксы: (1) `SimCallbacks` — `D.Pcall` вокруг `import` probe,
+  `import_err=` в WARN, fallback не тронут; (2) `ui.lua` `SetLit` —
+  `psgLit=lit` перенесён после guard'а `psgFaces`/`SetNewTextures`;
+  (3) счётчики/маркеры — `retryIn`/`psgRetry=30` тиков (~1 с) при
+  ошибке проекции, бюджет WARN `<3` сохранён; (4) `Unit.lua` —
+  `OnStopBuild`/`OnFailedToBuild` очищают цель через `rawequal`
+  (guard'и как у `OnStartBuild`).
+- Не менялось: тайминги, стейджинг (E-34), производство, бюджеты.
+- Проверки: `test_v120_lua50.py` (4: два теста `SetLit` — включая
+  дискриминацию «claim без apply», два — жизненный цикл
+  `PSGNativeUpgradeTarget`) + `test_v120_package.py` (2: побайтовая
+  сверка compose + маркеры всех вех v114…v120, отказ перезаписи);
+  полный набор **1492 OK**; `checks.yml` +120 (cp/rm/packager/compare).
+- Evidence: `docs/evidence/version-120-audit-hardening.md`.
+- Статус: в игре не запускался — и это допустимо: изменения не
+  затрагивают игровое время; наблюдения при первом запуске — `import_err=`
+  и возврат `counter_disabled`/`marker_disabled` через ~1 с.
+- Шаг 2 ускорения по-прежнему ждёт игрового подтверждения **v119**
+  (чек-лист в evidence v119) — v120 его не заменяет.
