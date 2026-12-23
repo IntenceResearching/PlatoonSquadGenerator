@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from lupa.lua51 import LuaRuntime
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import package_rally128_experiment as package
@@ -31,7 +33,6 @@ class V128ArchiveTests(unittest.TestCase):
             metadata = archive.read('PlatoonSquadGenerator/mod_info.lua')
             self.assertIn(b'uid = "platoon_squad_generator_128"', metadata)
             self.assertIn(b'version = 128', metadata)
-            self.assertIn(b'name = "Platoon Squad Generator v128"', metadata)
             self.assertNotIn(b'experimental', metadata.lower())
             for text in (b'License: MIT', b'Attribution: original mod author MacJoystick', b'AI disclosure'):
                 self.assertIn(text, metadata)
@@ -43,6 +44,23 @@ class V128ArchiveTests(unittest.TestCase):
             # The replaced placement must not come back next to the new one.
             for gone in (b'APPROACH_MAX_FLIGHTS', b'resolveAssemblyRally', b'stagingRadius', b'rallyClaims'):
                 self.assertNotIn(gone, runtime)
+
+    def test_card_follows_the_faf_vault_rules(self):
+        """FAF lua/MODS.LUA, the wiki Vault Rules and faf-java-api ModService."""
+        with ZipFile(package.ARCHIVE) as archive:
+            source = archive.read('PlatoonSquadGenerator/mod_info.lua').decode('ascii')
+        lua = LuaRuntime()
+        lua.execute(source)
+        card = lua.globals()
+        self.assertEqual(card.name, 'Platoon Squad Generator')  # no version, same in every release
+        self.assertEqual((card.version, card.uid), (128, 'platoon_squad_generator_128'))
+        self.assertLess(len(card.author), 20)
+        self.assertEqual(card.url, card.github)
+        self.assertIn('https://github.com/', card.url)
+        self.assertIs(card.ui_only, False)
+        self.assertIsNone(card.icon)  # no image in the package: the stock icon is used
+        # The mods manager shows the first three lines of the description.
+        self.assertIn('AI disclosure', '\n'.join(card.description.split('\n')[:3]))
 
     def test_archive_is_not_rebuilt_silently(self):
         with self.assertRaises(FileExistsError):
