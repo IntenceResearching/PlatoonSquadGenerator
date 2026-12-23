@@ -11,8 +11,10 @@ The world is a mock: it checks the mod's decisions, not the engine.
 """
 import struct
 import unittest
+from unittest.mock import patch
 
 import test_playtest_runtime as fixture
+import test_v108_perf as v108
 import test_v129_surplus as v129
 import test_v130_ring as v130
 
@@ -283,6 +285,50 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(self.ev('save()'), 'plans_saved')
         self.runlua('root_builds.tank=nil; helper_builds.tank=nil; steps(100)')
         self.assertNotEqual(self.ev('save()'), 'plans_saved')
+
+
+class PublishTests(unittest.TestCase):
+    """The panel learns about a change within one service window (10 ticks).
+
+    Not from the game logs: found by reading `service.lua`. `signatureOf` stops at depth 4,
+    so `snapshot.production.*` and every field of a group row are compared as `{...}`. A
+    change there waits for the 30-tick heartbeat, although the build was meant to publish
+    content changes at once (`test_v108_perf.py`).
+    """
+
+    def published_after(self, change):
+        with patch.object(v108, 'MOD', MOD), patch.object(fixture, 'MOD', MOD):
+            case = v108.ServicePublishTests('test_heartbeat_republishes_a_fresh_tick')
+            case.setUp()
+            case.runlua('local New=Runtime.New; Runtime.New=function() rt0=New(); return rt0 end')
+            case.settle()
+        case.runlua('''
+          open=rt0.groups[1]
+          local second=make(30,true); second.rally={50,0,50}
+          rt0:Configure(1,second); closed=rt0.groups[2]; rt0.current[1]=open
+          open.production={enabled=true,status='waiting_queue',issuedCalls=0,issued={},active={},
+            activeProducer={},handlelessPending={},issuedAt={}}
+          function nextPublish()
+            local last=Sync.SquadAssemblyPlaytest
+            while rawequal(Sync.SquadAssemblyPlaytest,last) do now=now+10; assert(coroutine.resume(co)) end
+          end
+          for i=1,3 do nextPublish() end -- start right after a publish
+          from=now
+        ''')
+        case.runlua(change)
+        case.runlua('nextPublish(); took=now-from')
+        return case.lua.globals().took
+
+    def test_control_top_level_field(self):
+        self.assertEqual(self.published_after('open.paused=not open.paused'), 10)
+
+    @unittest.expectedFailure
+    def test_production_status_of_the_open_group(self):
+        self.assertEqual(self.published_after("open.production.blocked='unknown_result'"), 10)
+
+    @unittest.expectedFailure
+    def test_row_of_another_group(self):
+        self.assertEqual(self.published_after('closed.sent=closed.sent+1'), 10)
 
 
 if __name__ == '__main__':
