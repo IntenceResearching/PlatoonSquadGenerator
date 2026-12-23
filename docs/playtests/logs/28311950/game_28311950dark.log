@@ -1,0 +1,783 @@
+info: Client version: 2026.11.2
+info: Game version: 66
+info: Game type: coop
+info: Process - priority set to: 'high'
+info: Process - affinity set to: 65532
+info: Loading custom vault path: C:/%USER%s/%USER%/Documents/My Games/Gas Powered Games/Supreme Commander Forged Alliance
+info: Mounting sounds in mod: animesounds
+info: Mounting sounds in mod: beer
+info: Mounting sounds in mod: blackopsfaf-merged
+info: Found conflicting sound banks for mod: 'blackopsfaf-unleashed', cannot mount the sound bank(s):
+info:  - Conflicting sound bank: '/sounds/BlackOpsWB.xwb' of mod 'blackopsfaf-unleashed' is conflicting with a sound bank from: 'blackopsfaf-merged'
+info: Found conflicting sound banks for mod: 'cringe', cannot mount the sound bank(s):
+info:  - Conflicting sound bank: '/sounds/sounds.xwb' of mod 'cringe' is conflicting with a sound bank from: 'animesounds'
+info: Mounting sounds in mod: glhf
+info: Mounting sounds in mod: pings
+info: Using client-provided co-op data
+info: mounting content: lobby_coop.cop
+info: Using client-provided game data
+info: mounting content: effects.nx2
+info: mounting content: env.nx2
+info: mounting content: etc.nx2
+info: mounting content: loc.nx2
+info: mounting content: lua.nx2
+info: mounting content: meshes.nx2
+info: mounting content: projectiles.nx2
+info: mounting content: schook.nx2
+info: mounting content: textures.nx2
+info: mounting content: units.nx2
+info: mounting content: effects.scd
+info: mounting content: env.scd
+info: mounting content: loc_RU.scd
+info: mounting content: meshes.scd
+info: mounting content: mods.scd
+info: mounting content: objects.scd
+info: mounting content: projectiles.scd
+info: mounting content: props.scd
+info: mounting content: skins.scd
+info: mounting content: textures.scd
+info: mounting content: units.scd
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_fort_clarke_assault.v0021', mounted as '/maps/faf_coop_fort_clarke_assault.v0021/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_blockade.v0005', mounted as '/maps/faf_coop_operation_blockade.v0005/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_golden_crystals.v0004', mounted as '/maps/faf_coop_operation_golden_crystals.v0004/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_ioz_shavoh_kael.v0006', mounted as '/maps/faf_coop_operation_ioz_shavoh_kael.v0006/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_overlord_surth_velsok.v0002', mounted as '/maps/faf_coop_operation_overlord_surth_velsok.v0002/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_rebels_rest.v0002', mounted as '/maps/faf_coop_operation_rebels_rest.v0002/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_red_revenge.v0002', mounted as '/maps/faf_coop_operation_red_revenge.v0002/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\faf_coop_operation_yath_aez.v0007', mounted as '/maps/faf_coop_operation_yath_aez.v0007/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\forsaken_isle', mounted as '/maps/forsaken_isle/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\scca_coop_e01.v0024', mounted as '/maps/scca_coop_e01.v0024/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\x1ca_coop_001.v0030', mounted as '/maps/x1ca_coop_001.v0030/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\x1ca_coop_002.v0025', mounted as '/maps/x1ca_coop_002.v0025/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\x1ca_coop_004.v0023', mounted as '/maps/x1ca_coop_004.v0023/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\x1ca_coop_005.v0024', mounted as '/maps/x1ca_coop_005.v0024/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\maps\x1ca_coop_006.v0024', mounted as '/maps/x1ca_coop_006.v0024/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\aa acu', mounted as '/mods/aa acu/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\acuenhancements', mounted as '/mods/acuenhancements/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\advanced target priorities', mounted as '/mods/advanced target priorities/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\aka', mounted as '/mods/aka/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\animesounds', mounted as '/mods/animesounds/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\animesounds\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\aoe', mounted as '/mods/aoe/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\ase', mounted as '/mods/ase/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\beer', mounted as '/mods/beer/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\beer\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\blackopsfaf-acus', mounted as '/mods/blackopsfaf-acus/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\blackopsfaf-exunits', mounted as '/mods/blackopsfaf-exunits/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\blackopsfaf-merged', mounted as '/mods/blackopsfaf-merged/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\blackopsfaf-merged\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\blackopsfaf-unleashed', mounted as '/mods/blackopsfaf-unleashed/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\brewlan', mounted as '/mods/brewlan/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\brewlan_cursed', mounted as '/mods/brewlan_cursed/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\brewlan_gameplay', mounted as '/mods/brewlan_gameplay/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\brewlan_plenae', mounted as '/mods/brewlan_plenae/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\brewlan_rng', mounted as '/mods/brewlan_rng/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\brewlan_units', mounted as '/mods/brewlan_units/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\buildmode4everything', mounted as '/mods/buildmode4everything/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\buildrangepreview', mounted as '/mods/buildrangepreview/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\campaign_ai_overhaul', mounted as '/mods/campaign_ai_overhaul/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\commander aa', mounted as '/mods/commander aa/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\contexttemplates', mounted as '/mods/contexttemplates/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\cringe', mounted as '/mods/cringe/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\ctrl', mounted as '/mods/ctrl/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\dark', mounted as '/mods/dark/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\debugactions', mounted as '/mods/debugactions/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\desync-probe', mounted as '/mods/desync-probe/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\eas', mounted as '/mods/eas/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\economymiddle', mounted as '/mods/economymiddle/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\eut', mounted as '/mods/eut/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\factorytemplates', mounted as '/mods/factorytemplates/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\faf-base-domains', mounted as '/mods/faf-base-domains/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\filterselection', mounted as '/mods/filterselection/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\glhf', mounted as '/mods/glhf/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\glhf\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\gs', mounted as '/mods/gs/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\guesselo', mounted as '/mods/guesselo/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\hotkeyorders', mounted as '/mods/hotkeyorders/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\iel', mounted as '/mods/iel/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\instantassist', mounted as '/mods/instantassist/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\low commander upgrades costs', mounted as '/mods/low commander upgrades costs/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\no build restrictions in campaign', mounted as '/mods/no build restrictions in campaign/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\no unit cap', mounted as '/mods/no unit cap/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\occ', mounted as '/mods/occ/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\personal ui waifu', mounted as '/mods/personal ui waifu/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\pings', mounted as '/mods/pings/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\pings\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\platoonsquadgenerator', mounted as '/mods/platoonsquadgenerator/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\ranges', mounted as '/mods/ranges/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui', mounted as '/mods/reui/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.actionspanel', mounted as '/mods/reui.actionspanel/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.construction', mounted as '/mods/reui.construction/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.construction.templates', mounted as '/mods/reui.construction.templates/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.economy', mounted as '/mods/reui.economy/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.hotbuild', mounted as '/mods/reui.hotbuild/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.minimap', mounted as '/mods/reui.minimap/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.ranges', mounted as '/mods/reui.ranges/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.reclaim', mounted as '/mods/reui.reclaim/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.score', mounted as '/mods/reui.score/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\reui.tests', mounted as '/mods/reui.tests/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\rfa', mounted as '/mods/rfa/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\roguelikemode', mounted as '/mods/roguelikemode/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\savers enforcer', mounted as '/mods/savers enforcer/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\selection cost ui', mounted as '/mods/selection cost ui/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\sharedmouse', mounted as '/mods/sharedmouse/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\stp', mounted as '/mods/stp/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\sui', mounted as '/mods/sui/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\supremeeconomy', mounted as '/mods/supremeeconomy/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\teammouse', mounted as '/mods/teammouse/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\tis', mounted as '/mods/tis/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\u4s', mounted as '/mods/u4s/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\umt', mounted as '/mods/umt/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\documents\my games\gas powered games\supreme commander forged alliance\mods\x1.3 build range', mounted as '/mods/x1.3 build range/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\lobby_coop.cop', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\effects.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\env.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\etc.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\loc.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\lua.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\meshes.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\projectiles.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\schook.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\textures.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\gamedata\units.nx2', mounted as '/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\movies', mounted as '/movies/'
+info: DISK: AddSearchPath: 'c:\programdata\faforever\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\effects.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\env.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\loc_ru.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\meshes.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\mods.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\objects.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\projectiles.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\props.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\skins.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\textures.scd', mounted as '/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\gamedata\units.scd', mounted as '/'
+info: DISK: AddSearchPath: '%%USER%_PROFILE%\appdata\local\gas powered games\supreme commander forged alliance', mounted as '/preferences/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\movies', mounted as '/movies/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\sounds', mounted as '/sounds/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\maps', mounted as '/maps/'
+info: DISK: AddSearchPath: 'd:\steamlibrary\steamapps\common\supreme commander forged alliance\fonts', mounted as '/fonts/'
+info: Hooked /lua/%USER%Init.lua with /schook/lua/%USER%Init.lua
+info: Hooked /lua/globalInit.lua with /schook/lua/globalInit.lua
+info: Hooked /loc/us/strings_db.lua with /mods/coop/hook/loc/us/strings_db.lua
+info: Hooked /loc/us/strings_db.lua with /mods/coop/hook/loc/us/strings_db.lua
+warning: Unknown DirectSound speaker configuration 8. Defaulting to Stereo.
+info: MD5 of global settings: d2a23d6464d3fd77956e7648c43b5077
+info: IsStreamingWaveBank("/sounds/aeonselect.xwb") => false
+debug: Wavebank prepared: 23ceb78
+debug: SND: Loaded WaveBank 'aeonselect' at 23ceb78
+info: IsStreamingWaveBank("/sounds/ambienttest.xwb") => false
+debug: Wavebank prepared: 23ceca8
+debug: SND: Loaded WaveBank 'ambienttest' at 23ceca8
+info: IsStreamingWaveBank("/sounds/ambienttest_vanilla.xwb") => false
+debug: Wavebank prepared: 23cedd8
+debug: SND: Loaded WaveBank 'ambienttest_vanilla' at 23cedd8
+info: IsStreamingWaveBank("/sounds/beer.xwb") => false
+debug: Wavebank prepared: 6667408
+debug: SND: Loaded WaveBank 'beer' at 6667408
+info: IsStreamingWaveBank("/sounds/blackopswb.xwb") => false
+debug: Wavebank prepared: 6667538
+debug: SND: Loaded WaveBank 'blackopswb' at 6667538
+info: IsStreamingWaveBank("/sounds/cybranselect.xwb") => false
+debug: Wavebank prepared: 6667668
+debug: SND: Loaded WaveBank 'cybranselect' at 6667668
+info: IsStreamingWaveBank("/sounds/explosions.xwb") => false
+debug: Wavebank prepared: 6667798
+debug: SND: Loaded WaveBank 'explosions' at 6667798
+info: IsStreamingWaveBank("/sounds/explosionsstream.xwb") => true
+debug: SND: Loaded WaveBank 'explosionsstream' at 66678c8
+info: IsStreamingWaveBank("/sounds/fmv_bg.xwb") => true
+debug: SND: Loaded WaveBank 'fmv_bg' at 6668a30
+info: IsStreamingWaveBank("/sounds/fmv_bg_vanilla.xwb") => true
+debug: SND: Loaded WaveBank 'fmv_bg_vanilla' at 6669b98
+info: IsStreamingWaveBank("/sounds/impacts.xwb") => false
+debug: Wavebank prepared: 666ad00
+debug: SND: Loaded WaveBank 'impacts' at 666ad00
+info: IsStreamingWaveBank("/sounds/interface.xwb") => false
+debug: Wavebank prepared: 666ae30
+debug: SND: Loaded WaveBank 'interface' at 666ae30
+info: IsStreamingWaveBank("/sounds/music.xwb") => true
+debug: SND: Loaded WaveBank 'music' at 666af60
+info: IsStreamingWaveBank("/sounds/op_briefing.xwb") => true
+debug: SND: Loaded WaveBank 'op_briefing' at 666c0c8
+info: IsStreamingWaveBank("/sounds/op_briefing_vanilla.xwb") => true
+debug: SND: Loaded WaveBank 'op_briefing_vanilla' at 666d268
+info: IsStreamingWaveBank("/sounds/pings.xwb") => false
+debug: Wavebank prepared: 666e408
+debug: SND: Loaded WaveBank 'pings' at 666e408
+info: IsStreamingWaveBank("/sounds/seraphimselect.xwb") => false
+debug: Wavebank prepared: 666e538
+debug: SND: Loaded WaveBank 'seraphimselect' at 666e538
+info: IsStreamingWaveBank("/sounds/sounds.xwb") => false
+debug: Wavebank prepared: 666e668
+debug: SND: Loaded WaveBank 'sounds' at 666e668
+info: IsStreamingWaveBank("/sounds/uaa.xwb") => false
+debug: Wavebank prepared: 666e798
+debug: SND: Loaded WaveBank 'uaa' at 666e798
+info: IsStreamingWaveBank("/sounds/uaadestroy.xwb") => false
+debug: Wavebank prepared: 666e8c8
+debug: SND: Loaded WaveBank 'uaadestroy' at 666e8c8
+info: IsStreamingWaveBank("/sounds/uaaweapon.xwb") => false
+debug: Wavebank prepared: 666e9f8
+debug: SND: Loaded WaveBank 'uaaweapon' at 666e9f8
+info: IsStreamingWaveBank("/sounds/uab.xwb") => false
+debug: Wavebank prepared: 666eb28
+debug: SND: Loaded WaveBank 'uab' at 666eb28
+info: IsStreamingWaveBank("/sounds/ual.xwb") => false
+debug: Wavebank prepared: 666ec58
+debug: SND: Loaded WaveBank 'ual' at 666ec58
+info: IsStreamingWaveBank("/sounds/ualdestroy.xwb") => false
+debug: Wavebank prepared: 666f3c8
+debug: SND: Loaded WaveBank 'ualdestroy' at 666f3c8
+info: IsStreamingWaveBank("/sounds/ualweapon.xwb") => false
+debug: Wavebank prepared: 666f020
+debug: SND: Loaded WaveBank 'ualweapon' at 666f020
+info: IsStreamingWaveBank("/sounds/uas.xwb") => false
+debug: Wavebank prepared: 666f638
+debug: SND: Loaded WaveBank 'uas' at 666f638
+info: IsStreamingWaveBank("/sounds/uasdestroy.xwb") => true
+debug: SND: Loaded WaveBank 'uasdestroy' at 666fd90
+info: IsStreamingWaveBank("/sounds/uasweapon.xwb") => false
+debug: Wavebank prepared: 666f770
+debug: SND: Loaded WaveBank 'uasweapon' at 666f770
+info: IsStreamingWaveBank("/sounds/uea.xwb") => false
+debug: Wavebank prepared: 666f8a8
+debug: SND: Loaded WaveBank 'uea' at 666f8a8
+info: IsStreamingWaveBank("/sounds/ueadestroy.xwb") => false
+debug: Wavebank prepared: 666f9e0
+debug: SND: Loaded WaveBank 'ueadestroy' at 666f9e0
+info: IsStreamingWaveBank("/sounds/ueaweapon.xwb") => false
+debug: Wavebank prepared: 666eee8
+debug: SND: Loaded WaveBank 'ueaweapon' at 666eee8
+info: IsStreamingWaveBank("/sounds/ueb.xwb") => false
+debug: Wavebank prepared: 666f500
+debug: SND: Loaded WaveBank 'ueb' at 666f500
+info: IsStreamingWaveBank("/sounds/uefselect.xwb") => false
+debug: Wavebank prepared: 666fb18
+debug: SND: Loaded WaveBank 'uefselect' at 666fb18
+info: IsStreamingWaveBank("/sounds/uel.xwb") => false
+debug: Wavebank prepared: 666fc50
+debug: SND: Loaded WaveBank 'uel' at 666fc50
+info: IsStreamingWaveBank("/sounds/ueldestroy.xwb") => false
+debug: Wavebank prepared: 666f290
+debug: SND: Loaded WaveBank 'ueldestroy' at 666f290
+info: IsStreamingWaveBank("/sounds/uelweapon.xwb") => false
+debug: Wavebank prepared: 666f158
+debug: SND: Loaded WaveBank 'uelweapon' at 666f158
+info: IsStreamingWaveBank("/sounds/ues.xwb") => false
+debug: Wavebank prepared: 666edb0
+debug: SND: Loaded WaveBank 'ues' at 666edb0
+info: IsStreamingWaveBank("/sounds/uesdestroy.xwb") => true
+debug: SND: Loaded WaveBank 'uesdestroy' at 6670f30
+info: IsStreamingWaveBank("/sounds/uesweapon.xwb") => false
+debug: Wavebank prepared: 66730d0
+debug: SND: Loaded WaveBank 'uesweapon' at 66730d0
+info: IsStreamingWaveBank("/sounds/unitrumble.xwb") => false
+debug: Wavebank prepared: 6672230
+debug: SND: Loaded WaveBank 'unitrumble' at 6672230
+info: IsStreamingWaveBank("/sounds/unitsglobal.xwb") => false
+debug: Wavebank prepared: 6672bf0
+debug: SND: Loaded WaveBank 'unitsglobal' at 6672bf0
+info: IsStreamingWaveBank("/sounds/ura.xwb") => false
+debug: Wavebank prepared: 6672d28
+debug: SND: Loaded WaveBank 'ura' at 6672d28
+info: IsStreamingWaveBank("/sounds/uradestroy.xwb") => false
+debug: Wavebank prepared: 6673f70
+debug: SND: Loaded WaveBank 'uradestroy' at 6673f70
+info: IsStreamingWaveBank("/sounds/uraweapon.xwb") => false
+debug: Wavebank prepared: 6672e60
+debug: SND: Loaded WaveBank 'uraweapon' at 6672e60
+info: IsStreamingWaveBank("/sounds/urb.xwb") => false
+debug: Wavebank prepared: 6673208
+debug: SND: Loaded WaveBank 'urb' at 6673208
+info: IsStreamingWaveBank("/sounds/url.xwb") => false
+debug: Wavebank prepared: 66736e8
+debug: SND: Loaded WaveBank 'url' at 66736e8
+info: IsStreamingWaveBank("/sounds/urldestroy.xwb") => false
+debug: Wavebank prepared: 6673340
+debug: SND: Loaded WaveBank 'urldestroy' at 6673340
+info: IsStreamingWaveBank("/sounds/urlweapon.xwb") => false
+debug: Wavebank prepared: 6672710
+debug: SND: Loaded WaveBank 'urlweapon' at 6672710
+info: IsStreamingWaveBank("/sounds/urs.xwb") => false
+debug: Wavebank prepared: 6673820
+debug: SND: Loaded WaveBank 'urs' at 6673820
+info: IsStreamingWaveBank("/sounds/ursdestroy.xwb") => true
+debug: SND: Loaded WaveBank 'ursdestroy' at 66740d8
+info: IsStreamingWaveBank("/sounds/ursstream.xwb") => true
+debug: SND: Loaded WaveBank 'ursstream' at 6675278
+info: IsStreamingWaveBank("/sounds/ursweapon.xwb") => false
+debug: Wavebank prepared: 66725d8
+debug: SND: Loaded WaveBank 'ursweapon' at 66725d8
+info: IsStreamingWaveBank("/sounds/wave bank.xwb") => false
+debug: Wavebank prepared: 6673958
+debug: SND: Loaded WaveBank 'wave bank' at 6673958
+info: IsStreamingWaveBank("/sounds/xaa_weapon.xwb") => false
+debug: Wavebank prepared: 6673d00
+debug: SND: Loaded WaveBank 'xaa_weapon' at 6673d00
+info: IsStreamingWaveBank("/sounds/xab.xwb") => false
+debug: Wavebank prepared: 6673478
+debug: SND: Loaded WaveBank 'xab' at 6673478
+info: IsStreamingWaveBank("/sounds/xal.xwb") => false
+debug: Wavebank prepared: 66720f8
+debug: SND: Loaded WaveBank 'xal' at 66720f8
+info: IsStreamingWaveBank("/sounds/xal_weapon.xwb") => false
+debug: Wavebank prepared: 6673e38
+debug: SND: Loaded WaveBank 'xal_weapon' at 6673e38
+info: IsStreamingWaveBank("/sounds/xas.xwb") => false
+debug: Wavebank prepared: 6672368
+debug: SND: Loaded WaveBank 'xas' at 6672368
+info: IsStreamingWaveBank("/sounds/xas_weapons.xwb") => false
+debug: Wavebank prepared: 6672f98
+debug: SND: Loaded WaveBank 'xas_weapons' at 6672f98
+info: IsStreamingWaveBank("/sounds/xea.xwb") => false
+debug: Wavebank prepared: 6672ab8
+debug: SND: Loaded WaveBank 'xea' at 6672ab8
+info: IsStreamingWaveBank("/sounds/xea_weapons.xwb") => false
+debug: Wavebank prepared: 66735b0
+debug: SND: Loaded WaveBank 'xea_weapons' at 66735b0
+info: IsStreamingWaveBank("/sounds/xeb.xwb") => false
+debug: Wavebank prepared: 6673a90
+debug: SND: Loaded WaveBank 'xeb' at 6673a90
+info: IsStreamingWaveBank("/sounds/xel.xwb") => false
+debug: Wavebank prepared: 6673bc8
+debug: SND: Loaded WaveBank 'xel' at 6673bc8
+info: IsStreamingWaveBank("/sounds/xel_weapons.xwb") => false
+debug: Wavebank prepared: 66724a0
+debug: SND: Loaded WaveBank 'xel_weapons' at 66724a0
+info: IsStreamingWaveBank("/sounds/xes.xwb") => false
+debug: Wavebank prepared: 6672848
+debug: SND: Loaded WaveBank 'xes' at 6672848
+info: IsStreamingWaveBank("/sounds/xes_destroy.xwb") => true
+debug: SND: Loaded WaveBank 'xes_destroy' at 6676418
+info: IsStreamingWaveBank("/sounds/xes_weapons.xwb") => false
+debug: Wavebank prepared: 6672980
+debug: SND: Loaded WaveBank 'xes_weapons' at 6672980
+info: IsStreamingWaveBank("/sounds/xra.xwb") => false
+debug: Wavebank prepared: 66786f0
+debug: SND: Loaded WaveBank 'xra' at 66786f0
+info: IsStreamingWaveBank("/sounds/xra_weapon.xwb") => false
+debug: Wavebank prepared: 6678828
+debug: SND: Loaded WaveBank 'xra_weapon' at 6678828
+info: IsStreamingWaveBank("/sounds/xrb.xwb") => false
+debug: Wavebank prepared: 6678e40
+debug: SND: Loaded WaveBank 'xrb' at 6678e40
+info: IsStreamingWaveBank("/sounds/xrl.xwb") => false
+debug: Wavebank prepared: 6677ac0
+debug: SND: Loaded WaveBank 'xrl' at 6677ac0
+info: IsStreamingWaveBank("/sounds/xrl_stream.xwb") => true
+debug: SND: Loaded WaveBank 'xrl_stream' at 66795c0
+info: IsStreamingWaveBank("/sounds/xrl_weapon.xwb") => false
+debug: Wavebank prepared: 6677988
+debug: SND: Loaded WaveBank 'xrl_weapon' at 6677988
+info: IsStreamingWaveBank("/sounds/xrs.xwb") => false
+debug: Wavebank prepared: 66791e8
+debug: SND: Loaded WaveBank 'xrs' at 66791e8
+info: IsStreamingWaveBank("/sounds/xrs_weapon.xwb") => false
+debug: Wavebank prepared: 6678960
+debug: SND: Loaded WaveBank 'xrs_weapon' at 6678960
+info: IsStreamingWaveBank("/sounds/xsa.xwb") => false
+debug: Wavebank prepared: 66785b8
+debug: SND: Loaded WaveBank 'xsa' at 66785b8
+info: IsStreamingWaveBank("/sounds/xsa_destroy.xwb") => false
+debug: Wavebank prepared: 6679458
+debug: SND: Loaded WaveBank 'xsa_destroy' at 6679458
+info: IsStreamingWaveBank("/sounds/xsa_weapon.xwb") => false
+debug: Wavebank prepared: 6678a98
+debug: SND: Loaded WaveBank 'xsa_weapon' at 6678a98
+info: IsStreamingWaveBank("/sounds/xsb.xwb") => false
+debug: Wavebank prepared: 66775e0
+debug: SND: Loaded WaveBank 'xsb' at 66775e0
+info: IsStreamingWaveBank("/sounds/xsb_weapon.xwb") => false
+debug: Wavebank prepared: 6678f78
+debug: SND: Loaded WaveBank 'xsb_weapon' at 6678f78
+info: IsStreamingWaveBank("/sounds/xsl.xwb") => false
+debug: Wavebank prepared: 66780d8
+debug: SND: Loaded WaveBank 'xsl' at 66780d8
+info: IsStreamingWaveBank("/sounds/xsl_destroy.xwb") => false
+debug: Wavebank prepared: 6677718
+debug: SND: Loaded WaveBank 'xsl_destroy' at 6677718
+info: IsStreamingWaveBank("/sounds/xsl_weapon.xwb") => false
+debug: Wavebank prepared: 6678d08
+debug: SND: Loaded WaveBank 'xsl_weapon' at 6678d08
+info: IsStreamingWaveBank("/sounds/xss.xwb") => false
+debug: Wavebank prepared: 6678bd0
+debug: SND: Loaded WaveBank 'xss' at 6678bd0
+info: IsStreamingWaveBank("/sounds/xss_destroy.xwb") => true
+debug: SND: Loaded WaveBank 'xss_destroy' at 667a760
+info: IsStreamingWaveBank("/sounds/xss_weapon.xwb") => false
+debug: Wavebank prepared: 6678210
+debug: SND: Loaded WaveBank 'xss_weapon' at 6678210
+debug: SND: Loaded SoundBank 'ambienttest'
+debug: SND: Loaded SoundBank 'ambienttest_vanilla'
+debug: SND: Loaded SoundBank 'beer'
+debug: SND: Loaded SoundBank 'blackopssb'
+debug: SND: Loaded SoundBank 'explosions'
+debug: SND: Loaded SoundBank 'fmv_bg'
+debug: SND: Loaded SoundBank 'fmv_bg_vanilla'
+warning: Error loading soundbank '/sounds/glhf.xsb': Invalid data
+debug: SND: Loaded SoundBank 'impacts'
+debug: SND: Loaded SoundBank 'interface'
+debug: SND: Loaded SoundBank 'music'
+debug: SND: Loaded SoundBank 'op_briefing'
+debug: SND: Loaded SoundBank 'op_briefing_vanilla'
+debug: SND: Loaded SoundBank 'pings'
+debug: SND: Loaded SoundBank 'seraphimselect'
+debug: SND: Loaded SoundBank 'sounds'
+debug: SND: Loaded SoundBank 'uaa'
+debug: SND: Loaded SoundBank 'uaadestroy'
+debug: SND: Loaded SoundBank 'uaaweapon'
+debug: SND: Loaded SoundBank 'uab'
+debug: SND: Loaded SoundBank 'ual'
+debug: SND: Loaded SoundBank 'ualdestroy'
+debug: SND: Loaded SoundBank 'ualweapon'
+debug: SND: Loaded SoundBank 'uas'
+debug: SND: Loaded SoundBank 'uasdestroy'
+debug: SND: Loaded SoundBank 'uasweapon'
+debug: SND: Loaded SoundBank 'uea'
+debug: SND: Loaded SoundBank 'ueadestroy'
+debug: SND: Loaded SoundBank 'ueaweapon'
+debug: SND: Loaded SoundBank 'ueb'
+debug: SND: Loaded SoundBank 'uel'
+debug: SND: Loaded SoundBank 'ueldestroy'
+debug: SND: Loaded SoundBank 'uelweapon'
+debug: SND: Loaded SoundBank 'ues'
+debug: SND: Loaded SoundBank 'uesdestroy'
+debug: SND: Loaded SoundBank 'uesweapon'
+debug: SND: Loaded SoundBank 'unitrumble'
+debug: SND: Loaded SoundBank 'unitsglobal'
+debug: SND: Loaded SoundBank 'ura'
+debug: SND: Loaded SoundBank 'uradestroy'
+debug: SND: Loaded SoundBank 'uraweapon'
+debug: SND: Loaded SoundBank 'urb'
+debug: SND: Loaded SoundBank 'url'
+debug: SND: Loaded SoundBank 'urldestroy'
+debug: SND: Loaded SoundBank 'urlweapon'
+debug: SND: Loaded SoundBank 'urs'
+debug: SND: Loaded SoundBank 'ursdestroy'
+debug: SND: Loaded SoundBank 'ursstream'
+debug: SND: Loaded SoundBank 'ursweapon'
+debug: SND: Loaded SoundBank 'xaa'
+debug: SND: Loaded SoundBank 'xaa_weapon'
+debug: SND: Loaded SoundBank 'xab'
+debug: SND: Loaded SoundBank 'xal'
+debug: SND: Loaded SoundBank 'xal_weapon'
+debug: SND: Loaded SoundBank 'xas'
+debug: SND: Loaded SoundBank 'xas_weapon'
+debug: SND: Loaded SoundBank 'xca'
+debug: SND: Loaded SoundBank 'xcb'
+debug: SND: Loaded SoundBank 'xcl'
+debug: SND: Loaded SoundBank 'xcs'
+debug: SND: Loaded SoundBank 'xea'
+debug: SND: Loaded SoundBank 'xea_weapon'
+debug: SND: Loaded SoundBank 'xeb'
+debug: SND: Loaded SoundBank 'xel'
+debug: SND: Loaded SoundBank 'xel_weapons'
+debug: SND: Loaded SoundBank 'xes'
+debug: SND: Loaded SoundBank 'xes_destroy'
+debug: SND: Loaded SoundBank 'xes_weapons'
+debug: SND: Loaded SoundBank 'xra'
+debug: SND: Loaded SoundBank 'xra_weapon'
+debug: SND: Loaded SoundBank 'xrb'
+debug: SND: Loaded SoundBank 'xrl'
+debug: SND: Loaded SoundBank 'xrl_destroy'
+debug: SND: Loaded SoundBank 'xrl_stream'
+debug: SND: Loaded SoundBank 'xrl_weapon'
+debug: SND: Loaded SoundBank 'xrs'
+debug: SND: Loaded SoundBank 'xrs_weapon'
+debug: SND: Loaded SoundBank 'xsa'
+debug: SND: Loaded SoundBank 'xsa_destroy'
+debug: SND: Loaded SoundBank 'xsa_weapon'
+debug: SND: Loaded SoundBank 'xsb'
+debug: SND: Loaded SoundBank 'xsb_weapon'
+debug: SND: Loaded SoundBank 'xsl'
+debug: SND: Loaded SoundBank 'xsl_destroy'
+debug: SND: Loaded SoundBank 'xsl_weapon'
+debug: SND: Loaded SoundBank 'xss'
+debug: SND: Loaded SoundBank 'xss_destroy'
+debug: SND: Loaded SoundBank 'xss_weapon'
+debug: MEM: 0 bytes SND
+info: MD5 of global settings: d2a23d6464d3fd77956e7648c43b5077
+info: IsStreamingWaveBank("/sounds/voice/us/a01_vo.xwb") => true
+debug: SND: Loaded WaveBank 'a01_vo' at 66c2b98
+info: IsStreamingWaveBank("/sounds/voice/us/a02_vo.xwb") => true
+debug: SND: Loaded WaveBank 'a02_vo' at 66c3ff8
+info: IsStreamingWaveBank("/sounds/voice/us/a03_vo.xwb") => true
+debug: SND: Loaded WaveBank 'a03_vo' at 66c3d28
+info: IsStreamingWaveBank("/sounds/voice/us/a04_vo.xwb") => true
+debug: SND: Loaded WaveBank 'a04_vo' at 66c3e90
+info: IsStreamingWaveBank("/sounds/voice/us/a05_vo.xwb") => true
+debug: SND: Loaded WaveBank 'a05_vo' at 66c4868
+info: IsStreamingWaveBank("/sounds/voice/us/a06_vo.xwb") => true
+debug: SND: Loaded WaveBank 'a06_vo' at 66c42c8
+info: IsStreamingWaveBank("/sounds/voice/us/briefings.xwb") => true
+debug: SND: Loaded WaveBank 'briefings' at 66c4598
+info: IsStreamingWaveBank("/sounds/voice/us/c01_vo.xwb") => true
+debug: SND: Loaded WaveBank 'c01_vo' at 66c4430
+info: IsStreamingWaveBank("/sounds/voice/us/c02_vo.xwb") => true
+debug: SND: Loaded WaveBank 'c02_vo' at 66c4700
+info: IsStreamingWaveBank("/sounds/voice/us/c03_vo.xwb") => true
+debug: SND: Loaded WaveBank 'c03_vo' at 66c4160
+info: IsStreamingWaveBank("/sounds/voice/us/c04_vo.xwb") => true
+debug: SND: Loaded WaveBank 'c04_vo' at 66c49d0
+info: IsStreamingWaveBank("/sounds/voice/us/c05_vo.xwb") => true
+debug: SND: Loaded WaveBank 'c05_vo' at 66c4b38
+info: IsStreamingWaveBank("/sounds/voice/us/c06_vo.xwb") => true
+debug: SND: Loaded WaveBank 'c06_vo' at 66d9098
+info: IsStreamingWaveBank("/sounds/voice/us/e01_vo.xwb") => true
+debug: SND: Loaded WaveBank 'e01_vo' at 66d97a0
+info: IsStreamingWaveBank("/sounds/voice/us/e02_vo.xwb") => true
+debug: SND: Loaded WaveBank 'e02_vo' at 66d9368
+info: IsStreamingWaveBank("/sounds/voice/us/e03_vo.xwb") => true
+debug: SND: Loaded WaveBank 'e03_vo' at 66da2e0
+info: IsStreamingWaveBank("/sounds/voice/us/e04_vo.xwb") => true
+debug: SND: Loaded WaveBank 'e04_vo' at 66d9908
+info: IsStreamingWaveBank("/sounds/voice/us/e05_vo.xwb") => true
+debug: SND: Loaded WaveBank 'e05_vo' at 66d94d0
+info: IsStreamingWaveBank("/sounds/voice/us/e06_vo.xwb") => true
+debug: SND: Loaded WaveBank 'e06_vo' at 66d8af8
+info: IsStreamingWaveBank("/sounds/voice/us/faf_coop_operation_tight_spot_vo.xwb") => true
+debug: SND: Loaded WaveBank 'faf_coop_operation_tight_spot_vo' at 66d8c60
+info: IsStreamingWaveBank("/sounds/voice/us/fmv_vanilla.xwb") => true
+debug: SND: Loaded WaveBank 'fmv_vanilla' at 66d9200
+info: IsStreamingWaveBank("/sounds/voice/us/prothyon16_vo.xwb") => true
+debug: SND: Loaded WaveBank 'prothyon16_vo' at 66d9bd8
+info: IsStreamingWaveBank("/sounds/voice/us/seraphim_language.xwb") => true
+debug: SND: Loaded WaveBank 'seraphim_language' at 66d8828
+info: IsStreamingWaveBank("/sounds/voice/us/tcr_vo.xwb") => false
+debug: Wavebank prepared: 6677850
+debug: SND: Loaded WaveBank 'tcr_vo' at 6677850
+info: IsStreamingWaveBank("/sounds/voice/us/x01_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x01_vo' at 66d8f30
+info: IsStreamingWaveBank("/sounds/voice/us/x02_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x02_vo' at 66d8558
+info: IsStreamingWaveBank("/sounds/voice/us/x03_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x03_vo' at 66d8dc8
+info: IsStreamingWaveBank("/sounds/voice/us/x04_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x04_vo' at 66d86c0
+info: IsStreamingWaveBank("/sounds/voice/us/x05_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x05_vo' at 66d8990
+info: IsStreamingWaveBank("/sounds/voice/us/x06_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x06_vo' at 66d9638
+info: IsStreamingWaveBank("/sounds/voice/us/x1t_vo.xwb") => true
+debug: SND: Loaded WaveBank 'x1t_vo' at 66d9a70
+info: IsStreamingWaveBank("/sounds/voice/us/x_fmv.xwb") => true
+debug: SND: Loaded WaveBank 'x_fmv' at 66d9d40
+info: IsStreamingWaveBank("/sounds/voice/us/xgg.xwb") => true
+debug: SND: Loaded WaveBank 'xgg' at 66d9ea8
+debug: SND: Loaded SoundBank 'a01_vo'
+debug: SND: Loaded SoundBank 'a02_vo'
+debug: SND: Loaded SoundBank 'a03_vo'
+debug: SND: Loaded SoundBank 'a04_vo'
+debug: SND: Loaded SoundBank 'a05_vo'
+debug: SND: Loaded SoundBank 'a06_vo'
+debug: SND: Loaded SoundBank 'briefings'
+debug: SND: Loaded SoundBank 'c01_vo'
+debug: SND: Loaded SoundBank 'c02_vo'
+debug: SND: Loaded SoundBank 'c03_vo'
+debug: SND: Loaded SoundBank 'c04_vo'
+debug: SND: Loaded SoundBank 'c05_vo'
+debug: SND: Loaded SoundBank 'c06_vo'
+debug: SND: Loaded SoundBank 'e01_vo'
+debug: SND: Loaded SoundBank 'e02_vo'
+debug: SND: Loaded SoundBank 'e03_vo'
+debug: SND: Loaded SoundBank 'e04_vo'
+debug: SND: Loaded SoundBank 'e05_vo'
+debug: SND: Loaded SoundBank 'e06_vo'
+debug: SND: Loaded SoundBank 'faf_coop_operation_tight_spot_vo'
+debug: SND: Loaded SoundBank 'fmv_vanilla'
+debug: SND: Loaded SoundBank 'prothyon16_vo'
+debug: SND: Loaded SoundBank 'tcr_vo'
+debug: SND: Loaded SoundBank 'x01_vo'
+debug: SND: Loaded SoundBank 'x02_vo'
+debug: SND: Loaded SoundBank 'x03_vo'
+debug: SND: Loaded SoundBank 'x04_vo'
+debug: SND: Loaded SoundBank 'x05_vo'
+debug: SND: Loaded SoundBank 'x06_vo'
+debug: SND: Loaded SoundBank 'x1t_vo'
+debug: SND: Loaded SoundBank 'x_fmv'
+debug: SND: Loaded SoundBank 'xgg'
+debug: MEM: -796091502 bytes SND
+info: MD5 of global settings: d2a23d6464d3fd77956e7648c43b5077
+debug: MEM: -796091502 bytes SND
+debug: Lua %USER% environment initialized with game version 3841, game type FAF and at commit hash f643861f1a37c4f7d72d66582d7cd495c442a515
+info: Hooked /loc/us/strings_db.lua with /mods/coop/hook/loc/us/strings_db.lua
+info: Hooked /loc/us/strings_db.lua with /mods/coop/hook/loc/us/strings_db.lua
+info: Hooked /lua/ui/uiutil.lua with /mods/coop/hook/lua/ui/uiutil.lua
+info: Hooked /lua/maui/window.lua with /schook/lua/maui/window.lua
+info: /savereplay
+info: REPLAY ID: 28311950
+info: adding font file /fonts/arial.ttf
+info: adding font file /fonts/arialbd.ttf
+info: adding font file /fonts/arialbi.ttf
+info: adding font file /fonts/ariali.ttf
+info: adding font file /fonts/arialn.ttf
+info: adding font file /fonts/arialnb.ttf
+info: adding font file /fonts/arialnbi.ttf
+info: adding font file /fonts/arialni.ttf
+info: adding font file /fonts/ariblk.ttf
+info: adding font file /fonts/arlrdbd.ttf
+info: adding font file /fonts/butterbe.ttf
+info: adding font file /fonts/vdub.ttf
+info: adding font file /fonts/wintermu.ttf
+info: adding font file /fonts/zeroes_3.ttf
+info: Compiled shader: /effects/cartographic.fx
+info: Compiled shader: /effects/frame.fx
+info: Compiled shader: /effects/mesh.fx
+info: Compiled shader: /effects/particle.fx
+info: Compiled shader: /effects/primbatcher.fx
+info: Compiled shader: /effects/range.fx
+info: Compiled shader: /effects/sky.fx
+info: Compiled shader: /effects/terrain.fx
+info: Compiled shader: /effects/ui.fx
+info: Compiled shader: /effects/vision.fx
+info: Compiled shader: /effects/water2.fx
+info: SHADERS COMPILED
+debug: Wavebank prepared: 66678c8
+debug: Wavebank prepared: 6668a30
+debug: Wavebank prepared: 6669b98
+debug: Wavebank prepared: 666af60
+debug: Wavebank prepared: 666c0c8
+debug: Wavebank prepared: 666d268
+debug: Wavebank prepared: 666fd90
+debug: Wavebank prepared: 6670f30
+debug: Wavebank prepared: 66740d8
+debug: Wavebank prepared: 6675278
+debug: Wavebank prepared: 6676418
+debug: Wavebank prepared: 66795c0
+debug: Wavebank prepared: 667a760
+debug: Wavebank prepared: 66c2b98
+debug: Wavebank prepared: 66c3ff8
+debug: Wavebank prepared: 66c3d28
+debug: Wavebank prepared: 66c3e90
+debug: Wavebank prepared: 66c4868
+debug: Wavebank prepared: 66c42c8
+debug: Wavebank prepared: 66c4598
+debug: Wavebank prepared: 66c4430
+debug: Wavebank prepared: 66c4700
+debug: Wavebank prepared: 66c4160
+debug: Wavebank prepared: 66c49d0
+debug: Wavebank prepared: 66c4b38
+debug: Wavebank prepared: 66d9098
+debug: Wavebank prepared: 66d97a0
+debug: Wavebank prepared: 66d9368
+debug: Wavebank prepared: 66da2e0
+debug: Wavebank prepared: 66d9908
+debug: Wavebank prepared: 66d94d0
+debug: Wavebank prepared: 66d8af8
+debug: Wavebank prepared: 66d8c60
+debug: Wavebank prepared: 66d9200
+debug: Wavebank prepared: 66d9bd8
+debug: Wavebank prepared: 66d8828
+debug: Wavebank prepared: 66d8558
+debug: Wavebank prepared: 66d8dc8
+debug: Wavebank prepared: 66d86c0
+debug: Wavebank prepared: 66d8990
+debug: Wavebank prepared: 66d9638
+debug: Wavebank prepared: 66d9a70
+debug: Wavebank prepared: 66d9d40
+info: GPGNET: entering idle state.
+debug: Wavebank prepared: 66d8f30
+debug: Wavebank prepared: 66d9ea8
+info: Hooked /lua/ui/lobby/lobby.lua with /mods/coop/hook/lua/ui/lobby/lobby.lua
+info: Hooked /lua/ui/maputil.lua with /mods/coop/hook/lua/ui/maputil.lua
+info: Hooked /lua/ui/lobby/lobbycomm.lua with /mods/coop/hook/lua/ui/lobby/lobbycomm.lua
+info: Hooked /lua/ui/lobby/lobbyoptions.lua with /mods/coop/hook/lua/ui/lobby/lobbyoptions.lua
+info: /country
+info: /init
+info: /numgames
+info: /mean
+info: /clan
+info: /deviation
+info: GPGNET: setting nat handler to 0x11ae4004
+info: LOBBY: Game port 36434[UDP] opened.
+info: LOBBY: starting with local uid of 238402 [Salo2016]
+info: GPGNET: entering lobby state.
+info: NET: using deflate compression for sends to %CPU_NAME%:56344.
+info: LOBBY: Connecting to host "MacJoystick" [%CPU_NAME%:56344, uid=238023]
+info: Can't add chat text -- no chat display
+info: text="Connecting to game host..."
+info: NET: using deflate compression for receives from %CPU_NAME%:56344
+info: LOBBY: connection to "MacJoystick" [%CPU_NAME%:56344, uid=238023] made, status=Connecting.
+info: CONNECTED TO HOST
+info: /difficulty
+warning: Attempt to set game option by a non-host
+info: LOBBY: "MacJoystick" [%CPU_NAME%:56344, uid=238023] has established connections to: 238402
+debug: Received data of type GameInfo from 238023 (MacJoystick)
+info:  {
+info:     platoon_squad_generator_129 = true
+info:     edf9fefc-a091-457c-8781-e837710f3c67 = true
+info:     supreme_commander_domain_61 = true
+info:     3e0351ba-8ddp-486a-9d76-20c3bb090d78 = true
+info:     casdb00a-afda-22fc-bf8a-34aad11a5e26 = true
+info:     roguelike-mode-v31 = true
+info:     campaign_ai_overhaul_50 = true
+info:     c836c55e-6155-4354-81ff-4d28bbe8359f = true
+info:  }
+info:  {
+info:     5362BE90-44BE-11DD-A5v2-sounds-aaah = true
+info:     53757072-656d-6545-636f-6e6f6d790005 = true
+info:     reui-1.4.1 = true
+info:     HOTKEY-19d8-498f-8c44-a05d4b8985x2 = true
+info:     20dec73e-d4b2-11e5-ab30-625662811111 = true
+info:     cringe-cringe-cringe-v01 = true
+info:     595d7623-7cfb-431b-b92d-c076c59dbfb9 = true
+info:     team-mouse-v6 = true
+info:     9e0e482a-ebbd-40ed-95e0-9619ccdc4d13 = true
+info:     reui-score-1.2.4 = true
+info:     5362BE90-44BE-11DD-A5v2-pings-aaah = true
+info:     2018eaac-e8ed-11e4-b02c-1681e6b44c9 = true
+info:  }
+info:  {
+info:     platoon_squad_generator_129 = true
+info:     edf9fefc-a091-457c-8781-e837710f3c67 = true
+info:     supreme_commander_domain_61 = true
+info:     3e0351ba-8ddp-486a-9d76-20c3bb090d78 = true
+info:     casdb00a-afda-22fc-bf8a-34aad11a5e26 = true
+info:     roguelike-mode-v31 = true
+info:     campaign_ai_overhaul_50 = true
+info:     c836c55e-6155-4354-81ff-4d28bbe8359f = true
+info:  }
+info:  {
+info:     5362BE90-44BE-11DD-A5v2-sounds-aaah = true
+info:     53757072-656d-6545-636f-6e6f6d790005 = true
+info:     reui-1.4.1 = true
+info:     HOTKEY-19d8-498f-8c44-a05d4b8985x2 = true
+info:     20dec73e-d4b2-11e5-ab30-625662811111 = true
+info:     cringe-cringe-cringe-v01 = true
+info:     595d7623-7cfb-431b-b92d-c076c59dbfb9 = true
+info:     team-mouse-v6 = true
+info:     9e0e482a-ebbd-40ed-95e0-9619ccdc4d13 = true
+info:     reui-score-1.2.4 = true
+info:     5362BE90-44BE-11DD-A5v2-pings-aaah = true
+info:     2018eaac-e8ed-11e4-b02c-1681e6b44c9 = true
+info:  }
+info: Mod list set to 20 mods:
+info:         [SIM] "1.3x Build Range"              v01 (c836c55e-6155-4354-81ff-4d28bbe8359f) by Shamble
+info:         [SIM] "Supreme Commander Domain"      v61 (supreme_commander_domain_61)          by MacJoystick
+info:         [UI]  "A HotKey Keys"                 v03 (HOTKEY-19d8-498f-8c44-a05d4b8985x2)   by Dragun101
+info:         [SIM] "Commander AA cabability"       v01 (3e0351ba-8ddp-486a-9d76-20c3bb090d78) by Leafhood
+info:         [UI]  "Build Range Preview"           v01 (9e0e482a-ebbd-40ed-95e0-9619ccdc4d13) by Sheikah
+info:         [UI]  "ReUI.Score"                    v05 (reui-score-1.2.4)                     by 4z0t, HotCheese
+info:         [SIM] "Campaign AI Overhaul"          v50 (campaign_ai_overhaul_50)              by MacJoystick
+info:         [UI]  "Anime Sounds"                  v02 (5362BE90-44BE-11DD-A5v2-sounds-aaah)  by 4z0t
+info:         [SIM] "Platoon Squad Generator"       v129 (platoon_squad_generator_129)          by MacJoystick
+info:         [SIM] "Low Commander Upgrades Costs"  v01 (edf9fefc-a091-457c-8781-e837710f3c67) by Schnitzelmaker
+info:         [UI]  "ReUI"                          v09 (reui-1.4.1)                           by 4z0t
+info:         [UI]  "Supreme Economy Next"          v05 (53757072-656d-6545-636f-6e6f6d790005) by BlueAmulet
+info:         [UI]  "Advanced target priorities"    v01 (20dec73e-d4b2-11e5-ab30-625662811111) by Strogo
+info:         [SIM] "Roguelike Mode"                v31 (roguelike-mode-v31)                   by Nuggets
+info:         [UI]  "GLHF"                          v02 (595d7623-7cfb-431b-b92d-c076c59dbfb9) by dydyamotya
+info:         [UI]  "TeamMouse"                     v06 (team-mouse-v6)                        by Lightningbulb & HotCheese | KasperAUS | Eternal-
+info:         [SIM] "No Unit Cap"                   v03 (casdb00a-afda-22fc-bf8a-34aad11a5e26) by Emperor_Penguin
+info:         [UI]  "Anime SACUs"                   v01 (cringe-cringe-cringe-v01)             by 4z0t
+info:         [UI]  "Anime Pings"                   v01 (5362BE90-44BE-11DD-A5v2-pings-aaah)   by 4z0t
+info:         [UI]  "Selection Cost UI"             v09 (2018eaac-e8ed-11e4-b02c-1681e6b44c9)  by Eternal-
+debug: Received data of type CPUBenchmark from 238023 (MacJoystick)
+debug: Received data of type SlotAssigned from 238023 (MacJoystick)
+debug: Received data of type CPUBenchmark from 238023 (MacJoystick)
+debug: Received data of type GameOptions from 238023 (MacJoystick)
+debug: Received data of type SetColor from 238023 (MacJoystick)
+info: CNetTCPBuf::Read(): recv() failed: WSAEINTR
+info: Run time: 0h00m54s

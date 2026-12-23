@@ -1,7 +1,9 @@
 # Логи игровых тестов
 
-Сырые логи FAF, присланные владельцем проекта во время сессий разработки v93–v120.
+Сырые логи FAF, присланные владельцем проекта во время сессий разработки v93–v129.
 Лежат здесь как первичный источник: по ним найдены все поломки последних версий.
+Партии с несколькими клиентами лежат в подпапке `<id партии>`: лог хоста `game_<id>.log` и клиентские
+логи игроков; sim-строки мода (`[PSG_*]`) во всех клиентах одной партии одинаковы, различаются только UI-строки.
 
 | Файл | Версия мода | Что этот лог показал | Разбор |
 | --- | --- | --- | --- |
@@ -24,6 +26,10 @@
 | `game_28301389.log` | v122 | **чек-лист v122 зелёный** (`approach_timeout`=0 — `STAGE_TIMEOUT=300` не сработал ни разу, `ring_slots_busy`/`approach_abandoned`/`stage_timeout_released`=0, `route_kept`=134, `capture_invalid`=0; 14 `dispatch_recorded`). Ответ на «13/15??»: g1 template5 `count=13/15` = **3/5 uea0101 + 10/10 uea0102**, `waiting_units` 11072 тиков, производство заблокировано `candidate_released` (×100; потери не доливаются). Прочее: g3 `tracked=50 arrived=2` (48 не доехали, `sent`=0), g1 template2 `38/40`; 7 пойманных `Game object has been destroyed` в `PSG_UPGRADE` (первый прогон с апгрейдами фабрик, только exit-dump FAF); `other_producer=1` ×16 — сигнал шага 3. Полный разбор: `docs/playtests/analysis-game_28301389.md` | `docs/playtests/analysis-game_28301389.md`, `docs/evidence/version-122-staging-timeouts.md` |
 | `game_28300726.log` | v120 | **чек-лист v119 зелёный** (`ring_slots_busy`=0, `fault=`=0, `dispatch_recorded` ×19, `phase=3`→`approach_ended`), харденинг v120 без дефектов (`import_err=`/`counter_disabled`/`marker_disabled`=0); но авиа-группа (g3) — `count=15/15 ready=15` и **262× `reason=no_route`** до конца: все 57 выборок `CaptureFactory` — `invalid`, маршрут жил только в 120-тиковых baseline-окнах, патруль завода пропал ~8167–9350 → фикс v121 (построчный парс очереди + `exitRoute`) | `docs/evidence/version-121-air-route-observation.md`, `docs/reports/WORK-REPORT-2026-12-20.md` §11 |
 | `game_28310352.log` | v128 | 50 фрегатов + 25 заказанных игроком: отряд застрял на 45/50, затем учёт упал до 16/50, `blocked=candidate_released` до конца; ралли вплотную к морскому заводу даёт `rally_unreachable`; поздняя смена ралли (`Лог:17576`) совпала с падением 45→16 | `docs/evidence/version-129-player-orders.md` |
+| `28310673/game_511110_28310673dark.log` | v129 | только клиентский лог игрока dark (лога хоста нет); 49 612 строк мода, тики 6832–37066, армии 1 и 4; 1400 выходов с завода → 1392 `approach_ended`, 87 `composition_ready`, 114 `dispatch_recorded`; 328 `landed_aside`, 18 `approach_retry`, 17 `displaced_retry`, 12 `rally_moved`; `surplus_joined`=0 | полный разбор не завершён |
+| `28311373/game_28311373.log`, `game_28311373salo.log` | v129 | `faf_coop_u01.v0001`; хост и клиент salo; тики 1438–43757, армии 1 и 4; 1163 выхода → 1165 `approach_ended`, 68 `composition_ready`, 95 `dispatch_recorded`; 161 `manual_or_foreign_release`, 20 `landed_aside`, 7 `approach_retry`; `surplus_joined`=0; в последнем цикле g9 (тики 34980–35358) 14 прибывших юнитов сняты с учёта по одному, причина по логу не установлена | полный разбор не завершён |
+| `28311950/game_28311950dark.log` | v129 | партия оборвалась: мод включён в лобби, но в логе 783 строки и ни одной `[PSG_*]` | — |
+| `28312040/game_28312040.log`, `game_28312040dark.log`, `game_511110_28312040dark.log`, `game_28312040salo.log` | v129 | `faf_coop_u01.v0001`; хост + два клиентских лога dark (клиенты 2026.11.2 и 2026.12.0, sim-строки совпадают); `game_28312040salo.log` — байт-в-байт копия `game_28312040dark.log` (sha256 `2f5d8d98…`); тики 7763–43479, армии 1 и 4; 2681 выход → 2634 `approach_ended`, 193 `composition_ready`, 266 `dispatch_recorded`; 123 `manual_or_foreign_release`, 48 `landed_aside`, 15 `rally_moved`; `surplus_joined`=0 | полный разбор не завершён |
 
 ## Важно
 
