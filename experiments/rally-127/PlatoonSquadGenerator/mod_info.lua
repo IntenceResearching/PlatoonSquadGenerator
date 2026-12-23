@@ -1,10 +1,16 @@
-name = "Platoon Squad Generator v127"
+name = "Platoon Squad Generator"
 uid = "platoon_squad_generator_127"
 version = 127
 author = "MacJoystick"
 copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
+url = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
 github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
-description = "Platoon Squad Generator collects newly built units from a selected factory into squads and dispatches them repeatedly along your own Move or Patrol route, using stock formation commands. The factory rally and Patrol you set are the mod's markers: the rally marks the area where squads form in checked nearby positions, the Patrol marks where it goes. Enable it on a factory without pausing production. Choose exact unit types and counts, arrange several compositions into a repeating sequence with repeat counts, and let each plan use its own route. A counter above the factory shows arrived units against the current squad size. Recognized manual orders release units from assembly. Opt-in auto production builds only current-squad deficits, after an empty-queue preflight and with native repeat off; manual queues are never cleared. Sent or explicitly withdrawn units are never reclaimed. License: MIT; see LICENSE. Attribution: original mod author MacJoystick (https://github.com/IntenceResearching); hooked FAF/Gas Powered Games files keep their original copyrights. AI disclosure: substantial AI assistance in analysis, implementation, tests, documentation and packaging; MacJoystick defines the gameplay and provides in-game testing. Compatibility: one-human single-player skirmish; multiplayer and save/load are not established. Bug reports (logs are welcome) in discord to power526."
+description = "Factories gather finished units into squads at the main factory rally and send each full squad along your Move or Patrol route.\n"
+    .. "Choose unit types and counts, queue several squads, let helper factories join in. Squads form one square at the rally; order a unit away and it leaves the squad.\n"
+    .. "AI disclosure: code, tests and documentation were made with substantial AI assistance; MacJoystick designs the gameplay and tests it in game.\n"
+    .. "Sim mod: every player needs it. v127 itself was not run in game; ranked multiplayer and save/load are not verified.\n"
+    .. "License: MIT, see LICENSE. Attribution: original mod author MacJoystick (https://github.com/IntenceResearching); hooked FAF/Gas Powered Games files keep their original copyrights.\n"
+    .. "Bug reports (logs are welcome) in discord to power526."
 selectable = true
 enabled = true
 exclusive = false

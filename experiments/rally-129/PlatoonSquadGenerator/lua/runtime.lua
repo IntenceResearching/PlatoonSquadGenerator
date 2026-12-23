@@ -425,7 +425,7 @@ local TUNING={
     -- moment of ambiguity but self-clear after this quiet period, so one
     -- ambiguous candidate can never starve a squad forever
     -- (game_28302961: 14/15 held with canBuild=true and no orders issued).
-    CANDIDATE_BLOCK_TIMEOUT=300,
+    CANDIDATE_BLOCK_TIMEOUT=300,  -- ticks: 30 s of game time at normal speed
     -- v129: rare events that decide the fate of a squad. They keep a log
     -- budget of their own: in game_28310352 the group spent its 1000 lines on
     -- approach_wait by t9689 and the release at t14060 left no reason.
