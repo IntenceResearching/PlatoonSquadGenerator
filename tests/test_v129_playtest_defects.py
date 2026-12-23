@@ -229,5 +229,61 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(self.ev('save(draft)'), 'plans_saved')
 
 
+class CatalogueTests(unittest.TestCase):
+    """A plan the main factory cannot build stops with blueprint_unavailable.
+
+    28311373, army 4 group 5 stopped that way on ura0303. Whether it got there by
+    one of these two paths is not proven; both lead to the same block.
+    """
+    runlua = fixture.PlaytestRuntimeTests.runlua
+    ev = fixture.PlaytestRuntimeTests.ev
+
+    def setUp(self):
+        GuardTests.setUp(self)
+        self.runlua('''
+          root_builds={scout=true,tank=true}; helper_builds={scout=true,tank=true}
+          function root:CanBuild(bp) return root_builds[bp]==true end
+          function helper:CanBuild(bp) return helper_builds[bp]==true end
+          for _,rec in ipairs(g.factories) do rec.canBuildCache=nil end
+          root.paused=false; root.q={}; orders=0
+          function root:GetNumBuildOrders() return orders end
+          function IsCommandDone() return true end
+          function IssueBuildFactory(units,bp,n) orders=orders+n end
+          function save()
+            return rt:Action(1,'plans_save',{},nil,{groupId=g.id,expectedRevision=g.revision,
+              plans={{items={{blueprint='tank',count=2}},repeats=1}}}).key
+          end
+          function produce()
+            g.rally={50,0,50}
+            g.production={enabled=true,nativeRepeat=false,issued={},active={},activeProducer={},
+              handlelessPending={},issuedAt={},status='ready',issuedCalls=0}
+            steps(4); return g.production.blocked
+          end
+        ''')
+
+    def test_control_plan_of_the_main_factory_is_built(self):
+        self.assertEqual(self.ev('save()'), 'plans_saved')
+        self.runlua('produce()')
+        self.assertEqual(self.ev('orders'), 2)
+
+    def test_control_unbuildable_plan_blocks_production(self):
+        self.assertEqual(self.ev('save()'), 'plans_saved')
+        self.runlua('root_builds.tank=nil')
+        self.assertEqual(self.ev('produce()'), 'blueprint_unavailable')
+        self.assertEqual(self.ev('orders'), 0)
+
+    @unittest.expectedFailure
+    def test_plan_only_a_helper_can_build_is_refused(self):
+        self.runlua('root_builds.tank=nil')
+        self.assertNotEqual(self.ev('save()'), 'plans_saved')
+
+    # FAF recalculates what a support factory builds when an HQ is lost.
+    @unittest.expectedFailure
+    def test_plan_is_refused_after_the_hq_is_lost(self):
+        self.assertEqual(self.ev('save()'), 'plans_saved')
+        self.runlua('root_builds.tank=nil; helper_builds.tank=nil; steps(100)')
+        self.assertNotEqual(self.ev('save()'), 'plans_saved')
+
+
 if __name__ == '__main__':
     unittest.main()
