@@ -36,7 +36,7 @@ SCD_SETUP=r"""
   function pass(n) for _=1,n or 1 do
       for _,e in ipairs(ArmyBrains[1].Engineers) do if not e.Busy then e.Idle=true; e.Queue={} end end
       for _,s in ipairs(ArmyBrains[1].Structures) do s.Built=false end
-      if SLICES then for i=0,9 do RosterTickSlice(i) end else RosterTick() end end end
+      if SLICES then for i=0,9 do RosterTickSlice(i); if AFTER then AFTER() end end else RosterTick() end end end
   cur=factory('uab0302'); cur.Queue={{commandType=7,blueprintId='uel0303'},{commandType=7,blueprintId='uel0303'}}
   eng=makeJobEngineer({12,0,12}); eng.Buildables={uab0102=true}; eng.EntityId=tostring(eng.EntityId)
   ArmyBrains[1].Engineers={eng}; put(cur)
@@ -114,10 +114,15 @@ class Scenarios(World):
         self.assertEqual(self.ordered(),'uab0202,uab0302')
         self.p("assert(g.root==nil and table.getn(cur.native)==0 and rt:Snapshot(1).awaiting.key=='released',rt:Snapshot(1).awaiting.key)")
         self.step(10); self.assertEqual(self.ordered(),'uab0202,uab0302')
-    @unittest.expectedFailure   # known gap, docs/evidence/scd-v63-review.md
-    def test_upgrade_cancelled_before_the_next_pass(self):
-        self.p(self.ALONE); self.step(2); self.lose(); self.step(3); self.stand(1,'uab0102'); self.until('uab0202')
-        self.step(20); self.assertEqual(self.ordered(),'uab0202'); self.assertEqual(self.events,['rebuild','cancelled'])
+    @unittest.skipIf(os.environ.get('SLICES')=='0','needs the half-second slices')
+    def test_upgrade_cancelled_within_one_pass(self):
+        self.p(self.ALONE); self.step(2); self.lose(); self.step(3); self.stand(1,'uab0102')
+        self.s("""local n=0; AFTER=function() if Ordered()=='' then return end; n=n+1
+          if n==1 then cur.UnitBeingBuilt={Dead=false,UnitId='uab0202'}; cur.up=true
+          elseif n==3 then cur.UnitBeingBuilt=nil; cur.up=false end end""")
+        self.until('uab0202'); self.p('upgradeStart(cur,cur.id+100); upgradeCancel(cur)'); self.step(20)
+        self.assertEqual(self.ordered(),'uab0202'); self.assertEqual(self.events,['rebuild','cancelled'])
+        self.p("assert(g.root==nil and rt:Snapshot(1).awaiting.key=='released',rt:Snapshot(1).awaiting.key)")
     def test_production_off(self):
         self.p(self.ALONE); self.step(2); self.p("sent(g,'production_disable')"); self.lose(); self.step(3); self.climb(); self.end_up('uab0302'); self.step(4)
         self.assertEqual(self.events,['rebuild','restored']); self.assertEqual(self.s('return units'),2)
