@@ -271,6 +271,9 @@ Lua 5.0 не имеет оператора `%` (не парсится; запр�
 | O-5 | Стоимость оставшихся 138 `order_hint` | publish убран, SimCallback остался | замер по `[PSG_PERF] sim … hint#` |
 | O-6 | save/load и multiplayer | не проверялись ни в одной версии | отдельный прогон |
 | O-7 | Почему при включённом PSG игрок видит обычную (не низкую) цену апгрейдов ACU | в `game_28292578` мод «Low Commander Upgrades Costs» загрузил свои blueprint-ы (`Blueprints Loading: modded files from "Low Commander Upgrades Costs" mod`); у PSG нет hook `system/Blueprints.lua` и нет записей в `Blueprints`/`Enhancements`; лобби-список не совпадает с игровым | нужна пара сессий «с PSG / без PSG» с ценой апгрейда в UI и списком модов из лога |
+| O-8 | Есть ли в UI тик симуляции `GameTick()` | объявлен в FAF `engine/User.lua:318`, FAF зовёт его в `ui/game/gamemain.lua:150`; v131 берёт из него метку UI-образца маршрута, запасной вариант — `snapshot.tick` (E-4 остаётся в силе: `GetGameTick` в UI нет) | строка лога с образцом, у которого возраст меньше 30 тиков при неизменном снимке |
+| O-9 | Один ли `_G` у sim-частей разных модов | на этом держится обмен PSG ↔ SCD (`PSGFactoryBridge`, v131); в коде FAF все sim-модули грузит один `import` | `bridge=used` в логе партии с обоими модами |
+| O-10 | Как выглядят круги, линии и значки мода на рельефе, издалека и на миникарте | FA-Binary-Patches `section/DrawFunc.cpp`: без проверки глубины, не тоньше 2 пикселей; `WorldMesh` с шейдером `RallyPoint` — как в `rallypoint.lua` | снимок из игры, `map_frame` в `[PSG_PERF]` |
 
 ## 5. Что менять в этом документе
 
