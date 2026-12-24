@@ -461,8 +461,7 @@ local function ApplyData(data, army)
         S.firstUnitAfterEnable=false; S.firstUnitCount=nil; S.planIndex=1
     elseif S.addAfterEnable and data.message and not S.snapshot.id then S.addAfterEnable=false end
     S.Render()
-    local markerSnapshot=Copy(S.snapshot)
-    for _,item in ipairs({{name='markers',layer=S.markers,data=markerSnapshot},{name='counters',layer=S.counters,data=data.counters or {}}}) do
+    for _,item in ipairs({{name='counters',layer=S.counters,data=data.counters or {}}}) do
         if not item.layer.psgDisabled then
             local layerStart=false
             if S.Perf then layerStart=S.Perf.Now() end
@@ -484,21 +483,101 @@ local function ApplyData(data, army)
         end
     end
 end
+-- v131, map. `main`: the group of a selected factory; `selected`: some own factory is
+-- selected; `unit`: that factory. A group that waits for its factory has nothing to select,
+-- so opening it in the panel counts until the selection changes.
+local function MapSelection(army)
+    local main,selected,first=nil,false,nil
+    for i,u in ipairs(GetSelectedUnits() or {}) do
+        if i>30 or main~=nil then break end
+        D.Pcall(function()
+            if u:IsDead() or u:GetArmy()~=army then return end
+            local id=(S.factoryGroup or {})[EntityNumber(u:GetEntityId())]
+            local hash=u:GetBlueprint().CategoriesHash
+            if id~=nil or type(hash)=='table' and hash.FACTORY==true then
+                selected=true; main=id; if id~=nil or not first then first=u end
+            end
+        end)
+    end
+    if not selected and S.snapshot.rootLost and S.ignoreSelectionId~=nil then main=S.snapshot.id end
+    return main,selected,first
+end
+local function DrawMap(changedOnly)
+    local layer=S.markers
+    if not layer or layer.psgDisabled then return end
+    local started=false
+    if S.Perf then started=S.Perf.Now() end
+    local ok,err=D.Pcall(function()
+        local army=GetFocusArmy()
+        local mine=S.dataArmy==army
+        local main,selected,unit=MapSelection(army)
+        local signature=tostring(army)..'/'..tostring(S.mapMode)..'/'..tostring(main)..'/'..tostring(selected)
+        if changedOnly and signature==S.mapSignature then return end
+        S.mapSignature=signature
+        if S.mapMode=='always' then main=S.snapshot.id end
+        -- FAF shows its own icon on the last order of a selected factory.
+        local native=nil
+        if unit then
+            D.Pcall(function()
+                local queue=unit:GetCommandQueue()
+                native=queue[table.getn(queue)].position
+            end)
+        end
+        layer:Update(S.MapModule.Scene({mode=S.mapMode,army=army,main=mine and main or nil,selected=mine and selected,native=native,
+            snapshot=mine and S.snapshot or {},groups=mine and S.groups or {},allies=S.allyRallies}),army)
+    end)
+    if S.Perf and started then S.Perf.Add('markers',S.Perf.Since(started)) end
+    if not ok then
+        layer.psgDisabled=true; D.Pcall(layer.Clear,layer)
+        WARN('[PSG_PLAYTEST_UI] markers_disabled: '..tostring(err))
+    end
+end
+-- Rally points of the allies are already in the payload: every army publishes its own.
+-- Enemies and observers get nothing: IsAlly is asked for the army of this player.
+local function AllyRallies(payload,army)
+    local out={}
+    if type(army)=='number' and army>=1 and payload.armies then
+        local colours={}
+        D.Pcall(function() colours=GetArmiesTable().armiesTable end)
+        for other,data in pairs(payload.armies) do
+            local ok,ally=D.Pcall(function() return other~=army and IsAlly(army,other) end)
+            if ok and ally then
+                for _,g in ipairs(data.groups or {}) do
+                    if g.rally then
+                        table.insert(out,{army=other,position=g.rally,color=type(colours[other])=='table' and colours[other].color})
+                    end
+                end
+            end
+        end
+    end
+    S.allyRallies=out
+end
 function Update(payload)
     if not S.panel or not payload then return end
     local myArmy=GetFocusArmy()
+    AllyRallies(payload,myArmy)
     local data
     if payload.armies then
         data=payload.armies[myArmy]
     elseif payload.army==myArmy then
         data=payload
     end
-    if not data then return end
+    if not data then DrawMap(); return end
     -- v107: sync-handler cost, including replies, Render, markers and counters.
     local started=false
     if S.Perf then started=S.Perf.Now(); S.Perf.Count('sync') end
     local opened=CommandAnswers(data.acks)
     ApplyData(data, myArmy)
+    S.dataArmy=myArmy; S.factoryGroup={}
+    for _,g in ipairs(S.groups) do
+        local root=EntityNumber(g.rootEntityId)
+        if root and not g.rootLost then S.factoryGroup[root]=g.id end
+        for _,f in ipairs(g.factories or {}) do
+            local id=EntityNumber(f.entityId)
+            if id then S.factoryGroup[id]=g.id end
+        end
+    end
+    DrawMap()
     -- Answered, but another command of the same tick may have replaced the common message.
     if opened~=nil and S.openingGroup==opened then S.openingGroup=false end
     if S.Perf and started then S.Perf.Add('apply',S.Perf.Since(started)) end
@@ -758,7 +837,8 @@ function Create(metadata)
     S.UI=import('/lua/ui/uiutil.lua'); S.Layout=import('/lua/maui/layouthelpers.lua')
     S.Group=import('/lua/maui/group.lua').Group; S.Bitmap=import('/lua/maui/bitmap.lua').Bitmap
     S.Dragger=import('/lua/maui/dragger.lua').Dragger
-    S.markers=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers().New(S.UI,S.L,S.language)
+    S.MapModule=import(metadata.location .. '/lua/map_markers.lua').GetMapMarkers()
+    S.markers=S.MapModule.New(S.UI,S.L,S.language,S.Perf); S.mapMode=S.MapModule.ReadMode()
     S.counters=import(metadata.location .. '/lua/factory_counters.lua').GetFactoryCounters().New(S.UI)
     local frame=GetFrame(0); local depth=math.min(frame:GetTopmostDepth()+10,90)
     local function Size(c,w,h) S.Layout.SetDimensions(c,w,h) end
@@ -1007,6 +1087,12 @@ function Create(metadata)
         S.Render()
     end)
     S.groupPage=Text(page,'',116,222,11)
+    -- Only this player's screen: the mode is kept in the profile and never sent to the sim.
+    S.mapButton=Button(page,'map_mode',226,216,110,function()
+        S.mapMode=S.MapModule.NextMode(S.mapMode); S.MapModule.SaveMode(S.mapMode)
+        S.mapButton.label:SetText(T('map_mode_'..S.mapMode)); S.notice:SetText(T('map_mode_hint_'..S.mapMode)); DrawMap()
+    end)
+    S.mapButton.label:SetText(T('map_mode_'..S.mapMode)); S.mapButton.label:SetFont(S.UI.bodyFont,11)
     Button(page,'add_group',4,250,332,function()
         if S.dirty then S.notice:SetText(T('dirty')); return end
         Send('configure')
@@ -1992,6 +2078,7 @@ function Create(metadata)
             if id~=S.ignoreSelectionId then S.ignoreSelectionId=nil; if id then Send('focus') end end
         end
         if id~=lastVisualSelection then lastVisualSelection=id; S.Render() end
+        DrawMap(true)
         if S.Perf and frameStart then S.Perf.Add('onframe',S.Perf.Since(frameStart)) end
     end
     visibility:SetNeedsFrameUpdate(true)

@@ -447,6 +447,8 @@ local TUNING={
     -- turn costs 0.08 ms (production) and 0.04 ms (discovery) of the 20-25 ms the whole
     -- pass takes with 20 groups (docs/playtests/logs/28312040, [PSG_PERF] sim).
     TOUCHED_PER_PASS=3,
+    -- v131, map: how many places of the open group the panel gets, five numbers each.
+    MAP_PLACES=60,
     HINT_KEEP_TICKS=30,HINT_FACTORIES=16,
     -- v129: rare events that decide the fate of a squad. They keep a log
     -- budget of their own: in game_28310352 the group spent its 1000 lines on
@@ -5560,6 +5562,50 @@ function Methods:Metrics(g)
     metrics.reason=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or not g.rally and 'no_rally' or size(g.template)==0 and 'step_template' or size(self:Route(g))==0 and 'no_route' or metrics.ready<metrics.total and 'waiting_units' or 'dispatch_ready'
     return metrics
 end
+-- v131, map. Places of the squad as one flat list: x, y, z, width, state for each place;
+-- state 0 is free, 1 has a unit on its way, 2 has the unit standing on it. A flat list of
+-- numbers costs the Sync much less than a table per place. Places with no room of their own
+-- (forced) share the rally point and are not drawn.
+function Methods:MapPlaces(g)
+    local grid=g.grid
+    if not grid or grid.stale or not g.rally then return nil end
+    local out,n,hidden={},0,0
+    for _,s in ipairs(grid.slots) do
+        if s.forced then hidden=hidden+1
+        elseif n>=TUNING.MAP_PLACES then hidden=hidden+1
+        else
+            if s.mapX~=s.x or s.mapZ~=s.z then
+                local point=checkedPoint({s.x,0,s.z})
+                s.mapX=s.x; s.mapZ=s.z; s.mapY=point and point[2] or g.rally[2]
+            end
+            local e=s.entry
+            n=n+1
+            for _,value in ipairs({s.x,s.mapY,s.z,s.width,not e and 0 or e.staged==true and 2 or 1}) do
+                table.insert(out,value)
+            end
+        end
+    end
+    if hidden>0 and g.mapHidden~=hidden then
+        assemblyLog(g,'map_places','shown='..tostring(n)..' hidden='..tostring(hidden)..' limit='..tostring(TUNING.MAP_PLACES))
+    end
+    g.mapHidden=hidden
+    return n>0 and out or nil
+end
+-- Rally point and pick-up circle of a group row. The circle is centred on the rally. Its
+-- radius goes in steps of 3, otherwise every searching group would republish the whole
+-- payload each second; the panel moves smoothly between the steps.
+function Methods:MapRally(g,row)
+    if not g.rally then return row end
+    row.rally={g.rally[1],g.rally[2],g.rally[3]}
+    local scan=g.rallyScan
+    if scan and type(scan.radius)=='number' then
+        local step=3
+        row.circle=scan.status=='searching' and math.floor(scan.radius/step)*step or scan.radius
+        row.circle=math.max(RALLY_SCAN_BASE_RADIUS,row.circle)
+        row.search=scan.status
+    end
+    return row
+end
 function Methods:Snapshot(army,groupId)
     local g=self.current[army]
     if groupId~=nil then g=self:FindGroup(army,groupId,true) end
@@ -5594,6 +5640,7 @@ function Methods:Snapshot(army,groupId)
             for key,value in pairs(self:Metrics(g)) do tombstone[key]=value end
             tombstone.reason='step_awaiting'
             if g.rally then tombstone.rally={g.rally[1],g.rally[2],g.rally[3]} end
+            tombstone.places=self:MapPlaces(g)
             for _,r in ipairs(self:Route(g) or {}) do
                 table.insert(tombstone.route,{action=r.action,position={r.position[1],r.position[2],r.position[3]}})
             end
@@ -5653,6 +5700,7 @@ function Methods:Snapshot(army,groupId)
     for key,value in pairs(metrics) do out[key]=value end
     if g.enabled then
         if g.rally then out.rally={g.rally[1],g.rally[2],g.rally[3]} end
+        out.places=self:MapPlaces(g)
         for _,r in ipairs(self:Route(g)) do table.insert(out.route,{action=r.action,position={r.position[1],r.position[2],r.position[3]}}) end
     end
     out.queueDiff=false
@@ -5674,14 +5722,14 @@ function Methods:Groups(army)
         if g.army==army and g.enabled and not rootOK then
             local identity=g.rootIdentity or {}
             local awaiting=self:AwaitingInfo(g)
-            table.insert(out,{id=g.id,revision=g.revision,rootLost=true,status=awaiting and 'waiting' or 'fault',
+            table.insert(out,self:MapRally(g,{id=g.id,revision=g.revision,rootLost=true,status=awaiting and 'waiting' or 'fault',
                 awaiting=awaiting,completed=g.completed==true,
                 influenceMode=self:InfluenceMode(),influenceRevision=self.influenceRevision or 0,
                 reserveWaiting=self:InfluenceReserveWaiting(g),
                 rootCheckReason=rootReason,rootCheckDetail=rootDetail,
                 rootEntityId=identity.id or 0,rootBlueprintId=identity.blueprint or '',
                 rootTier=identity.tier or '?',factories={},assistants=0,
-                squads=size(g.pendingPlans or g.plans),sent=g.sent})
+                squads=size(g.pendingPlans or g.plans),sent=g.sent}))
         elseif g.army==army and g.enabled and rootOK then
             local factories={}
             for _,rec in ipairs(g.factories) do
@@ -5709,7 +5757,7 @@ function Methods:Groups(army)
                 -- so the UI does not receive a stale entry that crashes it.
             else
                 local hash = bp.CategoriesHash or {}
-                table.insert(out,{id=g.id,revision=g.revision,rootEntityId=eid,
+                table.insert(out,self:MapRally(g,{id=g.id,revision=g.revision,rootEntityId=eid,
                     influenceMode=self:InfluenceMode(),influenceRevision=self.influenceRevision or 0,
                     reserveCheckPending=g.reserveCheckPending==true,reserveWaiting=self:InfluenceReserveWaiting(g),
                     rootBlueprintId=bp.BlueprintId,factories=factories,
@@ -5721,7 +5769,7 @@ function Methods:Groups(army)
                 assistants=math.max(0,size(factories)-1),squads=size(g.pendingPlans or g.plans),
                 cycleList=g.cycleList~=false,completed=g.completed==true,
                 status=g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
-                planIndex=g.planIndex,planRepeat=g.planRepeat,sent=g.sent})
+                planIndex=g.planIndex,planRepeat=g.planRepeat,sent=g.sent}))
             end
         end
     end
