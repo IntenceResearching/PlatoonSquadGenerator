@@ -199,8 +199,9 @@ class V128Lua50Tests(unittest.TestCase):
         name = re.search(r'PSGChainDiagnostics\d+', (MOD128 / 'lua/runtime.lua').read_text(encoding='utf-8')).group(0)
         module = MOD128 / 'lua/succession.lua'  # v131
         succession = f'PSGSuccession131=assert(loadfile([[{module}]]))()' if module.exists() else ''
-        module = MOD128 / 'lua/composition.lua'  # v132
-        succession += f' PSGComposition132=assert(loadfile([[{module}]]))()' if module.exists() else ''
+        module = MOD128 / 'lua/composition.lua'  # v132+
+        version = re.search(r'rally-(\d+)', str(module)).group(1)
+        succession += f' PSGComposition{version}=assert(loadfile([[{module}]]))()' if module.exists() else ''
         result = self.run50(f"""
           {name}=assert(loadfile([[{MOD128}/lua/chain_diagnostics.lua]]))()
           L=assert(loadfile([[{MOD128}/lua/localization.lua]]))()
