@@ -75,43 +75,47 @@ local tickStarted=false
 -- window. v107 skips an identical payload and only refreshes it on a heartbeat,
 -- which keeps the payload younger than UI_ROUTE_STALE_TICKS (120) in the UI.
 local PUBLISH_HEARTBEAT=30
-local publishSignature=nil
+local published=nil
 local publishTick=nil
+-- How long an answer stays in the payload. The panel reads every Sync; the copies only
+-- cover several requests answered in one tick, and each one carries a whole snapshot.
+local REPLY_KEEP_TICKS=50
+local ACK_MAX=16
 -- Payload fields that only carry a sim tick for UI staleness. They change on
 -- every publish and must not count as a content change, or the skip below
--- could never trigger.
--- `replies` is also skipped: it only grows when a request forces a publish, so
--- it cannot be the sole difference between two otherwise identical payloads.
-local VOLATILE_FIELDS={tick=true,replyTick=true,replies=true}
-local function signatureOf(value,depth,parts)
-    local kind=type(value)
-    if kind=='nil' then table.insert(parts,'z'); return
-    elseif kind=='boolean' then table.insert(parts,value and 't' or 'f'); return
-    elseif kind=='number' or kind=='string' then table.insert(parts,tostring(value)); return
-    elseif kind~='table' then table.insert(parts,kind); return end
-    if depth>=4 then table.insert(parts,'{...}'); return end
-    local keys={}
-    for key in pairs(value) do
-        if not VOLATILE_FIELDS[key] then table.insert(keys,{key=key,text=tostring(key)}) end
+-- could never trigger. An answer to a request forces its own publish.
+-- v131: waitTicks grew every pass while a squad was gathering and republished the whole
+-- payload each time (28312040: 341 publishes to 69 skips), and no reader uses it.
+local VOLATILE_FIELDS={tick=true,replyTick=true,replies=true,acks=true,message=true,requestId=true,
+    waitTicks=true,observedTick=true,receivedTick=true,lastTick=true}
+-- v131: compare with the payload published last. The text signature used before stopped at
+-- the fourth level, so the production status and every field of a group row waited for the
+-- heartbeat; at full depth it would sort and concatenate all of it each pass. This walk
+-- allocates nothing and stops at the first difference.
+local function SamePayload(a,b)
+    if type(a)~='table' or type(b)~='table' then return a==b end
+    for key,value in pairs(a) do
+        if not VOLATILE_FIELDS[key] and not SamePayload(value,b[key]) then return false end
     end
-    table.sort(keys,function(a,b) if a.text==b.text then return tostring(a.key)<tostring(b.key) end return a.text<b.text end)
-    table.insert(parts,'{')
-    local i
-    for i=1,table.getn(keys) do
-        table.insert(parts,keys[i].text)
-        signatureOf(value[keys[i].key],depth+1,parts)
+    for key in pairs(b) do
+        if not VOLATILE_FIELDS[key] and a[key]==nil then return false end
     end
-    table.insert(parts,'}')
-end
-local function PublishSignature(armies)
-    local parts={}
-    local ok=D.Pcall(signatureOf,armies,0,parts)
-    if not ok then return nil end
-    return table.concat(parts,'|')
+    return true
 end
 local function Authorized(source)
     if type(source)~='number' or not ArmyBrains or not ArmyBrains[source] then return false end
     return ArmyBrains[source].Human==true
+end
+-- v131: one short answer per command of the panel, so that every button knows its own.
+local function RecentAcks(entry,tick)
+    local list={}
+    for _,ack in ipairs(entry.acks or {}) do
+        if ack.at<=tick and tick-ack.at<REPLY_KEEP_TICKS then table.insert(list,ack) end
+    end
+    entry.acks=list
+    local out={}
+    for _,ack in ipairs(list) do table.insert(out,{id=ack.id,message=ack.message}) end
+    return out
 end
 local lastStatusWarning=false
 local function Publish()
@@ -133,21 +137,23 @@ local function Publish()
             Perf.Add('payload',Perf.Since(started))
             if ok then
                 local replies={}
-                for _,r in ipairs(entry.saveReplies) do table.insert(replies,r) end
+                for _,r in ipairs(entry.saveReplies) do
+                    if r.at<=tick and tick-r.at<REPLY_KEEP_TICKS then table.insert(replies,r) end
+                end
                 local requestId=entry.requestId
                 if requestId then
                     if table.getn(replies)>=8 then table.remove(replies,1) end
                     table.insert(replies,{army=army,snapshot=snapshot,counters=counters,
-                        groups=groups,message=entry.message,requestId=requestId})
+                        groups=groups,message=entry.message,requestId=requestId,at=tick})
                 end
                 entry.saveReplies=replies
                 armies[army]={army=army,snapshot=snapshot,counters=counters,
                     groups=groups,message=entry.message,requestId=requestId,
-                    replies=replies,replyTick=tick}
+                    replies=replies,replyTick=tick,acks=RecentAcks(entry,tick)}
                 entry.message=nil; entry.requestId=nil; entry.groupId=nil
                 lastStatusWarning=false
             else
-                armies[army]={army=army,message={key='status_unavailable',args={}}}
+                armies[army]={army=army,message={key='status_unavailable',args={}},acks=RecentAcks(entry,tick)}
                 if not lastStatusWarning or GetGameTick()-lastStatusWarning>=100 then
                     WARN('[PSG_PLAYTEST] status_failed: ' .. tostring(snapshot)); lastStatusWarning=GetGameTick()
                 end
@@ -155,18 +161,17 @@ local function Publish()
         end
     end
     local payload={armies=armies,tick=tick}
-    -- The signature walk is measured too: if it ever costs more than the Sync it
-    -- avoids, the perf log will show it instead of hiding the regression.
-    local signatureStart=Perf.Now()
-    local signature=PublishSignature(payload)
-    Perf.Add('signature',Perf.Since(signatureStart))
-    local unchanged=signature~=nil and signature==publishSignature
-    local heartbeat=not publishTick or tick-publishTick>=PUBLISH_HEARTBEAT
-    if unchanged and not forced and not heartbeat then
+    -- Measured under its old name: if it ever costs more than the Sync it avoids,
+    -- the perf log will show it instead of hiding the regression.
+    local compareStart=Perf.Now()
+    local compared,same=D.Pcall(SamePayload,armies,published)
+    Perf.Add('signature',Perf.Since(compareStart))
+    local heartbeat=not publishTick or tick<publishTick or tick-publishTick>=PUBLISH_HEARTBEAT
+    if compared and same and not forced and not heartbeat then
         Perf.Count('publish_skip')
         return
     end
-    if signature~=nil then publishSignature=signature end
+    published=armies
     publishTick=tick
     Perf.Count('publish')
     Sync.SquadAssemblyPlaytest=payload
@@ -243,6 +248,11 @@ function Request(Runtime, source, action, units, point, data)
     if action=='order_hint' or action=='native_route_observe' then
         Perf.Count(action=='order_hint' and 'hint' or 'observe')
         return
+    end
+    if type(data)=='table' and type(data.ackId)=='number' then
+        entry.acks=entry.acks or {}
+        if table.getn(entry.acks)>=ACK_MAX then table.remove(entry.acks,1) end
+        table.insert(entry.acks,{id=data.ackId,message=message,at=GetGameTick()})
     end
     entry.message=message
     entry.requestId=type(data)=='table' and data.requestId or nil

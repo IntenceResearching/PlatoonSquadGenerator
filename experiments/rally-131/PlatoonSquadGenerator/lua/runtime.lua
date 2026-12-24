@@ -443,6 +443,11 @@ local TUNING={
     CANDIDATE_BLOCK_TIMEOUT=300,  -- ticks: 30 s of game time at normal speed
     -- v131: how long the answer "this factory builds that unit" is kept (10 s).
     BUILD_CACHE_TICKS=100,
+    -- v131: groups with a change served per pass besides the one whose turn it is. One
+    -- turn costs 0.08 ms (production) and 0.04 ms (discovery) of the 20-25 ms the whole
+    -- pass takes with 20 groups (docs/playtests/logs/28312040, [PSG_PERF] sim).
+    TOUCHED_PER_PASS=3,
+    HINT_KEEP_TICKS=30,HINT_FACTORIES=16,
     -- v129: rare events that decide the fate of a squad. They keep a log
     -- budget of their own: in game_28310352 the group spent its 1000 lines on
     -- approach_wait by t9689 and the release at t14060 left no reason.
@@ -4017,6 +4022,7 @@ function Methods:RecordNativeRepeat(g,value)
     if previous~=value then
         assemblyLog(g,'repeat_observed','source=ui value='..tostring(value)
             ..' previous='..tostring(previous))
+        self:Touch(g)
     end
     return true
 end
@@ -4893,6 +4899,73 @@ function Methods:OrderHint(army,ids)
     TUNING.ChainDiagnostics.Pcall(function() LOG('[PSG_ASSEMBLY] tick='..tostring(GetGameTick())..' army='..tostring(army)..' event=dispatch_hint marked='..tostring(marked)) end)
 end
 
+-- v131: a group with a change is served in the next pass, not when its turn comes: with 12
+-- groups that was 12 seconds later. The whole pass does not run more often.
+function Methods:Touch(g)
+    if g then g.productionTouched=true; g.discoveryTouched=true end
+end
+-- What the groups are compared by: a finished or lost unit, a departed squad, a player's
+-- change, a new or lost helper. Production has its own block that callbacks can set.
+function Methods:NoticeChanges()
+    for _,g in ipairs(self.groups) do
+        local p=g.production
+        local units,blocked=size(g.units),p and p.blocked or nil
+        if g.seenRevision~=g.revision or g.seenSent~=g.sent or g.seenUnits~=units
+            or g.seenPaused~=g.paused or g.seenBlocked~=blocked then
+            g.seenRevision=g.revision; g.seenSent=g.sent; g.seenUnits=units
+            g.seenPaused=g.paused; g.seenBlocked=blocked
+            self:Touch(g)
+        end
+    end
+end
+-- The player has just given an order to these factories. The order itself is carried out
+-- after the hint, so the pass looks at them, not the callback.
+function Methods:HintFactories(army,units)
+    local list={}
+    for _,u in ipairs(units) do
+        if size(list)>=TUNING.HINT_FACTORIES then break end
+        if own(u,army) and factory(u) then table.insert(list,u) end
+    end
+    if size(list)>0 then self.hinted={at=GetGameTick(),list=list} end
+end
+function Methods:FollowHints()
+    local hinted=self.hinted
+    if not hinted then return end
+    local tick=GetGameTick()
+    if tick<hinted.at or tick-hinted.at>TUNING.HINT_KEEP_TICKS then self.hinted=nil; return end
+    for _,f in ipairs(hinted.list) do
+        if not self:FactoryGone(f) and callable(f.GetGuardedUnit) then
+            local target=f:GetGuardedUnit()
+            local rec,prior=target and self.bindings[target],self.bindings[f]
+            if rec and not rec.retired and rawequal(rec.group.root,target)
+                and not (prior and not prior.retired and rawequal(prior.group,rec.group)) then
+                rec.group.discoveryTouched=true
+            end
+        end
+    end
+end
+-- Serve the group whose turn it is and, in their own turn, up to TOUCHED_PER_PASS groups
+-- with a change. No group is served twice in one pass.
+function Methods:ServeGroups(kind,eligible,serve)
+    local n,cursor,flag=size(self.groups),kind..'Cursor',kind..'Touched'
+    local turn=nil
+    for _=1,n do
+        self[cursor]=math.mod(self[cursor] or 0,n)+1
+        local g=self.groups[self[cursor]]
+        if eligible(g) then turn=g; g[flag]=nil; serve(g); break end
+    end
+    local from,extra=self[kind..'TouchedCursor'] or 0,0
+    for step=1,n do
+        if extra>=TUNING.TOUCHED_PER_PASS then break end
+        local i=math.mod(from+step-1,n)+1
+        local g=self.groups[i]
+        if g and g[flag] and not rawequal(g,turn) and eligible(g) then
+            g[flag]=nil; self[kind..'TouchedCursor']=i; extra=extra+1; serve(g)
+        end
+    end
+    return extra
+end
+
 local PERF_NOOP={Add=function() end,Count=function() end,Now=function() return nil end,Since=function() return nil end}
 function Methods:Tick()
     -- v107: section timings. P is the shared TUNING upvalue, so this adds no
@@ -4941,30 +5014,27 @@ function Methods:Tick()
     self.stageGroupCursor=math.mod((self.stageGroupCursor or 0)+1,math.max(1,size(self.groups)))
     P.Add('stage',P.Since(stageStart))
     local discoveryStart=P.Now()
-    for _=1,size(self.groups) do
-        self.discoveryCursor=math.mod(self.discoveryCursor or 0,size(self.groups))+1
-        local g=self.groups[self.discoveryCursor]
-        if g.enabled and not g.fault then
-            local ok=TUNING.ChainDiagnostics.Pcall(function() self:DiscoverHelpers(g) end)
-            if not ok then
-                g.discoveryStatus='unavailable'; g.guardSnapshot=nil; g.guardCursor=nil
-                if g.production and g.production.enabled then g.production.blocked='guard_unknown' end
-            end
-            break
+    local okHint,errHint=TUNING.ChainDiagnostics.Pcall(function() self:FollowHints() end)
+    if not okHint then self.hinted=nil; WARN('[PSG_ASSEMBLY] hint_follow_failed: ' .. tostring(errHint)) end
+    self:NoticeChanges()
+    local extra=self:ServeGroups('discovery',function(g) return g.enabled and not g.fault end,function(g)
+        local before=g.discoveryStatus
+        local ok=TUNING.ChainDiagnostics.Pcall(function() self:DiscoverHelpers(g) end)
+        if not ok then
+            g.discoveryStatus='unavailable'; g.guardSnapshot=nil; g.guardCursor=nil
+            if g.production and g.production.enabled then g.production.blocked='guard_unknown' end
         end
-    end
-    P.Add('discovery',P.Since(discoveryStart))
+        -- More guards than one turn looks at: go on in the next pass.
+        if g.discoveryStatus=='scanning' then g.discoveryTouched=true
+        elseif g.discoveryStatus~=before then g.productionTouched=true end
+    end)
+    P.Add('discovery',P.Since(discoveryStart)); P.Count('discovery_extra',extra)
     local productionStart=P.Now()
-    for _=1,size(self.groups) do
-        self.productionCursor=math.mod(self.productionCursor or 0,size(self.groups))+1
-        local g=self.groups[self.productionCursor]
-        if g.production and g.production.enabled then
-            local ok=TUNING.ChainDiagnostics.Pcall(function() self:ProductionTick(g) end)
-            if not ok then g.production.blocked='unknown_result'; g.production.status='unknown_result' end
-            break
-        end
-    end
-    P.Add('production',P.Since(productionStart))
+    extra=self:ServeGroups('production',function(g) return g.production and g.production.enabled end,function(g)
+        local ok=TUNING.ChainDiagnostics.Pcall(function() self:ProductionTick(g) end)
+        if not ok then g.production.blocked='unknown_result'; g.production.status='unknown_result' end
+    end)
+    P.Add('production',P.Since(productionStart)); P.Count('production_extra',extra)
     P.Add('tick_total',P.Since(tickStart))
 end
 -- Explicit group addressing prevents delayed UI operations hitting current[army].
@@ -5132,6 +5202,7 @@ function Methods:Action(army, action, units, point, data)
     if type(data)~='table' then return Msg('invalid_plan') end
     if action=='order_hint' then
         self:OrderHint(army,data.ids)
+        self:HintFactories(army,units)
         return nil
     end
     if action=='influence_cycle' or action=='influence_set' then
@@ -5157,6 +5228,8 @@ function Methods:Action(army, action, units, point, data)
             assemblyLog(addressed,'draft_rebased','from='..tostring(data.expectedRevision)..' to='..tostring(addressed.revision))
         end
     end
+    -- The answer to a click must not wait for the group's turn either.
+    if action~='native_route_observe' then self:Touch(addressed or self.current[army]) end
     if action=='assign_root' then
         if not addressed then return Msg('group_unavailable') end
         return self:AssignRoot(addressed,size(units)==1 and units[1] or nil)

@@ -290,10 +290,9 @@ class CatalogueTests(unittest.TestCase):
 class PublishTests(unittest.TestCase):
     """The panel learns about a change within one service window (10 ticks).
 
-    Not from the game logs: found by reading `service.lua`. `signatureOf` stops at depth 4,
-    so `snapshot.production.*` and every field of a group row are compared as `{...}`. A
-    change there waits for the 30-tick heartbeat, although the build was meant to publish
-    content changes at once (`test_v108_perf.py`).
+    Not from the game logs: found by reading `service.lua` of v130. Its `signatureOf` stopped
+    at depth 4, so `snapshot.production.*` and every field of a group row waited for the
+    30-tick heartbeat. v131 compares the whole payload.
     """
 
     def published_after(self, change):
@@ -322,11 +321,9 @@ class PublishTests(unittest.TestCase):
     def test_control_top_level_field(self):
         self.assertEqual(self.published_after('open.paused=not open.paused'), 10)
 
-    @unittest.expectedFailure
     def test_production_status_of_the_open_group(self):
         self.assertEqual(self.published_after("open.production.blocked='unknown_result'"), 10)
 
-    @unittest.expectedFailure
     def test_row_of_another_group(self):
         self.assertEqual(self.published_after('closed.sent=closed.sent+1'), 10)
 

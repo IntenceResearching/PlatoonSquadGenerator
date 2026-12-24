@@ -811,6 +811,8 @@ local successionText={
         plan_not_buildable='Главный завод группы не строит: %s.',
         template_hidden='Скрыто шаблонов: %s, этот завод их не строит.',
         template_none_fits='Нет шаблонов, которые строит этот завод.',
+        command_waiting='Команда отправлена, ждём ответа игры.',command_name='команда',command_open='открыть группу',
+        command_timeout='Нет ответа игры за 5 секунд: «%s». Пауза или задержка сети; команда ещё может выполниться.',
         group_slot='Группа',group_assign='Назначить завод',group_remove='Удалить группу'},
     en={state_waiting='WAITS FOR FACTORY',step_awaiting='Waiting for the main factory.',power_waiting='Group waits for a factory',
         awaiting_choosing='Factory lost: choosing the new main one',
@@ -831,6 +833,8 @@ local successionText={
         plan_not_buildable='The main factory of the group cannot build: %s.',
         template_hidden='Hidden templates: %s, this factory cannot build them.',
         template_none_fits='No templates this factory can build.',
+        command_waiting='The command is sent, waiting for the game.',command_name='command',command_open='open the group',
+        command_timeout='No answer from the game in 5 seconds: "%s". Pause or network delay; the command may still run.',
         group_slot='Group',group_assign='Assign factory',group_remove='Remove group'}
 }
 for language,values in pairs(successionText) do for key,value in pairs(values) do L[language][key]=value end end

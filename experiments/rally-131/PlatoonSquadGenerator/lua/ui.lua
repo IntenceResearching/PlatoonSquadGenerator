@@ -23,7 +23,7 @@ local function callable(value)
     return t=='function' or t=='cfunction'
 end
 
-local S={Diagnostics=D,panel=false,armed=false,swallowed=false,Perf=false,
+local S={Diagnostics=D,commands={},panel=false,armed=false,swallowed=false,Perf=false,
     buttonPos=false,
     snapshot={state='none',items={},route={},plans={},catalogue={}},
     draft={},dirty=false,draftGroup=false,planIndex=1,selectedBlueprint=false,
@@ -176,13 +176,32 @@ local function Send(action,point,extra)
         S.requestId=(S.requestId or 0)+1; args.requestId=S.requestId
         S.pendingSave={id=S.requestId,version=S.editVersion or 0,group=S.draftGroup}; S.saveWait=0
     end
-    if action=='production_enable' or action=='production_disable' or action=='power' then S.togglePending=action; S.toggleWait=0 end
+    -- v131: the button that was pressed waits for the answer to this very command. The
+    -- selection follow-up (`focus`) has no button and nobody waits for it.
+    local source,command=S.clickSource,nil
+    if action~='focus' then
+        if source and source.psgWaitId and source.psgWaitGroup==args.groupId and not args.requestId then
+            S.notice:SetText(T('command_waiting')); return
+        end
+        S.ackId=(S.ackId or 0)+1; args.ackId=S.ackId
+        command={id=S.ackId,action=action,source=source,group=args.groupId,wait=0}
+    end
+    if action=='production_enable' or action=='production_disable' or action=='power' then
+        S.togglePending=action; S.toggleWait=0; S.toggleAckId=args.ackId
+    end
     if action~='focus' then S.armed=false end
     LOG('[PSG_PLAYTEST_UI] send action=' .. action .. ' group=' .. tostring(args.groupId) .. ' draft=' .. tostring(S.draftGroup) .. ' selected=' .. tostring(args.editorEntityId) .. ' request=' .. tostring(args.requestId))
     local ok,err=D.Pcall(SimCallback,{Func='SquadAssemblyPlaytest',Args=args},true)
     if not ok then
         S.pendingSave=false; S.togglePending=false
         S.influencePending=false; S.influenceRequestId=nil; error(err)
+    end
+    if command then
+        table.insert(S.commands,command)
+        if source then
+            source.psgWaitId=command.id; source.psgWaitGroup=args.groupId
+            S.Diagnostics.Pcall(S.ShowWaiting,source,1)
+        end
     end
 end
 local function Name(bp)
@@ -300,6 +319,48 @@ local function ShowTab(name)
     S.confirmClearGroup=false; S.confirmIdleRetryGroup=false
     if S.Tooltip then S.Tooltip.DestroyMouseoverDisplay() end
     S.Render()
+end
+-- v131: a command is answered by its id or gives up after COMMAND_TIMEOUT seconds of real
+-- time. Until then its button is dimmed with a shrinking bar and does not send it again.
+local COMMAND_TIMEOUT=5
+local function EndCommand(index)
+    local command=table.remove(S.commands,index)
+    local source=command.source
+    if source and source.psgWaitId==command.id then
+        source.psgWaitId=nil; source.psgWaitGroup=nil
+        S.Diagnostics.Pcall(S.ShowWaiting,source,nil)
+    end
+    if S.toggleAckId==command.id then S.togglePending=false; S.toggleAckId=nil end
+    return command
+end
+local function CommandAnswers(acks)
+    local opened=nil
+    for _,ack in ipairs(acks or {}) do
+        for i=table.getn(S.commands),1,-1 do
+            if S.commands[i].id==ack.id then
+                local command=EndCommand(i)
+                if command.action=='group_open' then opened=command.group end
+            end
+        end
+    end
+    return opened
+end
+local function CommandFrame(delta)
+    for i=table.getn(S.commands),1,-1 do
+        local command=S.commands[i]
+        command.wait=command.wait+delta
+        if command.wait>=COMMAND_TIMEOUT then
+            EndCommand(i)
+            local source=command.source
+            WARN('[PSG_PLAYTEST_UI] command_timeout action='..tostring(command.action)..' id='..tostring(command.id))
+            -- A save says it itself: the draft is still in the editor.
+            if command.action~='plans_save' and command.action~='plans_delete' then
+                S.notice:SetText(T('command_timeout',{source and source.psgName and T(source.psgName) or T('command_name')}))
+            end
+        elseif command.source and command.source.psgWaitId==command.id then
+            S.Diagnostics.Pcall(S.ShowWaiting,command.source,1-command.wait/COMMAND_TIMEOUT)
+        end
+    end
 end
 local function Arm(action)
     S.armed=action; S.notice:SetText(T('pick',{T(action)}))
@@ -436,7 +497,10 @@ function Update(payload)
     -- v107: sync-handler cost, including replies, Render, markers and counters.
     local started=false
     if S.Perf then started=S.Perf.Now(); S.Perf.Count('sync') end
+    local opened=CommandAnswers(data.acks)
     ApplyData(data, myArmy)
+    -- Answered, but another command of the same tick may have replaced the common message.
+    if opened~=nil and S.openingGroup==opened then S.openingGroup=false end
     if S.Perf and started then S.Perf.Add('apply',S.Perf.Since(started)) end
 end
 -- v103: the local player's order to selected units is reported to the sim as a
@@ -716,6 +780,7 @@ function Create(metadata)
         local c=S.UI.CreateButtonWithDropshadow(parent,'/BUTTON/medium/',T(key))
         Size(c,w or 160,28); Place(c,parent,x,y); c.Depth:Set(depth+4)
         c:EnableHitTest(); c:UseAlphaHitTest(false)
+        c.psgName=key; c.psgWidth=w or 160; c.psgHeight=28
         c.psgFaces={normal=c.mNormal,active=c.mActive,highlight=c.mHighlight,disabled=c.mDisabled}
         local action=type(fn)=='function' and S.Diagnostics.Wrap('ui.Button.'..tostring(key),fn) or fn
         c.OnClick=S.Diagnostics.Wrap('ui.Button.'..tostring(key)..'.dispatch',function(self,modifiers)
@@ -726,21 +791,37 @@ function Create(metadata)
                 if self.psgLastClick and now-self.psgLastClick<0.4 then return end
                 self.psgLastClick=now
             end
+            S.clickSource=self
             local ok,err=S.Diagnostics.Pcall(action,modifiers)
+            S.clickSource=nil
             if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] click_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
         end)
         Help(c,key)
         return c
     end
+    -- `share` is the part of the waiting time that is left; nil ends the waiting. The bar is
+    -- destroyed, not hidden: Render hides and shows a whole row with everything in it.
+    S.ShowWaiting=function(c,share)
+        if share and not c.psgWaitBar then
+            local bar=S.Bitmap(c); bar:SetSolidColor('ffe3bf68'); bar:DisableHitTest()
+            Size(bar,c.psgWidth-6,3); Place(bar,c,3,c.psgHeight-5); bar.Depth:Set(depth+9)
+            c.psgWaitBar=bar
+        end
+        if share then S.Layout.SetWidth(c.psgWaitBar,math.max(2,math.floor((c.psgWidth-6)*share)))
+        elseif c.psgWaitBar then c.psgWaitBar:Destroy(); c.psgWaitBar=nil end
+        if callable(c.SetAlpha) then c:SetAlpha(share and 0.6 or 1,true) end
+    end
     -- List rows are flat hit areas, not skinned medium command buttons. Keep
     -- text ABOVE the background; the v19 factory captions were below it.
     local function FlatRow(parent,key,x,y,w,h,fn)
         local c=S.Bitmap(parent); Size(c,w,h); Place(c,parent,x,y); c.Depth:Set(depth+4)
-        c.psgRowKey=key; c:SetSolidColor('ff182632'); c:EnableHitTest(); c:UseAlphaHitTest(false)
+        c.psgRowKey=key; c.psgWidth=w; c.psgHeight=h; c:SetSolidColor('ff182632'); c:EnableHitTest(); c:UseAlphaHitTest(false)
         local action=type(fn)=='function' and S.Diagnostics.Wrap('ui.FlatRow.'..tostring(key),fn) or fn
         c.OnClick=S.Diagnostics.Wrap('ui.FlatRow.'..tostring(key)..'.dispatch',function()
             if c.psgHidden then return end
+            S.clickSource=c
             local ok,err=S.Diagnostics.Pcall(action)
+            S.clickSource=nil
             if not ok then S.openingGroup=false; WARN('[PSG_PLAYTEST_UI] row_failed ' .. key .. ': ' .. tostring(err)); S.notice:SetText(T('click_error',{T(key)})) end
         end)
         c.HandleEvent=S.Diagnostics.Wrap('ui.FlatRow.'..tostring(key)..'.event',function(self,event)
@@ -884,6 +965,7 @@ function Create(metadata)
     local function GroupCell(index)
         local cell={}
         cell.button=FlatRow(page,'group_slot_' .. index,4,4+(index-1)*35,332,33,function() S.OpenGroup(cell.group) end)
+        cell.button.psgName='command_open'
         cell.button.psgWheel=function(rotation)
             S.groupOffset=math.max(0,math.min(math.max(0,math.floor((table.getn(S.groups)-1)/S.groupSlots)*S.groupSlots),S.groupOffset+(rotation<0 and 1 or -1))); S.Render()
         end
@@ -908,6 +990,7 @@ function Create(metadata)
         end)
         for name,button in pairs({row_assign=cell.assign,row_remove=cell.remove}) do
             button.Depth:Set(depth+7); button:SetSolidColor(name=='row_remove' and 'ff5a2a2a' or 'ff1f4a5a')
+            button.psgName=name
             button.label=RowText(button,T(name),3,1,68,10); button.label.Depth:Set(depth+8)
             Help(button,name)
         end
@@ -1829,7 +1912,6 @@ function Create(metadata)
             S.influenceWait=(S.influenceWait or 0)+(delta or 0)
             if S.influenceWait>=5 then
                 S.influencePending=false; S.influenceRequestId=nil
-                S.notice:SetText(T('group_unavailable'))
             end
         end
         if S.pendingSave then
@@ -1892,10 +1974,11 @@ function Create(metadata)
                 if not ok and S.nativeRouteStatus then S.nativeRouteStatus:SetText(T('native_route_status',{T('native_route_unavailable')})) end
             end
         end
+        CommandFrame(delta or 0)
         S.diagCooldown=math.max(0,(S.diagCooldown or 0)-(delta or 0))
         if S.openingGroup then
             S.openWait=(S.openWait or 0)+(delta or 0)
-            if S.openWait>=5 then S.openingGroup=false; S.notice:SetText(T('group_unavailable')) end
+            if S.openWait>=5 then S.openingGroup=false end
         end
         elapsed=elapsed+(delta or 0); if elapsed<.3 then
             if S.Perf and frameStart then S.Perf.Add('onframe',S.Perf.Since(frameStart)) end
@@ -1936,7 +2019,7 @@ function Create(metadata)
             view.HandleEvent=S.Diagnostics.Wrap('ui.worldview.'..tostring(view._cameraName or 'main'),view.HandleEvent)
         end
     end
-    S.panel.OnDestroy=function() S.pendingSave=false; S.openingGroup=false; S.influencePending=false; S.influenceRequestId=nil; S.Tooltip.DestroyMouseoverDisplay(); S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
+    S.panel.OnDestroy=function() S.commands={}; S.togglePending=false; S.pendingSave=false; S.openingGroup=false; S.influencePending=false; S.influenceRequestId=nil; S.Tooltip.DestroyMouseoverDisplay(); S.markers:Clear(); S.counters:Clear(); S.panel=false; S.armed=false end
     S.OpenGroup=S.Diagnostics.Wrap('ui.OpenGroup',S.OpenGroup)
     S.RemoveGroup=S.Diagnostics.Wrap('ui.RemoveGroup',S.RemoveGroup)
     S.ClearSquads=S.Diagnostics.Wrap('ui.ClearSquads',S.ClearSquads)

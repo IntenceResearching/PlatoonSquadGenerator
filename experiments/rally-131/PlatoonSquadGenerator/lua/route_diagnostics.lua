@@ -20,7 +20,16 @@ function D.CaptureFactory(snapshot,army,resolve)
     -- Use snapshot.tick (the sim tick from the last sim→UI sync). It can be
     -- stale by the sync delay, so ObserveNativeRoute accepts it within a wide
     -- window (UI_ROUTE_STALE_TICKS = 120) instead of the old 30-tick window.
+    -- v131: the sim accepts a sample only if its tick is newer than the last one, and an
+    -- unchanged snapshot now comes every 30 ticks. GameTick() is the UI's own clock of the
+    -- simulation (FAF engine/User.lua:318); the snapshot remains the fallback.
     local observedTick=snapshot.tick or 0
+    local clock=rawget(_G,'GameTick')
+    if clock then
+        local okClock,now=pcall(clock)
+        if okClock and type(now)=='number' and now==math.floor(now) and now>observedTick
+            and now-observedTick<=600 then observedTick=now end
+    end
     local out={entityId=snapshot.entityId,observedTick=observedTick,status='unavailable',commands={}}
     -- v121: failure context for the bounded WARN below. nil = normal outcome
     -- (no entity, no queue, build-only queue) -- those warrant no noise.
