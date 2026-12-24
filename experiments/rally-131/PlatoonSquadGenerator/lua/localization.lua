@@ -628,7 +628,7 @@ local productionText={
         prod_build_cancelled='остановлено: отмена стройки',prod_unattributed_build='остановлено: постройка вне заявки',
         prod_build_lost='остановлено: потеря стройки',prod_group_fault='ошибка группы',prod_plan_changed='состав изменён; заказы остановлены',
         prod_api_unavailable='API недоступен',prod_queue_unknown='очередь неизвестна',prod_queue_budget='очередь превышает бюджет',
-        prod_blueprint_unavailable='тип юнита недоступен',
+        prod_blueprint_unavailable='завод сейчас не строит',
         tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики. Не меняет repeat, паузу или Guard. Выключение не отменяет поставленные заказы. Неизвестный результат блокирует повтор даже после очистки.'},
     en={production_toggle='Auto production',production_on='Auto production: ON',production_off='Auto production: OFF',
         production_started='Auto production enabled. Reconciling demand.',production_stopped='New orders stopped; native queue preserved.',
@@ -646,7 +646,7 @@ local productionText={
         prod_build_cancelled='stopped: build cancelled',prod_unattributed_build='stopped: unattributed build',
         prod_build_lost='stopped: active build lost',prod_group_fault='group fault',prod_plan_changed='plan changed; new orders stopped',
         prod_api_unavailable='API unavailable',prod_queue_unknown='queue unknown',prod_queue_budget='queue budget exceeded',
-        prod_blueprint_unavailable='blueprint unavailable',
+        prod_blueprint_unavailable='the factory cannot build now',
         tip_production_toggle='Order current squad deficits in an empty main-factory queue. Preserve repeat, pause and Guard. Disabling keeps native orders. Unknown requests remain locked even after clearing.'}}
 -- Experimental idle search diagnostics: do not confuse uncertainty with an
 -- empty, completed search. The detailed machine status is retained in Sync.
@@ -808,6 +808,9 @@ local successionText={
         assign_cannot_build='Этот завод не строит нужный юнит: %s.',
         factory_already_registered='Завод уже состоит в другой группе.',
         prod_awaiting_factory='ждём главный завод группы',
+        plan_not_buildable='Главный завод группы не строит: %s.',
+        template_hidden='Скрыто шаблонов: %s, этот завод их не строит.',
+        template_none_fits='Нет шаблонов, которые строит этот завод.',
         group_slot='Группа',group_assign='Назначить завод',group_remove='Удалить группу'},
     en={state_waiting='WAITS FOR FACTORY',step_awaiting='Waiting for the main factory.',power_waiting='Group waits for a factory',
         awaiting_choosing='Factory lost: choosing the new main one',
@@ -825,6 +828,9 @@ local successionText={
         assign_cannot_build='This factory cannot build a required unit: %s.',
         factory_already_registered='The factory already belongs to another group.',
         prod_awaiting_factory='waiting for the main factory',
+        plan_not_buildable='The main factory of the group cannot build: %s.',
+        template_hidden='Hidden templates: %s, this factory cannot build them.',
+        template_none_fits='No templates this factory can build.',
         group_slot='Group',group_assign='Assign factory',group_remove='Remove group'}
 }
 for language,values in pairs(successionText) do for key,value in pairs(values) do L[language][key]=value end end
@@ -842,7 +848,7 @@ function L.Message(message,language)
     local args={}
     for i,v in ipairs(message.args or {}) do args[i]=v end
     if message.key=='fault' then args[1]=L.Text(args[1],nil,language) end
-    if message.key=='assign_cannot_build' and rawget(_G,'__blueprints') then
+    if (message.key=='assign_cannot_build' or message.key=='plan_not_buildable') and rawget(_G,'__blueprints') then
         local bp=__blueprints[args[1]]
         local name=type(bp)=='table' and (bp.Description or type(bp.General)=='table' and bp.General.UnitName)
         if type(name)=='string' and LOC then args[1]=LOC(name) end

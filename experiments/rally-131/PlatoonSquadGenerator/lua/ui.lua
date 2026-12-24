@@ -1412,7 +1412,8 @@ function Create(metadata)
     Place(S.pages.templates,S.panel,8,104); S.pages.templates.Depth:Set(depth+2)
     S.pages.templates:DisableHitTest()
     Text(S.pages.templates,T('template_choose_native'),4,0,10)
-    S.templateList=List(S.pages.templates,4,17,320,65,'import_template')
+    S.templateList=List(S.pages.templates,4,17,320,52,'import_template')
+    S.templateHidden=Text(S.pages.templates,'',4,71,10); S.templateHidden:SetColor('ffb5bdc4')
     Text(S.pages.templates,T('template_choose_squad'),4,86,10)
     S.templatePreview=List(S.pages.templates,4,103,320,65,'plan_list')
     S.transferCaption=Text(S.pages.templates,T('template_choose_preview'),4,174,10)
@@ -1443,11 +1444,14 @@ function Create(metadata)
     Button(S.pages.templates,'template_icons_next',254,242,70,function() S.transferIconOffset=math.min(math.max(0,table.getn(S.transferItems or {})-6),S.transferIconOffset+6); S.RenderTransferIcons() end)
     S.RenderTransferLists=function()
         local rows={}
-        for i,t in ipairs(S.templates or {}) do
+        for _,i in ipairs(S.templateRows or {}) do
+            local t=S.templates[i]
             local label=type(t)=='table' and type(t.name)=='string' and string.sub(t.name,1,80) or '?'
             table.insert(rows,(i==S.templateIndex and '> ' or '  ')..label)
         end
-        if table.getn(rows)==0 then table.insert(rows,T('template_empty')) end
+        local hidden=table.getn(S.templates or {})-table.getn(rows)
+        if table.getn(rows)==0 then table.insert(rows,T(hidden>0 and 'template_none_fits' or 'template_empty')) end
+        S.templateHidden:SetText(hidden>0 and T('template_hidden',{hidden}) or '')
         Rows(S.templateList,rows)
         local squads={}
         for i,plan in ipairs(S.draft) do
@@ -1461,7 +1465,7 @@ function Create(metadata)
         S.exportPending=nil; S.exportIndex=nil; S.templatePlan=nil; S.templateIndex=nil
         S.transferItems={}; S.transferIconOffset=0; S.transferCaption:SetText(T('template_choose_preview')); S.RenderTransferIcons()
         S.RenderTransferLists()
-        local t=S.templates and S.templates[index]
+        local t=index and S.templates and S.templates[index]
         if not t then return end
         Name('')
         local plan,why,arg=S.templateNormalizer.Normalize(t,S.snapshot.catalogue or {},S.nameIndex or {})
@@ -1469,7 +1473,7 @@ function Create(metadata)
         S.templatePlan=plan; S.templateIndex=index; S.transferItems=plan.items; S.transferIconOffset=0; S.RenderTransferLists()
         S.transferCaption:SetText(T('template_preview_native',{t.name or '?'})); S.RenderTransferIcons()
     end
-    S.templateList.OnClick=function(_,row) S.SelectTemplate(row+1) end
+    S.templateList.OnClick=function(_,row) S.SelectTemplate((S.templateRows or {})[row+1]) end
     S.templatePreview.OnClick=function(_,row)
         local index=row+1; local plan=S.draft[index]
         S.exportPending=nil; S.exportIndex=nil; S.templateIndex=nil; S.templatePlan=nil
@@ -1492,6 +1496,14 @@ function Create(metadata)
         if type(templates)~='table' then S.notice:SetText(T('template_invalid')); return end
         if table.getn(templates)>256 then S.notice:SetText(T('template_too_large')); return end
         S.templates=templates; S.templateNormalizer=normalizer; S.templatePlan=nil; S.templateIndex=nil
+        -- v131: like FAF's own panel (construction.lua:2831), hide the templates with a unit
+        -- the main factory does not build. A broken template stays and names its own reason
+        -- when clicked. The row number is not the template number.
+        S.templateRows={}; Name('')
+        for i=1,table.getn(templates) do
+            local _,plan,why=S.Diagnostics.Pcall(normalizer.Normalize,templates[i],S.snapshot.catalogue or {},S.nameIndex or {})
+            if plan or why~='template_not_buildable' then table.insert(S.templateRows,i) end
+        end
         S.templateGroup=S.snapshot.id; S.templateRevision=S.snapshot.revision; S.templateEditVersion=S.editVersion or 0
         S.exportPending=nil; S.exportIndex=nil; S.transferItems={}; S.transferIconOffset=0
         S.RenderTransferLists()
@@ -1708,7 +1720,8 @@ function Create(metadata)
         end
         if s.id then
             table.insert(lines,T('counters',{s.factories,s.sent}) .. ' | ' .. T('guards_' .. (s.discoveryStatus or 'waiting')))
-            table.insert(lines,T('production_state',{T('prod_' .. ((s.production or {}).status or 'off'))}))
+            local p=s.production or {}
+            table.insert(lines,T('production_state',{T('prod_' .. (p.status or 'off'))..(p.unavailable and ': '..Name(p.unavailable) or '')}))
             table.insert(lines,T('native_route_status',{T('native_route_' .. ((s.nativeRoute or {}).status or 'waiting'))}))
             if s.pending then table.insert(lines,T('pending_note')) elseif s.queueDiff then table.insert(lines,T('queue_diff')) end
             for _,item in ipairs(s.missing or {}) do table.insert(lines,T('missing_item',{Name(item.blueprint),item.count})) end

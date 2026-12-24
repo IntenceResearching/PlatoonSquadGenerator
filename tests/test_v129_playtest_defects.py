@@ -276,13 +276,11 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(self.ev('produce()'), 'blueprint_unavailable')
         self.assertEqual(self.ev('orders'), 0)
 
-    @unittest.expectedFailure
     def test_plan_only_a_helper_can_build_is_refused(self):
         self.runlua('root_builds.tank=nil')
         self.assertNotEqual(self.ev('save()'), 'plans_saved')
 
     # FAF recalculates what a support factory builds when an HQ is lost.
-    @unittest.expectedFailure
     def test_plan_is_refused_after_the_hq_is_lost(self):
         self.assertEqual(self.ev('save()'), 'plans_saved')
         self.runlua('root_builds.tank=nil; helper_builds.tank=nil; steps(100)')

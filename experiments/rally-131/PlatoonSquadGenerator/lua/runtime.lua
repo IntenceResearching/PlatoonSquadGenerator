@@ -441,6 +441,8 @@ local TUNING={
     -- ambiguous candidate can never starve a squad forever
     -- (game_28302961: 14/15 held with canBuild=true and no orders issued).
     CANDIDATE_BLOCK_TIMEOUT=300,  -- ticks: 30 s of game time at normal speed
+    -- v131: how long the answer "this factory builds that unit" is kept (10 s).
+    BUILD_CACHE_TICKS=100,
     -- v129: rare events that decide the fate of a squad. They keep a log
     -- budget of their own: in game_28310352 the group spent its 1000 lines on
     -- approach_wait by t9689 and the release at t14060 left no reason.
@@ -1696,9 +1698,9 @@ function Methods:Install(g, f, automatic, rejoin)
     rec.group=g; rec.retired=false; rec.automatic=automatic==true
     rec.pending=nil; rec.collectPending=nil
     rec.upgradePending=nil; rec.upgradeWaiting=nil; rec.upgradeOrderObserved=nil
-    rec.standby=nil; rec.joining=nil; rec.refused=nil; rec.canBuildCache=nil; rec.deadObject=nil
+    rec.standby=nil; rec.joining=nil; rec.refused=nil
     self:RememberPlace(rec)
-    g.catalogue=nil
+    g.catalogue=nil; g.buildCache=nil
     self.bindings[f] = rec
     table.insert(g.factories, rec)
     if rec.watched then return true end
@@ -2743,45 +2745,42 @@ end
 -- factory move-off after the built callbacks, so any block freezes the unit
 -- on the pad and starves the build slot (game_28266423).
 function Methods:UnblockAll(g) end
+-- v131: only the main factory is asked, because production orders go to it alone: a plan a
+-- helper could build used to be saved and then stopped with blueprint_unavailable.
+-- The answer is not permanent: FAF takes T2/T3 from a support factory with the last HQ and
+-- gives them back with the next one (lua/sim/Unit.lua:522). Catalogue walks every blueprint
+-- in the game, so an answer is kept for BUILD_CACHE_TICKS, and never for another factory.
+function Methods:BuildCache(g)
+    local c,tick=g.buildCache,GetGameTick()
+    if not c or not rawequal(c.factory,g.root) or tick<c.tick or tick-c.tick>=TUNING.BUILD_CACHE_TICKS then
+        c={factory=g.root,tick=tick,known={}}; g.buildCache=c
+    end
+    return c
+end
 function Methods:Buildable(g,bp)
     if type(bp)~='string' or string.len(bp)==0 or string.len(bp)>64 then return false end
-    for i=size(g.factories),1,-1 do
-        local rec=g.factories[i]
-        if rec.deadObject then
-            table.remove(g.factories,i)
-        elseif self:FactoryGone(rec.object) then -- its loss is processed in the next pass
-        else
-            -- v125: a factory's buildable set never changes, so cache the
-            -- probe per blueprint. Catalogue walks every blueprint in the
-            -- game and used to re-probe stale factory objects on each rebuild,
-            -- which turned one destroyed factory into hundreds of engine
-            -- error dumps (game_28302961: 11 MB log).
-            local cached=rec.canBuildCache and rec.canBuildCache[bp]
-            if cached~=nil then
-                if cached then return true end
-            else
-                local ok,result=TUNING.ChainDiagnostics.Pcall(function() return rec.object:CanBuild(bp) end)
-                if ok then
-                    rec.canBuildCache=rec.canBuildCache or {}
-                    rec.canBuildCache[bp]=result and true or false
-                    if result then return true end
-                else
-                    -- The probe failed on a destroyed object: latch it (at
-                    -- most one engine dump per dead factory) and drop the rec.
-                    -- Units it produced stay squad members -- the batch kept
-                    -- its units across the factory set change in
-                    -- game_28302961 (tracked=14 at revision 15).
-                    rec.deadObject=true
-                    markDeadObject(rec.object)
-                    table.remove(g.factories,i)
-                    TUNING.ChainDiagnostics.Pcall(function()
-                        LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event=factory_probe_dead bp='..diagnosticScalar(bp))
-                    end)
-                end
-            end
+    -- v125: a destroyed factory is never asked, each call would write an engine dump.
+    if self:FactoryGone(g.root) then return false end
+    local known=self:BuildCache(g).known
+    if known[bp]==nil then
+        local ok,result=TUNING.ChainDiagnostics.Pcall(function() return g.root:CanBuild(bp) end)
+        if not ok then
+            -- The engine raises here for two reasons: the factory is destroyed, or the type
+            -- is unknown to it (cfunc_UnitCanBuildL). Only the first one is a loss, and since
+            -- v131 a loss changes the main factory. diagnosticId asks for the id and marks
+            -- the object when that fails too.
+            diagnosticId(g.root)
+            local dead=isDeadObject(g.root)
+            if not dead then known[bp]=false end
+            TUNING.ChainDiagnostics.Pcall(function()
+                LOG('[PSG_PLAYTEST] group='..tostring(g.id)..' event='..(dead and 'factory_probe_dead' or 'blueprint_unknown')
+                    ..' bp='..diagnosticScalar(bp))
+            end)
+            return false
         end
+        known[bp]=result and true or false
     end
-    return false
+    return known[bp]
 end
 function Methods:SavePlans(g,plans,immediate)
     if type(plans)~='table' or size(plans)<1 or size(plans)>16 then return Msg('invalid_plan') end
@@ -2796,7 +2795,8 @@ function Methods:SavePlans(g,plans,immediate)
         for _,item in ipairs(plan.items) do
             if type(item)~='table' or type(item.blueprint)~='string' or seen[item.blueprint]
                 or type(item.count)~='number' or item.count~=math.floor(item.count) or item.count<1 or item.count>512
-                or not self:Buildable(g,item.blueprint) then return Msg('invalid_plan') end
+                then return Msg('invalid_plan') end
+            if not self:Buildable(g,item.blueprint) then return Msg('plan_not_buildable',{item.blueprint}) end
             seen[item.blueprint]=true; total=total+item.count
             table.insert(out.items,{blueprint=item.blueprint,count=item.count})
         end
@@ -2835,7 +2835,8 @@ function Methods:SavePlans(g,plans,immediate)
     return Msg('plans_saved')
 end
 function Methods:Catalogue(g)
-    if g.catalogue then return self:Copy(g.catalogue) end
+    local cache=self:BuildCache(g)
+    if g.catalogue and rawequal(g.catalogueCache,cache) then return self:Copy(g.catalogue) end
     local list,seen={},{}
     -- FAF can index __blueprints numerically as well as by aliases. The key
     -- is not a unit ID. Prefer the definition's canonical BlueprintId.
@@ -2849,7 +2850,10 @@ function Methods:Catalogue(g)
             end
         end
     end
-    table.sort(list); g.catalogue=list
+    table.sort(list); g.catalogue=list; g.catalogueCache=cache
+    local signature=table.concat(list,',')
+    if g.catalogueLogged==signature then return self:Copy(list) end
+    g.catalogueLogged=signature
     -- v111: name the units.  game_28292730 logged `catalogue_units=6` and the
     -- reader could not tell which six, although the group's own composition is
     -- taken from the factory queue (uel0201 x15, uel0106 x10 there).
@@ -2986,7 +2990,7 @@ function Methods:FinishFactoryUpgrade(g)
         self:KeepUnits(g,old)
         if g.production and g.production.enabled then self:MarkProtectiveLatch(g,'guard_changed') end
     end
-    g.catalogue=nil; g.guardSnapshot=nil; g.guardCursor=nil
+    g.catalogue=nil; g.buildCache=nil; g.guardSnapshot=nil; g.guardCursor=nil
     g.discoveryStatus='waiting'; g.nativeObservation=nil; g.nativeRouteCache=nil
     g.revision=(g.revision or 0)+1
     self:UpgradeDiagnostic(g,'upgrade_inherited',new,old,nil)
@@ -4238,8 +4242,10 @@ function Methods:ProductionTick(g)
         p.blocked=nil; p.status='ready'   -- handled as a deficit below
     elseif p.blocked=='blueprint_unavailable' then
         local can=true
-        for _,item in ipairs(g.template) do if not g.root:CanBuild(item.blueprint) then can=false end end
-        if can then self:ClearProductionBlock(g,'blueprint_unavailable') end
+        for _,item in ipairs(g.template) do
+            if can and not g.root:CanBuild(item.blueprint) then can=false; p.unavailable=item.blueprint end
+        end
+        if can then p.unavailable=nil; self:ClearProductionBlock(g,'blueprint_unavailable') end
     elseif p.blocked=='queue_conflict' or p.blocked=='queue_unknown' or p.blocked=='queue_budget' then
         -- Green retains v104's recheck behavior.  Red cannot bypass its own
         -- quiet-ledger/two-observation recovery merely because this older
@@ -4452,7 +4458,11 @@ function Methods:ProductionTick(g)
     local required={}
     -- Preflight the WHOLE composition before issuing any part of it.
     for _,item in ipairs(g.template) do
-        if not g.root:CanBuild(item.blueprint) then p.blocked='blueprint_unavailable'; p.status=p.blocked; return end
+        if not g.root:CanBuild(item.blueprint) then
+            p.blocked='blueprint_unavailable'; p.status=p.blocked; p.unavailable=item.blueprint
+            assemblyLog(g,'blueprint_unavailable','bp='..tostring(item.blueprint)..' factory='..diagnosticId(g.root))
+            return
+        end
         required[item.blueprint]=true
     end
     -- Root snapshot only. A native guard helper shares its root's build orders;
@@ -5526,7 +5536,8 @@ function Methods:Snapshot(army,groupId)
     elseif g.paused then step='step_start' end
     local out={id=g.id,tick=GetGameTick(),autoScan=scanStatus,state=not g.enabled and 'off' or g.fault and 'fault' or g.completed and 'completed' or g.paused and 'paused' or 'running',
         discoveryStatus=g.discoveryStatus or 'waiting',
-        production=g.production and {enabled=g.production.enabled,status=(g.production.enabled and upgradeQuarantined(self,g)) and 'upgrade_quarantine' or g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls} or {enabled=false,status='off'},
+        production=g.production and {enabled=g.production.enabled,status=(g.production.enabled and upgradeQuarantined(self,g)) and 'upgrade_quarantine' or g.production.blocked or g.production.status,issuedCalls=g.production.issuedCalls,
+            unavailable=g.production.blocked=='blueprint_unavailable' and g.production.unavailable or nil} or {enabled=false,status='off'},
         revision=g.revision,cycleList=g.cycleList~=false,retryIdleMoves=g.retryIdleMoves==true,completed=g.completed==true,
         influenceMode=self:InfluenceMode(),influenceRevision=self.influenceRevision or 0,
         reserveCheckPending=g.reserveCheckPending==true,influenceReserveGeneration=g.influenceReserveGeneration or 0,

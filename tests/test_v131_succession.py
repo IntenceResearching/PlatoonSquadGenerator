@@ -513,6 +513,90 @@ class UpgradeTests(Base):
         ''')
 
 
+class CatalogueTests(Base):
+    """A2: the catalogue, the editor and saving ask the main factory, and only it."""
+
+    def test_faction_layer_and_level_of_the_main_factory_decide(self):
+        self.runlua('''
+          main=fac(100,200,200,1); a=fac(110,220,200,3); g=group(main,'tank',3); a.guard=main; run(4); assert(has(g,a))
+          local own=main.CanBuild; aeon=false
+          local list=table.concat(rt:Catalogue(g),','); assert(list=='tank',list)
+          for _,bp in ipairs({'t3','plane','frigate'}) do
+            r=rt:SavePlans(g,{{items={{blueprint=bp,count=1}},repeats=1}},true)
+            assert(r.key=='plan_not_buildable' and r.args[1]==bp,bp..' '..r.key)
+          end
+        ''')
+
+    def test_catalogue_follows_the_hq_within_ten_seconds(self):
+        self.runlua('''
+          main=fac(100,200,200,3); g=group(main,'t3',3); run(1)
+          assert(table.concat(rt:Catalogue(g),',')=='heavy,t3,tank')
+          main.tier=1; run(10); assert(table.concat(rt:Catalogue(g),',')=='tank')
+          main.tier=3; run(10); assert(table.concat(rt:Catalogue(g),',')=='heavy,t3,tank')
+        ''')
+
+    def test_the_answer_of_another_factory_is_not_reused(self):
+        self.runlua('''
+          main=fac(100,200,200,3); a=fac(110,220,200,2); g=group(main,'heavy',3); a.guard=main; run(4)
+          assert(rt:Buildable(g,'t3')); kill(main); run(2); assert(g.root==a)
+          assert(not rt:Buildable(g,'t3') and rt:Buildable(g,'heavy'))
+        ''')
+
+    def test_an_unknown_type_does_not_cost_the_group_its_factory(self):
+        # cfunc_UnitCanBuildL raises for a type the rules do not know, on a live factory too.
+        self.runlua('''
+          main=fac(100,200,200,1); a=fac(110,220,200,1); g=group(main,'tank',3); a.guard=main; run(4)
+          local can=main.CanBuild
+          function main:CanBuild(bp) if bp=='nosuch' then error('unknown blueprint') end return can(self,bp) end
+          local r=rt:SavePlans(g,{{items={{blueprint='nosuch',count=1}},repeats=1}},true)
+          assert(r.key=='plan_not_buildable' and r.args[1]=='nosuch',r.key)
+          run(5); assert(g.root==main and not g.awaiting and has(g,a),'the main factory stays')
+          assert(rt:Buildable(g,'tank') and logHas('event=blueprint_unknown bp=nosuch') and not logHas('event=factory_lost'))
+        ''')
+
+    def test_a_main_factory_changed_without_a_reset_is_asked_anew(self):
+        self.runlua('''
+          main=fac(100,200,200,3); a=fac(110,220,200,1); g=group(main,'tank',3); a.guard=main; run(4)
+          assert(rt:Buildable(g,'t3')); g.root=a; assert(not rt:Buildable(g,'t3')); g.root=main; assert(rt:Buildable(g,'t3'))
+        ''')
+
+    def test_a_factory_destroyed_without_a_callback_is_replaced(self):
+        # Destroy() without OnKilled and without Dead: only failed calls tell about the loss.
+        self.runlua('''
+          main=fac(100,200,200,3); a=fac(110,220,200,3); g=group(main,'t3',3); a.guard=main; run(4); assert(has(g,a))
+          for i,f in ipairs(factories) do if f==main then table.remove(factories,i); break end end
+          for i,f in ipairs(structures) do if f==main then table.remove(structures,i); break end end
+          calls=0
+          for _,name in ipairs({'GetPosition','GetRallyPoint','GetEntityId','GetBlueprint','CanBuild','GetNumBuildOrders','GetGuards',
+              'GetGuardedUnit','GetCommandQueue','IsPaused','IsUnitState','GetFractionComplete','GetArmy'}) do
+            main[name]=function() calls=calls+1; error('Game object has been destroyed') end
+          end
+          a.guard=nil; g.buildCache=nil; assert(not rt:Buildable(g,'t3')); run(4)
+          assert(g.root==a,'the other factory of the group takes over'); local was=calls
+          run(40); assert(calls==was,'the destroyed object is not asked again: '..was..' '..calls)
+          assert(calls<=8,'engine dumps: '..calls)
+        ''')
+
+    def test_the_answer_is_not_asked_every_time(self):
+        self.runlua('''
+          main=fac(100,200,200,3); g=group(main,'t3',3); run(1); asked=0
+          local can=main.CanBuild; function main:CanBuild(bp) asked=asked+1; return can(self,bp) end
+          for i=1,20 do rt:Catalogue(g) end; first=asked; for i=1,20 do rt:Catalogue(g) end; assert(asked==first)
+        ''')
+
+    def test_production_waits_for_the_hq_and_names_the_unit(self):
+        self.runlua('''
+          main=fac(100,200,200,3); g=group(main,'t3',6); run(4); enable(g); runWork(2); main.native={}
+          main.tier=1; finish(main); run(40)
+          rt.current[1]=g; local p=rt:Snapshot(1).production
+          assert(p.status=='blueprint_unavailable' and p.unavailable=='t3',tostring(p.status)..' '..tostring(p.unavailable))
+          assert(logCount('event=blueprint_unavailable')<=2)
+          main.tier=3; run(8); assert(g.production.blocked==nil,'goes on by itself: '..tostring(g.production.blocked))
+          for i=1,40 do run(1); assert(g.sent>0 or owned(g)<=6); work() end
+          assert(table.getn(g.units)>=6 or g.sent>0,'units '..table.getn(g.units))
+        ''')
+
+
 class BridgeTests(Base):
     """The contract with Supreme Commander Domain, section 3 of the prompt."""
     ALONE = AwaitingTests.ALONE

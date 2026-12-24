@@ -194,7 +194,7 @@ function Module.Attach(Methods,H)
         rec.pending=nil
         removeRecord(g,rec)
         if dead then keepUnits(g,rec.object); self.bindings[rec.object]=nil end
-        g.catalogue=nil; g.revision=(g.revision or 0)+1
+        g.catalogue=nil; g.buildCache=nil; g.revision=(g.revision or 0)+1
         if g.root and p and p.enabled then self:MarkProtectiveLatch(g,'guard_changed') end
         H.log(g,'helper_released','factory='..idOf(rec.object)..' reason='..tostring(why or 'left')..where(rec.place))
     end
@@ -270,7 +270,7 @@ function Module.Attach(Methods,H)
                 automatic=rec.automatic==true,at=tick,scd=rec.scd})
         end
         rec.scd=nil
-        g.catalogue=nil; g.revision=(g.revision or 0)+1
+        g.catalogue=nil; g.buildCache=nil; g.revision=(g.revision or 0)+1
         H.log(g,'factory_lost','role='..(isRoot and 'root' or 'assistant')..' cause='..tostring(cause)
             ..' id='..tostring(place and place.id)..' tier='..tostring(place and place.tier)..where(place))
         if isRoot then self:RootLost(g,cause) end
@@ -374,7 +374,7 @@ function Module.Attach(Methods,H)
         g.routeInherited=true; g.nativeObservation=nil
         for _,e in ipairs(g.units) do if e.orphan and e.producer==nil then e.producer=f end end
         g.guardSnapshot=nil; g.guardCursor=nil; g.discoveryStatus='waiting'
-        g.catalogue=nil; g.revision=(g.revision or 0)+1
+        g.catalogue=nil; g.buildCache=nil; g.revision=(g.revision or 0)+1
         H.log(g,'main_factory','factory='..idOf(f)..' source='..tostring(source)
             ..' tier='..tostring(g.rootIdentity and g.rootIdentity.tier)..where(rec.place)
             ..' units='..tostring(size(g.units))..' route='..tostring(size(g.confirmedRoute or {})))
@@ -481,7 +481,7 @@ function Module.Attach(Methods,H)
                     dropSite(self,g,site,'returned')
                     if self:Install(g,f,site.automatic,true) then
                         self:OrderAssist(g,self.bindings[f])
-                        g.catalogue=nil; g.revision=(g.revision or 0)+1
+                        g.catalogue=nil; g.buildCache=nil; g.revision=(g.revision or 0)+1
                     end
                 end
             end
@@ -522,7 +522,7 @@ function Module.Attach(Methods,H)
         local rootRec=g.root and self.bindings[g.root]
         if g.root and not (rootRec and rootRec.upgradeWaiting) then
             local ok,reason=H.rootOwned(g,g.army)
-            local cause=reason=='dead_confirmed' and 'dead' or reason=='owner_changed' and 'given' or nil
+            local cause=(reason=='dead_confirmed' or H.isDead(g.root)) and 'dead' or reason=='owner_changed' and 'given' or nil
             -- An unreadable state is no proof of loss: only suspend the group.
             if not ok and not cause then return true end
             -- The player sent the main factory itself to help another unit.
