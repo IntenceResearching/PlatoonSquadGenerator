@@ -215,6 +215,15 @@ class MainFactoryLostTests(Base):
           assert(logHas('event=main_factory') and logHas('event=factory_lost role=root'))
         ''')
 
+    def test_the_books_move_with_the_main_factory_before_any_new_order(self):
+        # ClaimIdleCandidates compares the ledger of the main factory with the group's own.
+        self.runlua(THREE + '''
+          enable(g); runWork(2); g.nativeRally={1,0,1}; kill(main); orders=table.getn(lots)
+          rt:TickFactories(g); now=now+10; rt:TickFactories(g)
+          assert(g.root==b and table.getn(lots)==orders and rt.productionLocks[b]==g.production)
+          assert(g.nativeRally[1]==g.rally[1] and g.nativeRally[3]==g.rally[3]); g.nativeCandidate=nil
+        ''')
+
     def test_the_whole_squad_is_built_and_nothing_twice(self):
         self.runlua(THREE + '''
           enable(g); runWork(4); lostOrders=table.getn(main.native)+(main.job and 1 or 0)
@@ -333,6 +342,28 @@ class AwaitingTests(Base):
           end
           assert(sent(g,'production_disable')~='awaiting_action')
         ''')
+
+    def test_no_command_and_no_tick_needs_the_missing_factory(self):
+        # Every command of the panel, addressed and not, in every influence mode.
+        source = (MOD131 / 'lua/runtime.lua').read_text()
+        actions = sorted(set(re.findall(r"action=='([a-z_]+)'", source)) - {'disable', 'assign_root'})
+        self.assertGreater(len(actions), 20)
+        for mode in ('green', 'yellow', 'red'):
+            for addressed in ('true', 'false'):
+                for action in actions:
+                    with self.subTest(mode=mode, addressed=addressed, action=action):
+                        boot(self)
+                        self.runlua(self.ALONE + f'''
+                          assert(rt:SetInfluenceMode('{mode}')); kill(main); run(3); assert(g.awaiting)
+                          rt.current[1]=g; local units=table.getn(g.units)
+                          local data={{expectedRevision=g.revision,expectedInfluenceRevision=rt.influenceRevision,mode='red',
+                            entityId=100,status='ok',commands={{}},observedTick=now,enabled=true,ids={{100}},
+                            plans={{{{items={{{{blueprint='t3',count=2}}}},repeats=1}}}}}}
+                          if {addressed} then data.groupId=g.id end
+                          rt:Action(1,'{action}',{{}},{{250,0,250}},data); run(12)
+                          assert(g.enabled and not g.root and not g.fault and table.getn(g.units)==units,'the group is kept')
+                          rt.current[1]=g; rt:Snapshot(1); rt:Groups(1); rt:Counters(1)
+                        ''')
 
     def test_rebuilt_factory_on_the_same_place_leads_again(self):
         self.runlua(self.ALONE + '''
@@ -462,6 +493,26 @@ class HelperTests(Base):
           for i=1,6 do run(1); finish(a); begin(a) end; run(2)
           assert(a.guard==b and not rt.bindings[a].joining)
           for _,e in ipairs(g.units) do assert(e.blueprint=='t3','a foreign unit joined the squad') end
+        ''')
+
+    def test_a_dropped_assist_order_is_not_repeated_while_the_helper_works(self):
+        # Without its own queue being empty nothing says that the order was refused.
+        self.runlua(THREE + '''
+          kept=IssueFactoryAssist
+          IssueFactoryAssist=function(units,target) table.insert(assists,{f=units[1],target=target,at=now}) end
+          for i=1,3 do table.insert(a.native,'tank') end
+          kill(main); run(20); assert(has(g,a) and table.getn(assists)==1,'orders '..table.getn(assists))
+          IssueFactoryAssist=kept; a.native={}; run(8)
+          assert(a.guard==b and has(g,a) and table.getn(assists)==2)
+        ''')
+
+    def test_a_unit_on_the_pad_of_a_factory_that_left_the_group_and_died(self):
+        self.runlua(THREE + '''
+          enable(g); runWork(3); local u=finish(a); u.pos={a.pos[1],0,a.pos[3]}; run(1)
+          local e; for _,x in ipairs(g.units) do if x.object==u then e=x end end
+          assert(e and not e.departed,'on the pad')
+          a.guard=nil; run(3); assert(not has(g,a) and not e.departed)
+          kill(a); run(4); assert(e.departed and e.orphan and not g.fault)
         ''')
 
 
