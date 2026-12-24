@@ -777,10 +777,13 @@ class Lua50Tests(unittest.TestCase):
         source = Path(fixture.__file__).read_text(encoding='utf-8')
         world = re.search(r"self\.lua\.execute\(\'\'\'(.*?)\'\'\'\)", source, re.S).group(1)
         name = re.search(r'PSGChainDiagnostics\d+', (MOD131 / 'lua/runtime.lua').read_text(encoding='utf-8')).group(0)
+        module = MOD131 / 'lua/composition.lua'  # v132
+        composition = f'PSGComposition132=assert(loadfile([[{module}]]))()' if module.exists() else ''
         result = self.run50(f"""
           {name}=assert(loadfile([[{MOD131}/lua/chain_diagnostics.lua]]))()
           L=assert(loadfile([[{MOD131}/lua/localization.lua]]))()
           PSGSuccession131=assert(loadfile([[{MOD131}/lua/succession.lua]]))()
+          {composition}
           Runtime=assert(loadfile([[{MOD131}/lua/runtime.lua]]))()
           {world}
           {v127.WORLD}

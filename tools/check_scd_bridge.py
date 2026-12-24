@@ -5,6 +5,7 @@ One world step is one SCD pass (5 s). A model, not the game.
     SCD_ROOT=/path/to/Supreme-Commander-Domain python tools/check_scd_bridge.py
 
 SLICES=0 runs SCD's one-call pass instead of the ten slices used in the game.
+PSG_VERSION=131 takes an earlier PSG; the default is the newest one.
 """
 import os
 import sys
@@ -16,6 +17,7 @@ if not SCD: sys.exit('Set SCD_ROOT to a checkout of Supreme-Commander-Domain')
 PSG=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(Path(SCD)/'tests')); import test_factory_variants as variants
 sys.path.insert(0,str(PSG/'tests')); import test_v131_succession as psgt
+MOD=PSG/'experiments'/('rally-'+os.environ.get('PSG_VERSION','132'))/'PlatoonSquadGenerator'
 OFF=185  # SCD cell (15,15) <-> PSG (200,200)
 
 SCD_SETUP=r"""
@@ -46,7 +48,7 @@ SCD_SETUP=r"""
 
 class World(unittest.TestCase):
     def setUp(self):
-        self.psg=psgt.MainFactoryLostTests('test_successor_takes_the_group_over'); psgt.boot(self.psg)
+        self.psg=psgt.MainFactoryLostTests('test_successor_takes_the_group_over'); psgt.boot(self.psg,MOD)
         self.scd=variants.FactoryVariantTests().runtime()
         self.events=[]; self.logs=[]; self.at=0
         g=self.scd.globals()
@@ -158,6 +160,26 @@ class Scenarios(World):
         self.lose(); self.step(3); self.climb(); self.end_up('uab0302'); self.step(4)
         self.assertEqual(self.events,[]); self.assertEqual(self.s('return units'),2)      # SCD acts as without PSG
         self.p('runWork(10); assert(g.root==cur)')                                        # PSG finds the factory itself
+    # v132: a T1 or T2 factory could already make the group's squads, so PSG must keep its
+    # hands off the factory while SCD brings it up, and take it as it is when SCD gives up.
+    MIXED="LEVEL={tank=1,heavy=2,t3=3}; rt:SavePlans(g,{{items={{blueprint='tank',count=2},{blueprint='heavy',count=4},{blueprint='t3',count=4}},repeats=1}},true)"
+    def mixed(self):
+        self.p(self.ALONE)
+        self.p("""local make=fac
+          function fac(...) local f=make(unpack(arg)); f.CanBuild=function(x,bp) if x.Dead then error('destroyed') end; return (({tank=1,heavy=2,t3=3})[bp] or 9)<=x.tier end; return f end
+          main.CanBuild=function(x,bp) if x.Dead then error('destroyed') end; return (({tank=1,heavy=2,t3=3})[bp] or 9)<=x.tier end""")
+        self.p(self.MIXED); self.step(2); self.lose(); self.step(3)
+    @unittest.skipIf(MOD.parent.name=='rally-131','v132 rule')
+    def test_a_mixed_plan_waits_for_scd(self):
+        self.mixed(); self.climb(); self.p('assert(g.root==nil and table.getn(cur.native)==0,"PSG used a factory SCD is raising")')
+        self.end_up('uab0302'); self.step(4); self.assertEqual(self.events,['rebuild','restored'])
+        self.p('assert(g.root==cur and not (g.fill and g.fill.wait))')
+    @unittest.skipIf(MOD.parent.name=='rally-131','v132 rule')
+    def test_a_mixed_plan_after_scd_gave_up_starts_by_the_players_button(self):
+        self.mixed(); self.climb(); self.p('upgradeCancel(cur)'); self.s('cur.UnitBeingBuilt=nil; cur.up=false'); self.step(8)
+        self.assertEqual(self.events,['rebuild','cancelled'])     # the contract: PSG forgets this place
+        self.p("assert(g.root==nil and table.getn(cur.native)==0)")
+        self.p("assert(rt:AssignRoot(g,cur).key=='assigned' and g.root==cur,'T2 is accepted'); runWork(60); assert(g.sent>0,'sent '..g.sent)")
     def test_no_psg(self):
         self.s("PSGFactoryBridge=nil"); self.step(2); self.s('lose()'); self.step(3)
         self.assertEqual(self.events,[]); self.climb(); self.end_up('uab0302'); self.step(4); self.assertEqual(self.s('return units'),2)
