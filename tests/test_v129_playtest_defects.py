@@ -1,10 +1,10 @@
-"""Defects seen in the v129 game logs; v130 still has all of them.
+"""Defects seen in the v129 game logs; v130 still had all of them, v131 is checked here.
 
 Report: docs/playtests/analysis-v129-28310673-28311373-28312040.md
 
-Each `expectedFailure` test states the wanted behaviour and fails on v129 and v130. When
-a later build fixes the defect, point MOD at that build and drop the decorator:
-an "unexpected success" means the defect is gone. Every such test has a passing
+Each `expectedFailure` test states the wanted behaviour and still fails on the build under
+test. When a later build fixes the defect, point MOD at that build and drop the decorator:
+an "unexpected success" means the defect is gone. Tests without it were failures on v130. Every such test has a passing
 control next to it, so the scenario itself is known to be valid.
 
 The world is a mock: it checks the mod's decisions, not the engine.
@@ -18,7 +18,7 @@ import test_v108_perf as v108
 import test_v129_surplus as v129
 import test_v130_ring as v130
 
-MOD = v130.MOD130
+MOD = v130.ROOT / 'experiments/rally-131/PlatoonSquadGenerator'
 
 
 def lua_float(value):
@@ -162,26 +162,30 @@ class GuardTests(unittest.TestCase):
           assert(rt.bindings[helper].group==g2 and g2.discoveryStatus=='ready')
         ''')
 
-    @unittest.expectedFailure
-    def test_a_lost_group_gives_its_helper_away(self):
-        self.runlua('''
-          root.Dead=true; root:Event('OnKilled'); steps(2); assert(g.fault)
-          reassign(); steps(300)
-        ''')
-        self.assertEqual(self.ev('g2.discoveryStatus'), 'ready')
+    # v131: the group is not in a fault, it waits for its factory. The helper cannot build
+    # the plan, so it does not lead the group, and the player may use it elsewhere.
+    LOSE_ROOT = '''
+      g.plans={{items={{blueprint='tank',count=2}},repeats=1}}
+      function helper:CanBuild() return false end
+      root.Dead=true; root:Event('OnKilled'); steps(2); assert(not g.root and g.awaiting and not g.fault)
+    '''
 
-    @unittest.expectedFailure
+    def test_a_lost_group_gives_its_helper_away(self):
+        self.runlua(self.LOSE_ROOT + 'reassign(); steps(300)')
+        self.assertEqual(self.ev('g2.discoveryStatus'), 'ready')
+        self.assertTrue(self.ev('rt.bindings[helper].group==g2'))
+
     def test_guard_unknown_ends_with_the_conflict(self):
-        self.runlua('''
-          root.Dead=true; root:Event('OnKilled'); steps(2); reassign(); steps(10)
+        self.runlua(self.LOSE_ROOT + '''
+          reassign(); g2.discoveryStatus='conflict'; g2.production.blocked='guard_unknown'; steps(10)
           rt.current[1]=g; rt:Action(1,'disable',{}); steps(500)
         ''')
         self.assertEqual(self.ev('g2.discoveryStatus'), 'ready')
         self.assertIsNone(self.ev('g2.production.blocked'))
 
-    @unittest.expectedFailure
     def test_guard_changed_ends_when_the_queue_is_empty(self):
         self.runlua('''
+          for _,f in ipairs({root,root2,helper}) do f.GetNumBuildOrders=function() return 0 end end
           g2.production.issued={tank=1}; g2.production.handlelessPending={tank=1}; root2.q={}
           reassign(); steps(1000)
         ''')
@@ -200,7 +204,6 @@ class GuardTests(unittest.TestCase):
         self.assertIsNone(self.ev('g.production.active[unit]'))
         self.assertIsNone(self.ev('g.production.blocked'))
 
-    @unittest.expectedFailure
     def test_unit_of_a_helper_that_left_is_not_active_forever(self):
         self.runlua(self.BUILDING)
         self.runlua("reassign(); steps(5); helper:Event('built',unit); steps(1000)")
@@ -222,7 +225,6 @@ class GuardTests(unittest.TestCase):
         self.runlua(self.SAVE + 'steps(4)')
         self.assertEqual(self.ev('save(draft)'), 'plans_saved')
 
-    @unittest.expectedFailure
     def test_plan_is_saved_when_a_helper_joined_meanwhile(self):
         self.runlua(self.SAVE + '''
           late=make(12,true); late.guard=root2; table.insert(guards2,late); steps(4)
