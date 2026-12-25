@@ -197,9 +197,15 @@ class V128Lua50Tests(unittest.TestCase):
         source = Path(fixture.__file__).read_text(encoding='utf-8')
         world = re.search(r"self\.lua\.execute\(\'\'\'(.*?)\'\'\'\)", source, re.S).group(1)
         name = re.search(r'PSGChainDiagnostics\d+', (MOD128 / 'lua/runtime.lua').read_text(encoding='utf-8')).group(0)
+        module = MOD128 / 'lua/succession.lua'  # v131
+        succession = f'PSGSuccession131=assert(loadfile([[{module}]]))()' if module.exists() else ''
+        module = MOD128 / 'lua/composition.lua'  # v132+
+        version = re.search(r'rally-(\d+)', str(module)).group(1)
+        succession += f' PSGComposition{version}=assert(loadfile([[{module}]]))()' if module.exists() else ''
         result = self.run50(f"""
           {name}=assert(loadfile([[{MOD128}/lua/chain_diagnostics.lua]]))()
           L=assert(loadfile([[{MOD128}/lua/localization.lua]]))()
+          {succession}
           Runtime=assert(loadfile([[{MOD128}/lua/runtime.lua]]))()
           {world}
           {v127.WORLD}

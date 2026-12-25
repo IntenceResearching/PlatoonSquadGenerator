@@ -22,6 +22,15 @@ def install_chain_diagnostics(lua, mod):
     if len(names) != 1:
         raise ValueError(f'expected one diagnostic global for {mod}, found {sorted(names)}')
     setattr(lua.globals(), names.pop(), lua.execute(diagnostics.read_text(encoding='utf-8')))
+    succession = mod / 'lua/succession.lua'  # v131
+    if succession.exists():
+        lua.globals().PSGSuccession131 = lua.execute(succession.read_text(encoding='utf-8'))
+    composition = mod / 'lua/composition.lua'  # v132+
+    if composition.exists():
+        card = (mod / 'mod_info.lua').read_text(encoding='utf-8')
+        match = re.search(r'platoon_squad_generator_(\d+)', card)
+        version = match.group(1) if match else '132'
+        setattr(lua.globals(), f'PSGComposition{version}', lua.execute(composition.read_text(encoding='utf-8')))
 
 
 class PlaytestRuntimeTests(unittest.TestCase):

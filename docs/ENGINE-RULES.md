@@ -3,7 +3,7 @@
 **Статус документа:** первичный к изучению. Читать до любых правок Lua и до любых выводов
 по логам. Документ собирает *закономерные* («так устроен движок») вещи, а не список багов мода.
 
-**Обновлён:** 2026-12-22, по состоянию v128; 39 правил (E-1…E-39), 6 методических (M-1…M-6), 7 открытых (O-1…O-7).
+**Обновлён:** 2026-12-24, по состоянию v133; 40 правил (E-1…E-40), 6 методических (M-1…M-6), 10 открытых (O-1…O-10).
 Под v115…v118 новых правил движка не добавлено: E-26 применён в
 `queueProgress` (v115, `patrol_rotated`), E-11 — в реконсиляции
 `issued` (v116, `production_handleless_reconciled`); M-1 применён к веткам
@@ -75,6 +75,7 @@
 | E-37 | Носитель читает `AutoDeploy` один раз: сразу после callback о готовности юнита, в том же вызове. При значении 1 самолёт остаётся снаружи | FAF `f643861`, `lua/defaultcomponents.lua:955–977` | mock `tests/test_v127_production.py`; в игре не проверено | нет логов | **A-src** |
 | E-38 | `GetNumBuildOrders` считает заказ, пока юнит не достроен. `GetCommandQueue` помощника содержит ещё и запись о помощи, для учёта она не годится | `game_28306922`: 292 из 345 `unknown_result` имели заказы в очереди; у помощника `build_orders=0 queue_entries=1` | разбор трёх логов партии | 1/1 партия | **A** |
 | E-39 | Самолёт с пустой очередью садится через `Air.AutoLandTime`; если под целью нет свободной суши, ищет её кольцами, до `30 × сторона footprint` по оси. Без `AutoLandTime` не садится | scfa-re `CUnitMotion.cpp:3546–3590`, `UnitMotionTick.cpp:408–545` (реконструкция) | mock `tests/test_v128_landing.py`; в игре не проверено | нет логов | **A-src** |
+| E-40 | HQ меняет две разные вещи. Армейские `SUPPORTFACTORY`-ограничения (`FactoryManagerBrainComponent`) относятся к построению самого завода поддержки по расе/слою/tier. Отдельно `Unit.UpdateBuildRestrictions` на support factory ограничивает мобильные T2/T3, которые он строит: HQ той же расы/слоя открывает T2/T3 (T3) или T2 (T2); HQ другого слоя того же faction открывает только `CONSTRUCTION`. PSG v133 применяет второй слой к мобильному каталогу/производству и не выводит из него доступность самого factory. Запрет лобби (`IsRestricted`) — отдельная таблица, её `BuildableCategory` не отражает | FAF `1fc43b8`, `lua/aibrains/components/FactoryManagerBrainComponent.lua:48–170`, `lua/sim/Unit.lua:522–549`, `lua/sim/units/FactoryUnit.lua:45–83,172–188`, `lua/game.lua:171` | mock per-unit слой: `tests/test_v133_tiers.py`; армейский слой построения factory в mock не моделируется; в игре не проверено | нет логов | **A-src** |
 
 ## 2. Карточки: как применять
 
@@ -271,6 +272,9 @@ Lua 5.0 не имеет оператора `%` (не парсится; запр�
 | O-5 | Стоимость оставшихся 138 `order_hint` | publish убран, SimCallback остался | замер по `[PSG_PERF] sim … hint#` |
 | O-6 | save/load и multiplayer | не проверялись ни в одной версии | отдельный прогон |
 | O-7 | Почему при включённом PSG игрок видит обычную (не низкую) цену апгрейдов ACU | в `game_28292578` мод «Low Commander Upgrades Costs» загрузил свои blueprint-ы (`Blueprints Loading: modded files from "Low Commander Upgrades Costs" mod`); у PSG нет hook `system/Blueprints.lua` и нет записей в `Blueprints`/`Enhancements`; лобби-список не совпадает с игровым | нужна пара сессий «с PSG / без PSG» с ценой апгрейда в UI и списком модов из лога |
+| O-8 | Есть ли в UI тик симуляции `GameTick()` | объявлен в FAF `engine/User.lua:318`, FAF зовёт его в `ui/game/gamemain.lua:150`; v131 берёт из него метку UI-образца маршрута, запасной вариант — `snapshot.tick` (E-4 остаётся в силе: `GetGameTick` в UI нет) | строка лога с образцом, у которого возраст меньше 30 тиков при неизменном снимке |
+| O-9 | Один ли `_G` у sim-частей разных модов | на этом держится обмен PSG ↔ SCD (`PSGFactoryBridge`, v131); в коде FAF все sim-модули грузит один `import` | `bridge=used` в логе партии с обоими модами |
+| O-10 | Как выглядят круги, линии и значки мода на рельефе, издалека и на миникарте | FA-Binary-Patches `section/DrawFunc.cpp`: без проверки глубины, не тоньше 2 пикселей; `WorldMesh` с шейдером `RallyPoint` — как в `rallypoint.lua` | снимок из игры, `map_frame` в `[PSG_PERF]` |
 
 ## 5. Что менять в этом документе
 
