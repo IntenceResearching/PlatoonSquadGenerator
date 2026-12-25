@@ -93,9 +93,8 @@ foreign:<тип>:<x,z|:target>:<кол-во> distance=…`. Штатное пр�
 ## Процессные ловушки (проверено на v123–v126)
 
 - Каждая выдача = новая версия: `experiments/rally-NNN` (копия предыдущей
-  + сплайсы), `mod_info.lua` (name «Platoon Squad Generator vN», uid
-  `platoon_squad_generator_NN`, version NNN; описание — стандартный текст
-  v82, **без** списков фич и слова «experimental»), пакер
+  + сплайсы), `mod_info.lua` (заполнять по `AGENTS.md`, раздел 4; прежние указания
+  «name vN» и «описание — текст v82» отменены), пакер
   `tools/package_rallyNNN_experiment.py`, `checks.yml` — **четыре** сайта
   (`cp`, `rm`, packager, `compare`), `tests/test_vNNN_*.py`, evidence,
   README/TODO.

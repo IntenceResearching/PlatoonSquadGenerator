@@ -37,3 +37,82 @@
 - **Не оправдываться «в FAF это работает иначе».** Объяснение — строка лога или `файл:строка`.
 - Новая версия мода = новый UID + упаковщик + README + evidence + прогон
   `python -m unittest discover -s tests`.
+
+## 4. Как заполнять `mod_info.lua`
+
+Это требования FAF, а не наш вкус. Если другой документ репозитория говорит иначе, верно то, что здесь.
+Эталон: `experiments/rally-128/PlatoonSquadGenerator/mod_info.lua`. Новая версия начинается с копии последней карточки.
+
+### Шаблон
+
+```lua
+name = "Platoon Squad Generator"
+uid = "platoon_squad_generator_NNN"
+version = NNN
+author = "MacJoystick"
+copyright = "MIT License. Copyright (c) 2026 MacJoystick (https://github.com/IntenceResearching). Hooked FAF/Gas Powered Games files retain their original copyrights."
+url = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
+description = "<что делает мод>\n"
+    .. "<как им пользоваться>\n"
+    .. "AI disclosure: <участие ИИ и человека>\n"
+    .. "Sim mod: every player needs it. <где проверен и где нет>\n"
+    .. "License: MIT, see LICENSE. <атрибуция>\n"
+    .. "<куда писать об ошибках>"
+selectable = true
+enabled = true
+exclusive = false
+ui_only = false
+requires = {}
+conflicts = {}
+```
+
+### Что меняется в новой версии
+
+Только `version` и `uid`, оба на один и тот же номер. `description` меняется, если изменилось то, что видит игрок.
+Остальные поля не трогать без указания владельца.
+
+### Правила по полям
+
+| Поле | Правило | Почему |
+|---|---|---|
+| `name` | Всегда ровно `Platoon Squad Generator`. **Никаких `v128`, дат, `test`, `experimental`** | Правило хранилища: «No versioning in names», за нарушение наказывают автора и скрывают мод. Сервер объединяет выпуски по точному имени: другое имя станет отдельным модом без автообновления. Допустимо 3–100 печатных символов ASCII |
+| `uid` | `platoon_squad_generator_<version>`, новый в каждой версии | Повторный `uid` сервер не примет. По шаблону `^platoon_squad_generator_%d+$` мод находит свою папку: другой формат, в том числе GUID, его сломает |
+| `version` | Целое число от 1 до 9999, только растёт. Без кавычек, точек и `v` | Иначе сервер отклонит загрузку, а упаковщик — сборку |
+| `author` | `MacJoystick`. Короче 20 символов | Обязательное поле, длинное имя игра обрежет |
+| `copyright` | MIT, год, автор со ссылкой, оговорка о правах FAF/GPG | Правила хранилища требуют полную атрибуцию |
+| `url` и `github` | Оба поля, ссылка на репозиторий, не на архив | Менеджер модов показывает кнопки, только если заполнен `url`. Подходят GitHub, GitLab, Bitbucket, SourceForge и форум FAF |
+| `icon` | Поля нет, пока нет картинки. Когда появится: `"/mods/PlatoonSquadGenerator/icon.png"`, PNG, около 100×100, файл добавить в список упаковщика | DDS клиент FAF не читает. Сервер ищет картинку в ZIP по этому пути |
+| `selectable`, `enabled` | `true` | При `false` мод не виден или не загружается |
+| `exclusive` | `false` | `true` запрещает все остальные моды |
+| `ui_only` | `false`. **Не менять** | Мод отдаёт приказы юнитам, он нужен всем игрокам партии |
+| `requires` | `{}`, пока нет настоящей зависимости | |
+| `conflicts` | `{}`. Свои старые версии **не вписывать**, только чужие моды с доказанным конфликтом | FAF прямо пишет, что старые версии здесь не нужны |
+
+### Описание
+
+- На английском, коротко, строки разделены `\n`. Каждая строка — законченная мысль.
+- **В списке модов видны только первые три строки.** Поэтому: что делает, как пользоваться, `AI disclosure`.
+  Участие ИИ нельзя убирать или прятать в конец: правила требуют указывать его на видном месте.
+- Каждое утверждение сверять с кодом этой версии. Не писать «always» и «never», если есть исключение.
+- Не заявлять режимы, в которых мод не проверен. Непроверенное называть прямо.
+- Историю версий и отладки держать в README и evidence.
+
+### Проверка перед сборкой
+
+1. Скопировать `test_card_follows_the_faf_vault_rules` из `tests/test_v128_package.py` в тест новой версии и поменять номер.
+2. Файл загружается в Lua 5.0 (`LUA50`), весь набор тестов зелёный.
+3. Содержимое уже опубликованной версии не менять. Пересобрать тот же номер можно только по прямому указанию владельца
+   и только до загрузки в хранилище. Тогда предупредить, что у всех игроков должен быть одинаковый архив.
+4. В хранилище загружает владелец. Тестовые сборки FAF просит туда не класть.
+
+### Источники
+
+Сверено 2026-12-22. Правила FAF меняются: перед публикацией перечитать первые два.
+
+- [Vault Rules](https://wiki.faforever.com/en/Development/Vault/Rules) и [Guidelines](https://wiki.faforever.com/en/Development/Vault/Guidelines).
+- [`lua/MODS.LUA`](https://github.com/FAForever/fa/blob/develop/lua/MODS.LUA) — описание всех полей от FAF.
+- `FAForever/fa` @ `f643861`: `lua/ui/lobby/ModsManager.lua`, `lua/system/utils.links.lua` — что видит игрок.
+- `FAForever/faf-java-api` @ `5ffdaa6`: `ModService.java`, `validateModInfo` и `processUploadedMod` — что проверяет сервер.
+
+На сервер FAF карточка ещё не загружалась: проверки сервера известны из его кода, а не из опыта.
