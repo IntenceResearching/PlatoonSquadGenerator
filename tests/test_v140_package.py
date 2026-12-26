@@ -203,10 +203,28 @@ class TrajectoryPlanTests(unittest.TestCase):
         # SACU alone merges into the nearest squad; two or more keep their own.
         for marker in ('САКУ', 'SUBCOMMANDER', 'sacu_joined', 'самостоятельный сквад'):
             self.assertIn(marker, spec, marker)
-        # Experimentals: the owner said "how to do it -- needs checking", so the
-        # spec must carry the open questions instead of pretending to know.
-        for marker in ('EXPERIMENTAL', 'экспериментал', 'надо проверить'):
+        # Experimentals: the owner registered them in the mod, they take two
+        # squads into one, the formation is a wide front but player-changeable.
+        for marker in ('EXPERIMENTAL', 'экспериментал', 'широкий фронт',
+                       'experimental_merge', 'experimental_split', 'preset'):
             self.assertIn(marker, spec, marker)
+
+    def test_the_scd_area_scan_research_is_written_and_linked(self):
+        # "Eat experimentals into PSG with SCD's native area scan": the report
+        # must name the exact scan SCD uses and keep the pinned commits.
+        research = ROOT / 'docs/research/SCD-AREA-SCAN-EXPERIMENTALS.md'
+        self.assertTrue(research.exists(), research)
+        body = research.read_text(encoding='utf-8')
+        for marker in ('GetListOfUnits', 'IsInsideBounds', 'IsIdleState',
+                       'PSGFactoryBridge', 'SCDAreaScan', 'EXPERIMENTAL'):
+            self.assertIn(marker, body, marker)
+        for sha in ('331070e9dcd18e086a8bf74c3f1fcc97ba9a3ec6',
+                    '7302cf33f4e2659064b1a840134080e363117176'):
+            self.assertIn(sha, body, sha)
+        self.assertIn('SCD-AREA-SCAN-EXPERIMENTALS.md',
+                      self.design.read_text(encoding='utf-8'))
+        self.assertIn('SCD-AREA-SCAN-EXPERIMENTALS.md',
+                      self.todo.read_text(encoding='utf-8'))
 
     def test_the_notes_say_what_v140_is(self):
         notes = (ROOT / 'experiments/rally-140/NOTES.md').read_text(encoding='utf-8')
