@@ -206,7 +206,8 @@ class TrajectoryPlanTests(unittest.TestCase):
         # Experimentals: the owner registered them in the mod, they take two
         # squads into one, the formation is a wide front but player-changeable.
         for marker in ('EXPERIMENTAL', 'экспериментал', 'широкий фронт',
-                       'experimental_merge', 'experimental_split', 'preset'):
+                       'experimental_merge', 'experimental_split',
+                       'AttackFormation', 'два ближайших'):
             self.assertIn(marker, spec, marker)
 
     def test_the_scd_area_scan_research_is_written_and_linked(self):
@@ -215,9 +216,13 @@ class TrajectoryPlanTests(unittest.TestCase):
         research = ROOT / 'docs/research/SCD-AREA-SCAN-EXPERIMENTALS.md'
         self.assertTrue(research.exists(), research)
         body = research.read_text(encoding='utf-8')
+        # The scan is copied as a technique: no cross-mod bridge, so the report
+        # must cite SCD's functions and must not promise a bridge we will build.
         for marker in ('GetListOfUnits', 'IsInsideBounds', 'IsIdleState',
-                       'PSGFactoryBridge', 'SCDAreaScan', 'EXPERIMENTAL'):
+                       'PSGFactoryBridge', 'EXPERIMENTAL', 'EntityId'):
             self.assertIn(marker, body, marker)
+        self.assertIn('копируем приём', body)
+        self.assertNotIn('SCDAreaScan', body)
         for sha in ('331070e9dcd18e086a8bf74c3f1fcc97ba9a3ec6',
                     '7302cf33f4e2659064b1a840134080e363117176'):
             self.assertIn(sha, body, sha)
