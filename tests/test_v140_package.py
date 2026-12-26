@@ -217,6 +217,20 @@ class TrajectoryPlanTests(unittest.TestCase):
                        'ANTIAIR', 'тяжёл', 'inCount:1'):
             self.assertIn(marker, spec, marker)
 
+    def test_the_heavy_weight_metric_research_is_written_and_linked(self):
+        # The owner asked whether "heavy" can be computed instead of a hand
+        # table; the report answers with the blueprint numbers that back it.
+        research = ROOT / 'docs/research/HEAVY-WEIGHT-METRIC.md'
+        self.assertTrue(research.exists(), research)
+        body = research.read_text(encoding='utf-8')
+        for marker in ('BuildCostMass', 'Defense.Health', 'RateOfFire',
+                       'WeaponCategory', 'Artillery', 'heavy_rank_missing',
+                       'HEAVY_OVERRIDE', 'xel0305', 'ual0303'):
+            self.assertIn(marker, body, marker)
+        spec = self.design.read_text(encoding='utf-8')
+        self.assertIn('HEAVY-WEIGHT-METRIC.md', spec)
+        self.assertIn('HEAVY-WEIGHT-METRIC.md', self.todo.read_text(encoding='utf-8'))
+
     def test_the_scd_area_scan_research_is_written_and_linked(self):
         # "Eat experimentals into PSG with SCD's native area scan": the report
         # must name the exact scan SCD uses and keep the pinned commits.
