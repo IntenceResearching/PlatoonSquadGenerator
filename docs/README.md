@@ -10,6 +10,9 @@
   что проверять в игре. Совместный прогон обоих модов: `tools/check_scd_bridge.py`.
 - **[Аудит TODO от 2026-12-23](evidence/todo-audit-2026-12-23.md)** — разбор всех 57 исходных открытых пунктов:
   кодовые исправления, owner-only решения и native-only проверки.
+- **[v137: автоатака самолёта не выбивает его из отряда](evidence/version-137-auto-attack.md)** — узкое исключение
+  `AutoAttackCandidate`, приоритет UI-хинта игрока, восстановленный из архива исходник (`experiments/rally-137`),
+  16 модельных тестов и 280 регрессий v127–v136 на коде v137. Решение владельца и native A/B открыты.
 - **[v136: mock-baseline wait-then-search и ClaimIdleCandidates](evidence/version-136-idle-search-regression.md)** —
   регрессия локальной v136, результаты после синхронизации и границы native-проверки. Runtime в этом материале не изменён.
 - **[v135: native route ID и журнал refusal](evidence/version-135-route.md)** — совпавшие ID (включая модель float-коллизии) не удаляют маршрут;
