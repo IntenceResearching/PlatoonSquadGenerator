@@ -2,15 +2,16 @@
 
 **Дата:** 2026-12-26 (UTC)  
 **Статус:** только чтение кода и существующих логов; игра и сетевые тесты не запускались. Код PSG, ZIP и логи не изменялись.  
-**Объект:** PSG `experiments/rally-135`, FAF `f643861f1a37c4f7d72d66582d7cd495c442a515` (сборка 3841), SCD v61/v67/v69.
+**Объект:** PSG v129 в трёх доступных логах и архивах, локальная копия v135 только как дополнительное сравнение; FAF `f643861f1a37c4f7d72d66582d7cd495c442a515` (сборка 3841), SCD v61/v67/v69. В логах загружены PSG v129 + SCD v61; точный SHA загруженного SCD ZIP в них не записан.
 
 ## Короткий вывод
 
-1. **Локальной записи о партии `28320264` до этого отчёта нет.** В исходной рабочей копии не было её лога, документа или упоминания. Поэтому по ней нельзя установить ни источник `type=10`, ни состав юнитов, ни версии модов. Ниже это прямо обозначено; детали партии не установлены и не добавлены.
+1. **Партия `28320264` осталась неустановленной.** В исходной рабочей копии до этого отчёта её лога, документа или упоминания не было. Запрашиваемый загруженный файл `/tmp/arena-coding-uploads/game_238023_28320264.log` в этой песочнице недоступен; его содержимое и метаданные не проверены. Это не доказывает отсутствия файла у владельца. Поэтому по этой партии нельзя установить ни источник `type=10`, ни состав юнитов, ни версии модов.
 2. **`type=10` — это `Attack`, но не признак источника приказа.** Один и тот же тип может появиться от игрока, от автоматической атаки движка или от другого источника в sim; унаследованный маршрут также нельзя исключить без проверки его содержимого. Для `XAA0305` флаг `AutoInitiateAttackCommand=true` указан у двух оружий, поэтому автоатака остаётся правдоподобной гипотезой [Г], а не установленным источником конкретного приказа.
-3. **Новая проверка реконструкции движка уточняет старое упрощение «автоатака только при пустой очереди».** В `CAcquireTargetTask::CheckAutoInitiate` есть основной случай отсутствующего текущего приказа и отдельный случай финальной `Attack/FormAttack` с отсутствующей, погибшей или `destroy-queued` целью. При этом автоматическая команда вызывается с `clearQueue=true`. Это реконструкция `scfa-re`, а не трассировка установленного FAF 3841; нативная проверка ещё нужна.
-4. **В проверенном файле SCD v61 и v67 не найден прямой путь выдачи `Attack` самолёту или члену сквада.** `IssueAttack` находится в E6 `RestoreOrders`, который восстанавливает сохранённые приказы **восстановленного здания**. По проверенному коду нельзя приписать `type=10` SCD; это не нативная проверка и не исключает другие файлы, моды, игрока или движок.
-5. **Безопасного Lua-признака «это приказ игрока, а не автоатака/наследование» в исследованных API не найдено.** Поэтому эвристический фикс по одному `type=10`, пустой очереди, координате или `dispatch_hint` не предлагается и не реализуется.
+3. **Реконструкция движка уточняет старое упрощение «автоатака только при пустой очереди».** В `CAcquireTargetTask::CheckAutoInitiate` есть основной случай отсутствующего текущего приказа и отдельный случай финальной `Attack/FormAttack` с отсутствующей, погибшей или `destroy-queued` целью. При этом автоматическая команда вызывается с `clearQueue=true`. Это реконструкция `scfa-re`, а не трассировка установленного FAF 3841; нативная проверка ещё нужна.
+4. **Прямой маршрут PSG и путь SCD нужно различать.** В PSG v129/v135 нет `IssueAttack`; есть позиционные вызовы `IssueFormAttack`, которые в исследованной RE создают `FormAttack` (`type=11`) с `clearQueue=false`. `IssueAttack` в SCD v61/v67/v69 встречается только в sim-файле E6, но при обычной записи очереди через патч FAF `ReadStandingOrders` выбирает числовые `x/z` раньше `command.target`, а `RestoreOrders` для `Attack` берёт только `order.Target`. Следовательно, проверенный E6 не даёт обычный путь восстановления entity-`Attack`; это не нативное исключение других модов, игрока или движка.
+5. **Таймер и выполняющаяся attack-задача не атрибутируют приказ.** В RE есть отдельные `TargetCheckInterval` и 30-тиковый cooldown ретаргет-пробы; ни один из них не является общим таймером источника команды. `CUnitAttackTargetTask` описывает выполнение текущей команды, но не хранит её источник в наблюдаемом Lua-поле.
+6. **Безопасного Lua-признака «это приказ игрока, а не автоатака/наследование» в исследованных API не найдено.** Поэтому эвристический фикс по одному `type=10`, пустой очереди, координате, таймеру или `dispatch_hint` не предлагается и не реализуется.
 
 ## 1. Уровни доказательств и пределы
 
@@ -21,20 +22,25 @@
 | **F** | Чтение исходников, аннотаций FAF и связанных патчей для бинарного API на закреплённом коммите. Аннотация API или патч не равны проверке запущенного исполняемого файла. |
 | **R** | Независимая реконструкция `Draiget/scfa-re` на коммите `9ac977fb45366896bd6cc0d47f92fa23118efee6`. Это не первичный исходный код и не нативная трассировка FAF 3841; в реконструкции могут быть различия или дополнения. |
 | **S** | Чтение кода SCD на указанной версии; не доказывает поведение конкретной партии. |
+| **Z** | Проверка именно ZIP-архива: список элементов, токены и/или байтовое совпадение с закреплённым источником. Не доказывает, что именно этот ZIP был загружен в партию. |
 | **Г** | Гипотеза или план проверки, а не установленный факт. |
 | **Н** | Нативная проверка в запущенной FAF/SCFA или сети. **В этом отчёте не выполнялась.** |
 
 Дополнительно: локальный коммит PSG — `9da1ca7`; ранее упомянутый фиксированный коммит `29262b54` в локальном репозитории отсутствует и не используется. Для локального кода взята доступная копия `experiments/rally-135`. В v135 изменены приём маршрутов с совпадающими ID и диагностика; механизм автоатаки, обычные приказы игрока/`unattributed_build` и маршруты из одних `Move` не меняются. Модельные и Lua-тесты не заменяют нативную проверку ([`version-135-route.md`](../evidence/version-135-route.md)).
 
+Проверенные PSG архивы: v129 SHA-256 `aa8c0f68affdac3726f644205a88ff90e9ad72b038779665340db92719d9d81c` (23 элемента), v135 SHA-256 `d551e97fae2ce2e7fe863dffa2d157a3fa20c029c3c92665f2630fca86edac9e` (25 элементов). Общие с локальным деревом файлы совпали; это не доказывает, что v135 загружался в три логовые партии.
+
 ## 2. Что показывают существующие логи
 
-### 2.1. Партия `28320264`
+### 2.1. Партия `28320264` — исторический поиск и недоступный загруженный файл [Л]
 
-В исходной рабочей копии, до добавления этого отчёта, поиск `28320264` ничего не дал. Следовательно:
+В исходной рабочей копии, до добавления этого отчёта, поиск `28320264` ничего не дал. Это историческое наблюдение, а не утверждение, что файл отсутствует у владельца сейчас. Запрашиваемый путь к загруженному файлу `/tmp/arena-coding-uploads/game_238023_28320264.log` в этой песочнице недоступен; его содержимое не проверено и не использовалось как доказательство.
 
-- нет основания отнести к ней какие-либо `external_queue_released`, `manual_or_foreign_release` или `dispatch_hint`;
+Следовательно:
+
+- нет основания отнести к ней какие-либо `external_queue_released`, `manual_or_foreign_release` или `dispatch_hint` из доступных трёх логов;
 - нельзя утверждать, что там были `XAA0305`, SCD, PSG v129 или конкретный `type=10`;
-- для заключения именно по этой партии нужен сам лог или его фрагмент с тиком, армией, группой, юнитом и снимком очереди.
+- для заключения именно по этой партии нужен сам лог или его фрагмент с тиком, армией, группой, юнитом, сырым `targetId` (если доступен) и снимком очереди.
 
 ### 2.2. Три доступные партии v129 [Л]
 
@@ -44,6 +50,8 @@
 - B: `docs/playtests/logs/28311373/game_28311373.log`, строки 1904 и 1909;
 - D: `docs/playtests/logs/28312040/game_28312040.log`, строки 2071 и 2076.
 
+Логи фиксируют названия и UID модов, но не SHA их ZIP. Поэтому ниже «SCD v61» означает версию, названную в логе; точный загруженный архив ещё нужно подтвердить по манифесту или SHA-256. Канонические ZIP v61/v67/v69 отдельно проверены в разделе 6.1 [Z].
+
 Ниже подсчитаны именно подробные строки `external_queue_released` с полем `queue=type=...`; короткие строки события без этого поля в таблицу не входят. Это одна выборка по трём логам; количества не являются независимыми доказательствами.
 
 | Лог | `type=10 Attack` | `type=35/36 AggressiveMove` | Другие типы | Итого подробных снятий |
@@ -52,7 +60,7 @@
 | B / 28311373 | 147 | 5 | 9 | 161 |
 | D / 28312040 | 10 | 111 (71 + 40) | 2 | 123 |
 
-Контроль подсчёта: все строки `external_queue_released`, включая короткие, — 264/319/244 для A/B/D; подробных — 133/161/123.
+Контроль подсчёта: все строки `external_queue_released`, включая короткие, — 264/319/244 для A/B/D; подробных — 133/161/123. Raw `queue=type=` counts: A `10=92,16=7,2=1,35=11,36=22`; B `10=147,2=1,20=3,35=5,8=5`; D `10=10,2=2,35=71,36=40`.
 
 Типы по FAF `lua/sim/commands/shared.lua` на `f643861`:
 
@@ -83,23 +91,29 @@
 Важно не превращать это в слишком сильный вывод:
 
 - `commanded=true` в подробной строке — внутреннее поле состояния PSG (`e.commanded`), а не подтверждение приказа игрока; формат строки формируется в `runtime.lua` около строк 3258–3265 текущей рабочей копии;
-- `target=true` означает только успех проверки `if q[1].target then`; в этой строке нет `targetId`, поэтому одинаковые координаты и `target=true` не доказывают одну и ту же цель;
+- `target=true` означает только успех проверки `if q[1].target then`; в этой строке нет `targetId`. Литерал `targetId` отсутствует во всех трёх проверенных логах (`0/0/0`), а все подробные `type=10` имеют `target=true`. Обёртка FAF [`GetCommandQueue`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/Unit.lua#L5248-L5263) преобразует `targetId` в `target` и при успехе заменяет `x/y/z` позицией сущности; поэтому записанные `target=true` и координаты не идентифицируют цель или исходную позицию команды;
 - E3/E2 SCD описывают автоматическое пополнение и укомплектование домена, а не запись `IssueAttack`; временная близость не является атрибуцией;
 - `baseline_route owned=true` подтверждает наличие исходного снимка (`baseline`) у PSG, но не доказывает происхождение новой `Attack`.
 
 Таким образом пример совместим как с ручной атакой по одной цели, так и с автоматической атакой по одной цели; по нему источник не устанавливается.
 
-### 2.4. `dispatch_hint` не позволяет атрибутировать `type=10` [Л]
+Аналогичный пример есть в D: в окне тика 26973 юниты `780/782` имеют `commanded=true queue=type=10 count=1 target=true` с одинаковыми `x=596.44104003906 z=768.78558349609`; это те же ограничения полей, а не доказательство общей цели или источника.
+
+### 2.4. `dispatch_hint` и `command_id` не позволяют атрибутировать `type=10` [Л]
 
 В тех же логах:
 
-| Лог | Строк `dispatch_hint` | из них `marked=0` | Строк `order_hint_wrapper status=invoked` |
-|---|---:|---:|---:|
-| A | 2604 | 2604 | 122 |
-| B | 4497 | 4495 | 119 |
-| D | 4306 | 4299 | 119 |
+| Лог | Строк `dispatch_hint` | из них `marked=0` | Строк `order_hint_wrapper status=invoked` | из них с `repeated=N` |
+|---|---:|---:|---:|---:|
+| A | 2604 | 2604 | 122 | 74 |
+| B | 4497 | 4495 | 119 | 107 |
+| D | 4306 | 4299 | 119 | 102 |
 
-`OrderHint` в текущем коде только помечает подходящие записи отправленных отрядов для проверки; он сам приказ не выдаёт. Обёртка UI вызывается из `OnCommandIssued`, поэтому строка `status=invoked` фиксирует вызов UI-обработчика, но не доказывает конкретный `Attack` или принятие приказа sim. `marked=0` не доказывает отсутствие ручного вмешательства; `marked>0` лишь означает совпадение с записью отправленного отряда, а не источник командной очереди.
+Числа в последнем столбце — количество строк, а не общее число вызовов: одна строка может содержать `repeated=N`. Поэтому `122/119/119` нельзя читать как общее число вызовов. В B есть две строки `dispatch_hint` с `marked>0`, в D — семь; это лишь совпадения с записями отправленных отрядов.
+
+`OrderHint` в текущем коде только помечает подходящие записи отправленных отрядов для проверки; он сам приказ не выдаёт. Обёртка UI вызывается из `OnCommandIssued`, поэтому строка `status=invoked` фиксирует вызов UI-обработчика, но не доказывает конкретный `Attack` или принятие приказа sim. `marked=0` не доказывает отсутствие ручного вмешательства; `marked>0` не является источником командной очереди.
+
+Отдельно, во всех проверенных строках `[PSG_AUTO_SCAN] ... source=sim entry=...` поле `command_id` равно `?` (`0/40/0` строк `type=10` в A/B/D). Это не даёт связать снимок очереди с конкретной отправкой PSG по ID; координаты и тип команды остаются только эвристикой.
 
 ## 3. FAF: автоматическая атака и очереди
 
@@ -124,6 +138,8 @@
 
 В [`Sim.cpp`](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/Sim.cpp#L483-L541) показан путь, где при `clearQueue=true` перед добавлением команды вызывается `ClearCommandQueue()`. Это важно для гипотезы о выводе из отряда, но ещё не доказывает точное поведение FAF 3841: нужна нативная проба, а также учёт возможных отказов `ProcessIssuedUnitCommand`.
 
+В той же RE ветке автоматический приказ создаётся как `UNITCOMMAND_Attack` с entity ID цели и `mPos={0,0,0}` (строки 593–600). Это не означает, что каждая нативная `Attack` имеет нулевые координаты: FAF Lua-обёртка может заменить `x/y/z` текущей позицией цели. Следовательно, координата в журнале PSG не является надёжным отпечатком источника или исходного target payload [R/F].
+
 ### 3.3. Скорость и `CanFire` — не атрибуция [F]
 
 В [`UnitWeapon.lua`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Sim/UnitWeapon.lua#L26-L56) есть псевдокод `CanFire` и проверка скорости около `0.25 * MaxAirSpeed * _SpeedMult` для крылатого оружия. Это часть условия **открытия огня и захода на цель**, а не Lua-поле источника команды. Из этой ветки нельзя сделать вывод, что высокая скорость отключает `AutoInitiateAttackCommand`: `CanFire` и `CheckAutoInitiate` относятся к разным уровням. Скорость юнита нельзя использовать как доказательство «это автоатака» или «это приказ игрока».
@@ -135,6 +151,14 @@
 - Исключение с финальной атакой и погибшей целью, возможные переходные состояния очереди и различия нативной версии не дают гарантии ни в одну сторону.
 - Флаг оружия позволяет узнать, **способен ли юнит** на автоатаку. Он не позволяет узнать, **кто выдал конкретную** `Attack`.
 
+### 3.5. Таймер и выполняющаяся attack-задача не дают атрибуцию [F/R/Г]
+
+- **Расчёт интервала — не наблюдённый таймер.** FAF [`blueprints-weapons.lua`](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/blueprints-weapons.lua#L52-L140) вычисляет `TargetCheckInterval`, если его нет: `min(0.5 / RateOfFire, MaxRadius / 30)`, затем применяет ограничения и округляет вниз до десятых. Для двух оружий с флагом при стандартной обработке FAF получается **0.4** для `Turret` (`min(0.5 / (10/8), 25/30) = 0.4`) и **0.5** для `AAGun01` (`min(0.5 / (10/10), 60/30) = 0.5`). Это расчёт по файлу юнита, а не измерение в трёх логах. Конструктор RE имеет отдельное умолчание `TargetCheckInterval=3.0` ([`RUnitBlueprint.cpp`](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/resource/blueprints/RUnitBlueprint.cpp#L819-L833)); его нельзя смешивать с расчётным значением или считать наблюдённым таймером.
+- **RE использует этот интервал для планирования, а не для определения источника.** [`CAcquireTargetTask::Execute`](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CAcquireTargetTask.cpp#L337-L348) вычисляет `intervalTicks=ceil(TargetCheckInterval*10)` (минимум 1) и `waitStatus=intervalTicks+1`; для расчётных 0.4/0.5 это `intervalTicks=4/5`, `waitStatus=5/6`. Нельзя из этого сделать вывод, что автоатака происходит ровно каждые 4/5 тиков. Отдельная константа `kAcquireTargetRetargetCooldownTicks=30` (строки 115 и 747–770) относится к пробе повторного выбора цели для неподвижной позиции и уменьшается в `Execute` (строки 465–467); это не общий 30-тиковый таймер автоматической атаки и не поле журнала.
+- **Выполнение задачи не говорит, кто выдал команду.** [`CUnitAttackTargetTask::HandleCommandEvent`](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitAttackTargetTask.cpp#L863-L930) копирует `mCommand->mTarget` и меняет состояние задачи; `TaskTick` дополнительно проверяет текущую/следующую команду (строки 1100–1107 и 1121–1123). Ни одно из этих состояний не содержит источник игрока, автоатаки, наследования или другого мода. Сравнение «выполняется ли attack task» с ожидаемым маршрутом PSG поэтому не атрибутирует приказ.
+- **Прямой вызов маршрута PSG отличается в RE, но это нужно проверять нативно.** PSG v129/v135 вызывает `IssueFormAttack(..., step.position, formation, 0)` (v129 `runtime.lua` 3616/4692; v135 3707/4788). RE binder [`IssueFormAttack`](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/CCommandLuaFunctionRegistrations.cpp#L2831-L2850) создаёт `UNITCOMMAND_FormAttack`, а общий formation helper вызывает `IssueCommandToSelectedUnits(..., false)` (строки 574–578). Автоматическая ветка RE вместо этого создаёт `UNITCOMMAND_Attack` с `clearQueue=true`. Следовательно, контролируемое нативное A/B может проверить разницу `type=11`/`clearQueue=false` против `type=10`/`clearQueue=true`; существующие логи этой разницы не фиксируют.
+- В подсчитанных подробных `external_queue_released` и AutoScan-строках `type=11` не встречен. Это не доказывает отсутствие маршрута атаки PSG: `RecordDispatch` пишет только число steps, а не actions/coordinates, а AutoScan `command_id=?`. Нужен отдельный поток команд или пассивная нативная проба, а не вывод из отсутствия строки.
+
 ## 4. Почему текущие признаки PSG не решают проблему [C]
 
 | Код/сигнал | Что он действительно делает | Чего он не доказывает |
@@ -144,6 +168,8 @@
 | `queueIsOurMove` (~556) | Принимает только один Move/FormMove в собственную позицию слота | `Attack` по определению не считается «своим»; автоатака будет отнесена к чужой команде |
 | `dispatch_hint` / `OrderHint` | UI-уведомление, помечающее записи отправленных отрядов для проверки | Не устанавливает тип или источник записи очереди и не доказывает принятие приказа sim; `marked=0` не исключает игрока |
 | `external_queue_released` | Фиксирует, что PSG снял юнит из учёта и какая команда была видна в момент снятия | Не фиксирует, кто создал команду; `commanded` и `target=true` имеют упомянутые выше ограничения |
+| FAF `GetCommandQueue` wrapper | Преобразует `targetId` в `target`; при найденной entity заменяет `x/y/z` её текущей позицией | Не сохраняет исходный target payload и не добавляет источник; записанные `target=true`/координаты не идентифицируют цель |
+| `[PSG_AUTO_SCAN] command_id=?` | Показывает только доступные в снимке поля очереди | Не позволяет связать запись с dispatch record по ID; `type` и координаты не определяют источник |
 
 Особенно важен контрпример для любого правила «игрок может вывести юнит только явным образом через интерфейс PSG». Если игрок из состояния покоя выдаёт `Attack` `XAA0305` по врагу, это может выглядеть так же, как автоатака. Обратное правило «все `type=10` у юнита с `AutoInitiateAttackCommand` оставлять в отряде» также неправильно: оно проигнорирует реальный ручной вывод. Нужно решение политики, а не новая эвристика.
 
@@ -168,13 +194,19 @@
 
 ## 6. SCD v61/v67/v69 [S]
 
-### 6.1. Проверенные версии
+### 6.1. Проверенные версии и именно ZIP [S/Z]
 
-- **v67 (`f5e52cc6`):** `f5e52cc689c3a23ca06c7f3d944f645cae12d172`, файл `lua/sim/domain_visual_prototype.lua`; проверен именно этот коммит, а не только более новый `main`.
-- **v69:** `aa9d097734a73261d07b751fdd511f6c9ecc9b05`; основная логика E6 там та же.
-- **v61:** коммит тега `f950e3bdb113a44f5cfbbf8b925a9e667446706e`; именно v61 указана в трёх доступных логах, поэтому дополнительно проверен и он.
+Проверены не только исходные файлы на `main`, но и канонические архивы; sim-файл `faf-base-domains/lua/sim/domain_visual_prototype.lua` в каждом ZIP байт-в-байт совпал с файлом закреплённого коммита и с локально скачанной копией:
 
-### 6.2. Что делает E6
+| Версия | Закреплённый коммит | SHA-256 ZIP | Результат аудита |
+|---|---|---|---|
+| v61 | `f950e3bdb113a44f5cfbbf8b925a9e667446706e` | `a8887687df72c83571be80e81d3c8362a4323516f45029783f54ae4f0f803829` | 11 элементов; `IssueAttack` только в sim E6 |
+| v67 | `f5e52cc689c3a23ca06c7f3d944f645cae12d172` | `e71cef2af040f91232baadc585ff33c7aacddafb9c7347e9dfdb8b1bf85ba3ef` | 11 элементов; SHA-256 совпал с `SHA256SUMS.txt` |
+| v69 | `aa9d097734a73261d07b751fdd511f6c9ecc9b05` | `220cf3dbf51c6a46d0c4e8dbf77b1b3b1de68c80e1ac6d76df3ae233492c9d05` | 11 элементов; `IssueAttack` только в sim E6 |
+
+Во всех трёх ZIP нет `IssueFormAttack` или `IssueCommand`; токены `IssueAttack` (по четыре) находятся только в `faf-base-domains/lua/sim/domain_visual_prototype.lua`. Это доказательства именно версий исходного кода, **не доказательство**, что именно канонический v61 ZIP был загружен в партии: лог называет v61/UID, но не содержит SHA-256 архива.
+
+### 6.2. Что делает E6 — и почему обычный entity-`Attack` не восстанавливается [S/F/Z]
 
 В v67:
 
@@ -185,30 +217,47 @@
 
 В v61 та же базовая схема: `ReadStandingOrders` на строке 4249, `RestoreOrders` на строке 4392, `IssueAttack` на строке 4426; вызовы также ведут к восстановленному зданию/замене. Поиск по проверенному файлу v61 не нашёл другого пути выдачи `Attack`. При этом в v61 нет исключения для PSG `Guard`, добавленного в v67, поэтому версии не следует считать полностью идентичными.
 
-**Вывод по коду [S]:** в проверенном `domain_visual_prototype.lua` v61/v67 нет прямого пути выдать `Attack` `XAA0305` во время сборки сквада. Это не доказывает отсутствие таких путей в других файлах SCD или других версиях и не является нативным доказательством для партии; другие моды, вмешательство игрока и автоматическая атака движка остаются возможными источниками.
+**Важное ограничение приоритета полей [S/F]:** в v61 `ReadStandingOrders` при выборе записи сначала проверяет `Position/position`, затем конечные `command.x/z`; ветка `command.target/Target` используется только если обе предыдущие не подошли (строки 4261–4273; в v69 аналогично строки 4560–4572). Патч FAF [`SimGetCommandQueueInsert`](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b56d62271301041801eb7390f1fd582135/section/SimGetCommandQueue.cpp#L3-L19) записывает числовые `x/y/z` для каждой команды и отдельный строковый `targetId`; обёртка Lua затем добавляет `target` и перезаписывает координаты при успешном преобразовании. Таким образом, при обычных конечных `x/z` SCD сохраняет `Pos`, даже если `target` существует.
+
+Но `RestoreOrders` для `Attack` и `Guard` использует только `order.Target` (v61 строки 4437–4442; v69 строки 4763–4768), а не `order.Pos`. Если SCD сохранил `Pos`, `order.Target` равен `nil`, условие `argument ~= nil` не выполняется и вызов `IssueAttack`/`IssueGuard` не происходит. Следовательно, **при стандартной записи очереди через патч FAF проверенный E6 не образует обычный путь восстановления `Attack` по сущности**. Это не утверждение о всех возможных пользовательских таблицах очереди: если другой код вернёт цель без конечных `x/z`, ветка может сработать. Отдельный `ReadGuardTarget` читает `target` напрямую и не должен смешиваться с этим выводом.
+
+**Вывод [S/Z]:** `IssueAttack` в канонических ZIP — не доказательство источника `type=10`; при обычной форме очереди FAF проверенный E6 даже теряет цель перед восстановлением. Точный загруженный ZIP, другие моды, игрок, унаследованная очередь и автоматическая атака движка всё ещё не исключены без нативной проверки.
 
 ### 6.3. Ошибочный комментарий о типах
 
 В v61/v67 комментарий `Approval.CommandTypeName` содержит `9 = Attack` и `13 = Guard` (v67: строки 4349–4351; v61: 4211–4213). По FAF `shared.lua` это неверно: **9 — BuildAssist, 10 — Attack, 15 — Guard**. При этом сам `CommandTypeName` в проверенном коде импортирует `/lua/sim/commands/shared.lua` и берёт `UnitQueueDataToCommand`, поэтому поиск по таблице выполняется по правильной FAF-таблице. Комментарий нельзя принимать за основание менять логику или интерпретировать `type=10` как `BuildAssist`.
 
-## 7. Что нужно для решения, а не для догадки
+## 7. Таблица утверждений, источников и пределов
 
-1. **Предоставить лог `28320264`** или его фрагмент. Без него установление источника именно этой партии невозможно.
-2. Провести нативную пробу без изменения очереди на FAF 3841 с `XAA0305`:
-   - пустая очередь + видимый противник;
-   - живой Move/Patrol + противник;
-   - финальный `Attack` с погибшей целью;
-   - унаследованный маршрут фабрики и ручной `Move`/`Attack` во время сбора;
-   - ручной `Attack` игрока по той же цели;
-   - повтор с SCD v61, v67 и без SCD, отдельно фиксируя версии модов.
-3. В пробе записывать до/после доступные через выбранный интерфейс поля: очередь, `commandType`, `targetId`, координаты и события PSG. `currentCommand`, `nextCommand` и эффект `clearQueue` фиксировать только при наличии нативного наблюдения; иначе пометить их недоступными. Не блокировать и не очищать очередь в диагностике.
-4. Владельцу нужно выбрать политику: явный вывод через интерфейс PSG, обработка обычного приказа вне интерфейса, либо отдельный согласованный механизм на стороне движка с источником/меткой команды. Изменение движка требует отдельного поручения; обычные приказы игрока при этом не блокируются. Пока нет доказанного различия, автоматическое исправление по `type=10` может либо проигнорировать игрока, либо ошибочно держать юнит в скваде.
+| Утверждение | Источник | Что действительно установлено | Ограничение |
+|---|---|---|---|
+| По `28320264` источника нет | [Л] | В исходной копии записи не было; запрошенный загруженный файл в песочнице недоступен | Содержимое загруженного файла не проверено; это не доказывает отсутствие лога у владельца |
+| В A/B/D подробных снятий `type=10` — 92/147/10 | [Л] | PSG v129 и SCD v61 названы в логах; тип соответствует `Attack` | SHA загруженного SCD ZIP и источник каждой команды не записаны |
+| `XAA0305` способен на автоатаку | [F] | Два оружия имеют `AutoInitiateAttackCommand=true`; удалённый файл blueprint байт-в-байт совпадает с локальным, SHA `b1bced837a6d3f46cede9395ab68ad4fe1f3fac62612f708139747c1fdab66b7` | Возможность не идентифицирует создателя конкретной `Attack` |
+| RE допускает автоатаку и `clearQueue=true` | [R] | Есть ветки отсутствующей текущей команды и финальной атаки с погибшей целью | Независимая реконструкция, не нативная трассировка FAF 3841 |
+| В проверенных PSG ZIP нет `IssueAttack` | [C/Z] | В v129/v135 ZIP только позиционные `IssueFormAttack`; в RE это `FormAttack` (`type=11`), `clearQueue=false` | Не доказывает поведение установленного нативного FAF или другую версию PSG |
+| В канонических SCD ZIP `IssueAttack` только в E6 | [S/Z] | В канонических v61/v67/v69 ZIP токен только в sim `domain_visual_prototype.lua` | При стандартной очереди FAF `ReadStandingOrders` теряет цель из-за приоритета `x/z`; точный загруженный ZIP неизвестен |
+| `target=true` и координаты не идентифицируют цель | [F/Л] | Обёртка FAF преобразует `targetId` в `target` и перезаписывает координаты; литерал `targetId` в трёх логах отсутствует | Нужен исходный `targetId`/идентификатор сущности до обёртки или отдельная нативная трассировка |
+| Таймер и выполняющаяся задача не определяют источник | [F/R] | Есть интервал проверки цели, отдельная пауза повторного выбора цели и состояния `CUnitAttackTargetTask` | Ни одно из них не является полем источника команды; нативной проверки нет |
+
+## 8. Минимальный план только чтения: нативное A/B или анализ replay/потока команд
+
+**Нативная проверка не выполнялась.** План ниже не меняет код PSG, очереди или моды; он нужен для различения гипотез, а не для автоматического исправления.
+
+1. **Зафиксировать окружение:** точную сборку и хеши патчей FAF, PSG v129 ZIP (`aa8c0f68affdac3726f644205a88ff90e9ad72b038779665340db92719d9d81c`), выбранный SCD ZIP с одним из SHA-256 в §6.1, манифесты всех модов и SHA-256 blueprint `XAA0305`. Отключить посторонние моды; использовать один map/scenario и одного `XAA0305` с одной целью.
+2. **Минимальные варианты:** PSG v129 без SCD и PSG v129 + точный SCD v61. Дополнительный контрольный вариант без PSG помогает отделить автоатаку движка от модового маршрута; v67/v69 добавлять только если нужно проверить конкретную версию.
+3. **Одинаковые сценарии:** пустая очередь + видимый противник; живой Move/Patrol + противник; финальный `Attack` с погибшей целью; ручной `Attack` игрока по той же цели; унаследованный фабричный маршрут; отдельно позиционный маршрут атаки PSG, если его можно настроить без изменения очереди диагностикой.
+4. **Пассивно записать до/после:** тик, армию, ID сущности юнита, `commandType`, исходный `targetId` до обёртки FAF (если доступен), идентификатор найденной сущности, координаты, `blueprintId`, состояние группы, задачи, маршрута и отправки PSG и события обёртки. `currentCommand`, `nextCommand` и эффект `clearQueue` записывать только при реальном нативном наблюдении; иначе пометить недоступным. **Не блокировать и не очищать очередь.**
+5. **Интерпретация:** RE предсказывает автоматический `Attack`/`type=10` с `clearQueue=true` и PSG `FormAttack`/`type=11` с `clearQueue=false`; это гипотезы для A/B, а не атрибуция по одному наблюдению. Разница только с SCD тоже не доказывает `IssueAttack`: нужен точный архив и поток команд или нативная трассировка. Обычные приказы игрока остаются разблокированными.
+6. **Вариант анализа replay:** при наличии `.fafreplay` можно использовать существенный `tools/replay_commands.py` с `faf-replay-parser` 0.6.0 для выбранного юнита и диапазона тиков. Он выводит разобранные `IssueCommand`/`IssueFactoryCommand` и ID цели, но это поток входных команд, а не доказательство выполнения. Отсутствие команды не исключает внутреннюю автоатаку sim или другой мод; исходный `targetId` до обёртки требует инструментального нативного наблюдения, а не одного парсера. Достоверного replay для `28320264` здесь не найдено.
+
+Владельцу остаётся выбрать политику: явный вывод через интерфейс PSG, обработка обычного приказа вне интерфейса, либо отдельно согласованный API движка с источником/меткой команды. Пока различия не доказаны, автоматическое правило по `type=10`, пустой очереди, координате, таймеру или `dispatch_hint` может ошибочно держать игрока в скваде или игнорировать его приказ.
 
 ## Источники
 
-- FAF `f643861f1a37c4f7d72d66582d7cd495c442a515`: [WeaponBlueprint.lua, AutoInitiateAttackCommand](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Core/Blueprints/WeaponBlueprint.lua#L54-L56), [UnitWeapon.lua, псевдокод CanFire](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Sim/UnitWeapon.lua#L26-L56), [shared.lua, таблица команд](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/commands/shared.lua#L237-L305) и [коды 35/36](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/commands/shared.lua#L348-L356), [XAA0305_unit.bp](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/units/XAA0305/XAA0305_unit.bp#L186-L256), [commandmode.lua, OnCommandIssued](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/commandmode.lua#L690-L724), [FactoryUnit.lua, OnStopBuild](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/units/FactoryUnit.lua#L132-L164).
+- FAF `f643861f1a37c4f7d72d66582d7cd495c442a515`: [WeaponBlueprint.lua, AutoInitiateAttackCommand](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Core/Blueprints/WeaponBlueprint.lua#L54-L56), [UnitWeapon.lua, псевдокод CanFire](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/engine/Sim/UnitWeapon.lua#L26-L56), [shared.lua, таблица команд](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/commands/shared.lua#L237-L305) и [коды 35/36](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/commands/shared.lua#L348-L356), [XAA0305_unit.bp](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/units/XAA0305/XAA0305_unit.bp#L186-L256), [commandmode.lua, OnCommandIssued](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/ui/game/commandmode.lua#L690-L724), [FactoryUnit.lua, OnStopBuild](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/units/FactoryUnit.lua#L132-L164), [blueprints-weapons.lua, TargetCheckInterval](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/blueprints-weapons.lua#L52-L80), [Blueprints.lua, ProcessWeapons](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/system/Blueprints.lua#L1173), [Unit.lua, GetCommandQueue](https://github.com/FAForever/fa/blob/f643861f1a37c4f7d72d66582d7cd495c442a515/lua/sim/Unit.lua#L5248-L5263).
 - FA-Binary-Patches `b8f962b56d62271301041801eb7390f1fd582135`: [SimGetCommandQueue.cpp](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b56d62271301041801eb7390f1fd582135/section/SimGetCommandQueue.cpp#L3-L19) и [LuaCFuncs.h](https://github.com/FAForever/FA-Binary-Patches/blob/b8f962b56d62271301041801eb7390f1fd582135/include/LuaCFuncs.h) (файл проверен целиком; `DeleteCommand` — строка 1022).
-- Независимая реконструкция `Draiget/scfa-re@9ac977fb45366896bd6cc0d47f92fa23118efee6`: [CAcquireTargetTask.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CAcquireTargetTask.cpp), [Sim.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/Sim.cpp), [CFactoryBuildTask.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.cpp), [IAiCommandDispatchImpl.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/ai/IAiCommandDispatchImpl.cpp), [CWldSessionCommands.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/CWldSessionCommands.cpp), [CCommandLuaFunctionRegistrations.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/CCommandLuaFunctionRegistrations.cpp), [UserLuaUnits.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/UserLuaUnits.cpp) и [CUnitCommand.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/CUnitCommand.cpp). Это RE, а не нативная проверка FAF 3841.
-- SCD: [v67 domain_visual_prototype.lua](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/f5e52cc689c3a23ca06c7f3d944f645cae12d172/lua/sim/domain_visual_prototype.lua), [v61 domain_visual_prototype.lua](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/f950e3bdb113a44f5cfbbf8b925a9e667446706e/lua/sim/domain_visual_prototype.lua), [v69 domain_visual_prototype.lua](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/aa9d097734a73261d07b751fdd511f6c9ecc9b05/lua/sim/domain_visual_prototype.lua).
+- Независимая реконструкция `Draiget/scfa-re@9ac977fb45366896bd6cc0d47f92fa23118efee6`: [CAcquireTargetTask.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CAcquireTargetTask.cpp), [Sim.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/Sim.cpp), [CFactoryBuildTask.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CFactoryBuildTask.cpp), [IAiCommandDispatchImpl.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/ai/IAiCommandDispatchImpl.cpp), [CWldSessionCommands.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/CWldSessionCommands.cpp), [CCommandLuaFunctionRegistrations.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/CCommandLuaFunctionRegistrations.cpp), [UserLuaUnits.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/sim/UserLuaUnits.cpp) и [CUnitCommand.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/CUnitCommand.cpp), [CUnitAttackTargetTask.cpp](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/unit/tasks/CUnitAttackTargetTask.cpp), [RUnitBlueprint.cpp, умолчания оружия](https://github.com/Draiget/scfa-re/blob/9ac977fb45366896bd6cc0d47f92fa23118efee6/src/moho/resource/blueprints/RUnitBlueprint.cpp#L819-L833). Это RE, а не нативная проверка FAF 3841.
+- SCD: [v67 domain_visual_prototype.lua](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/f5e52cc689c3a23ca06c7f3d944f645cae12d172/lua/sim/domain_visual_prototype.lua), [v61 domain_visual_prototype.lua](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/f950e3bdb113a44f5cfbbf8b925a9e667446706e/lua/sim/domain_visual_prototype.lua), [v69 domain_visual_prototype.lua](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/aa9d097734a73261d07b751fdd511f6c9ecc9b05/lua/sim/domain_visual_prototype.lua). Канонические ZIP: [v61](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/f950e3bdb113a44f5cfbbf8b925a9e667446706e/Supreme-Commander-Domain-E4-v61.zip), [v67](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/f5e52cc689c3a23ca06c7f3d944f645cae12d172/releases/Supreme-Commander-Domain-E4-v67.zip), [v69](https://github.com/IntenceResearching/Supreme-Commander-Domain/blob/aa9d097734a73261d07b751fdd511f6c9ecc9b05/releases/Supreme-Commander-Domain-E4-v69.zip).
 - Локальные данные: три лога из `docs/playtests/logs/28310673/`, `docs/playtests/logs/28311373/` и `docs/playtests/logs/28312040/`, сводка `docs/playtests/analysis-v129-28310673-28311373-28312040.md`, а также девять документов, перечисленных в разделе 5; состояние v135 — [`version-135-route.md`](../evidence/version-135-route.md). Сырые логи в отчёт не копировались.
 - Нативная проверка **[Н]**: не выполнялась; игра и сетевые тесты не запускались для этого отчёта.
