@@ -10,6 +10,8 @@
   что проверять в игре. Совместный прогон обоих модов: `tools/check_scd_bridge.py`.
 - **[Аудит TODO от 2026-12-23](evidence/todo-audit-2026-12-23.md)** — разбор всех 57 исходных открытых пунктов:
   кодовые исправления, owner-only решения и native-only проверки.
+- **[v136: mock-baseline wait-then-search и ClaimIdleCandidates](evidence/version-136-idle-search-regression.md)** —
+  регрессия локальной v136, результаты после синхронизации и границы native-проверки. Runtime в этом материале не изменён.
 - **[v135: native route ID и журнал refusal](evidence/version-135-route.md)** — совпавшие ID (включая модель float-коллизии) не удаляют маршрут;
   причины отказов и army/factory в диагностике. В игре не запускалась.
 - **[v134: обновление открытых шаблонов](evidence/version-134-template-refresh.md)** — список следует за каталогом HQ

@@ -44,6 +44,14 @@ class PlaytestRuntimeTests(unittest.TestCase):
           __blueprints={tank={CategoriesHash={MOBILE=true}}, scout={CategoriesHash={MOBILE=true}}, engineer={CategoriesHash={MOBILE=true}}}
           categories={FACTORY='factory',MOBILE='mobile',LAND='land',AIR='air',NAVAL='naval',STRUCTURE='structure',ENGINEER='engineer',POD='pod',ALLUNITS='all'}
           ArmyBrains={{Human=true},{Human=false}}
+          -- v136 reads the sim-lane viewer API. The mock defaults to army 1;
+          -- individual privacy tests can change focus/replay/alliance explicitly.
+          focus=1; replay=false; psgTestAllies={}
+          function GetFocusArmy() return focus end
+          function SessionIsReplay() return replay end
+          function IsAlly(a,b)
+            return a==b or (psgTestAllies[a] and psgTestAllies[a][b])==true
+          end
           ScenarioInfo={size={512,512}}
           function EntityCategoryContains(cat,u) return cat=='all' or u[cat]==true end
           function GetGameTick() return now end
