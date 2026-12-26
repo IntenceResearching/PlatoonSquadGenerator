@@ -213,7 +213,8 @@ class TrajectoryPlanTests(unittest.TestCase):
         # squad pick is recorded as a proposal whose formula still needs the
         # owner's confirmation -- not as a decided behaviour.
         for marker in ('сверх плана', 'экспериментал + полный отряд', 'под экспу',
-                       'totalHEAVYcount', 'explicitSquad', 'предложение владельца'):
+                       'totalHEAVYcount', 'explicitSquad', 'предложение владельца',
+                       'ANTIAIR', 'тяжёл', 'inCount:1'):
             self.assertIn(marker, spec, marker)
 
     def test_the_scd_area_scan_research_is_written_and_linked(self):
