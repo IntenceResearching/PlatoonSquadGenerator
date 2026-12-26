@@ -4078,6 +4078,13 @@ local idleSearchQueue={}
 -- Two full maximum rotations leave room for normal scheduling variability;
 -- a stopped runtime is eventually removed without authorizing its build.
 local IDLE_SEARCH_QUEUE_LIMIT,IDLE_SEARCH_STALE_TICKS=1024,5120
+-- How long a squad may be held by an idle-unit search that cannot conclude.
+-- The search needs a quiet army-wide production ledger; with several groups
+-- building there is always one lock with work in it, so the gate can stay shut
+-- for minutes. game_238023_28325773: group 2 (army 8) sat at 10/20 for 7830
+-- ticks (13 min) in `idle_search_ledger_unresolved` and ordered nothing; group 6
+-- lost 2583 and 846 ticks the same way. A real deficit must not wait forever.
+local IDLE_SEARCH_HOLD_TICKS=300
 local function automaticIdleSearch(rt,g)
     local tick=GetGameTick()
     if type(tick)~='number' or tick~=tick then return 'unknown_tick' end
@@ -4725,10 +4732,35 @@ function Methods:ProductionTick(g)
             if scan and (scan.status=='searching' or scan.status=='capped') then
                 local search=automaticIdleSearch(self,g)
                 if search~='no_candidates' or scan.status~='capped' then
-                    p.status='idle_search_'..search
-                    return
+                    -- A search that cannot conclude (unresolved ledger, its turn
+                    -- not come, registry unavailable) is held back, but only for
+                    -- IDLE_SEARCH_HOLD_TICKS. After that the deficit is ordered:
+                    -- searching for a spare unit is the optimisation, buying one
+                    -- is the base behaviour, and only the search needs the quiet
+                    -- ledger. Reset the hold whenever the gate stops blocking.
+                    local now=GetGameTick()
+                    local held=p.searchHeld
+                    if not (type(now)=='number' and now==now) then
+                        p.status='idle_search_'..search
+                        return
+                    end
+                    if not held or held.status~=search or now<held.since then
+                        p.searchHeld={status=search,since=now}
+                        p.status='idle_search_'..search
+                        return
+                    end
+                    if now-held.since<IDLE_SEARCH_HOLD_TICKS then
+                        p.status='idle_search_'..search
+                        return
+                    end
+                    if (p.searchHeldLog or 0)<8 then
+                        p.searchHeldLog=(p.searchHeldLog or 0)+1
+                        assemblyLog(g,'idle_search_released',
+                            'reason='..search..' held='..tostring(now-held.since))
+                    end
                 end
             end
+            p.searchHeld=nil
             n=math.min(n,64) -- bounded native batch; no unbounded list prefetch
             p.issued[item.blueprint]=(p.issued[item.blueprint] or 0)+n
             p.issuedAt=p.issuedAt or {}; p.issuedAt[item.blueprint]=GetGameTick()
