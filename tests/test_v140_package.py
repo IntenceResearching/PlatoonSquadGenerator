@@ -209,6 +209,12 @@ class TrajectoryPlanTests(unittest.TestCase):
                        'experimental_merge', 'experimental_split',
                        'AttackFormation', 'два ближайших'):
             self.assertIn(marker, spec, marker)
+        # The experimental rides above the plan, and the "for the experimental"
+        # squad pick is recorded as a proposal whose formula still needs the
+        # owner's confirmation -- not as a decided behaviour.
+        for marker in ('сверх плана', 'экспериментал + полный отряд', 'под экспу',
+                       'totalHEAVYcount', 'explicitSquad', 'предложение владельца'):
+            self.assertIn(marker, spec, marker)
 
     def test_the_scd_area_scan_research_is_written_and_linked(self):
         # "Eat experimentals into PSG with SCD's native area scan": the report
