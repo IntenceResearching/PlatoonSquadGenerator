@@ -170,6 +170,44 @@ class TrajectoryPlanTests(unittest.TestCase):
                 for marker in (b'Trajectory', b'trajectory', b'PSGTrajectory'):
                     self.assertNotIn(marker, body, f'{name} already ships {marker!r}')
 
+    def test_the_specification_starts_the_squad_at_the_nearest_point(self):
+        # The owner's rule from 2026-12-26: points 1 (home), 2 (between), 3
+        # (enemy base); a squad near point 2 walks 2 -> 3 -> 1 -> 2, not 1 -> 2.
+        spec = self.design.read_text(encoding='utf-8')
+        for marker in ('ближайш', '2 → 3 → 1', 'trajectory_start'):
+            self.assertIn(marker, spec, marker)
+        self.assertIn('ближайш', self.todo.read_text(encoding='utf-8'))
+
+    def test_the_native_map_input_research_is_written_and_linked(self):
+        # "Out-source reconnaissance on the UI": the report and the brief for an
+        # external researcher must both exist and be reachable from the spec.
+        recon = ROOT / 'docs/research/TRAJECTORY-NATIVE-UI-RECON.md'
+        brief = ROOT / 'docs/research/OUTSOURCE-TRAJECTORY-UI-TASK.md'
+        self.assertTrue(recon.exists(), recon)
+        self.assertTrue(brief.exists(), brief)
+        spec = self.design.read_text(encoding='utf-8')
+        self.assertIn('TRAJECTORY-NATIVE-UI-RECON.md', spec)
+        self.assertIn('RULEUCC_Patrol', spec)
+        body = recon.read_text(encoding='utf-8')
+        for marker in ('StartCommandMode', 'AddEndBehavior', 'GetMouseWorldPos',
+                       'DeleteCommand', 'HandleEvent', 'AddShape', 'WorldMesh'):
+            self.assertIn(marker, body, marker)
+        self.assertIn('7302cf33f4e2659064b1a840134080e363117176', body)
+        todo = self.todo.read_text(encoding='utf-8')
+        for name in ('docs/research/TRAJECTORY-NATIVE-UI-RECON.md',
+                     'docs/research/OUTSOURCE-TRAJECTORY-UI-TASK.md'):
+            self.assertIn(name, todo)
+
+    def test_the_specification_covers_sacu_and_experimentals(self):
+        spec = self.design.read_text(encoding='utf-8')
+        # SACU alone merges into the nearest squad; two or more keep their own.
+        for marker in ('САКУ', 'SUBCOMMANDER', 'sacu_joined', 'самостоятельный сквад'):
+            self.assertIn(marker, spec, marker)
+        # Experimentals: the owner said "how to do it -- needs checking", so the
+        # spec must carry the open questions instead of pretending to know.
+        for marker in ('EXPERIMENTAL', 'экспериментал', 'надо проверить'):
+            self.assertIn(marker, spec, marker)
+
     def test_the_notes_say_what_v140_is(self):
         notes = (ROOT / 'experiments/rally-140/NOTES.md').read_text(encoding='utf-8')
         self.assertIn('138', notes)
