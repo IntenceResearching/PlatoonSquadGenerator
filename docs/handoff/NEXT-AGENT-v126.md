@@ -23,10 +23,13 @@
   ВЫКЛ (красный) — приказы не перезаписываются, юнит снимается с учёта как в
   v136 и, если причиной был приказ, принимается обратно у ралли
   (`control_readopted`). Состояние одно на армию: `controlOn`/`controlRevision`.
-- Тесты: `tests/test_v138_control.py` (22 OK), `tests/test_v138_regression.py`
-  (284 OK, 9 skipped — наборы v127…v136 идут с Control OFF, потому что написаны
-  под правила до него; `test_v137_auto_attack` не перезапускается),
-  `tests/test_v138_package.py` (7 OK). Упаковщик:
+- Тесты: `tests/test_v138_control.py` (25 OK), `tests/test_v138_text.py`
+  (12 OK — ховеры: тело и заголовок на обоих языках, нет номеров версий и наших
+  тестовых партий, «Влияние» и «Контроль» называют друг друга; плюс обход
+  собранной панели: каждый элемент с ховером отдаёт текст, а не сырой ключ),
+  `tests/test_v138_regression.py` (284 OK, 9 skipped — наборы v127…v136 идут с
+  Control OFF, потому что написаны под правила до него; `test_v137_auto_attack`
+  не перезапускается), `tests/test_v138_package.py` (9 OK). Упаковщик:
   `tools/package_rally138_experiment.py` (`verify` воспроизводит
   `releases/PlatoonSquadGenerator-138.zip`, 26 файлов).
 - Разбор и границы: `docs/evidence/version-138-control.md`. Открыто: игровая

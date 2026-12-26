@@ -396,8 +396,8 @@ L.ru["tip_composition_list"]="Точные типы и количества вы
 L.en["tip_composition_list"]="Exact types and counts in this composition. Click a type icon to change the count."
 L.ru["tip_route_list"]="Нумерованные точки: тип и координаты. Выберите строку для удаления. Общий маршрут принят sim; свой черновик требует «Применить»."
 L.en["tip_route_list"]="Numbered waypoint types and coordinates. Select a row to delete. Shared route is sim-accepted; private drafts require Apply."
-L.ru["tip_status"]="Слева в счётчике — прибывшие кандидаты, справа — размер текущего состава. Избыток не заменяет недостающий тип. Изменения состава могут ждать следующей отправки."
-L.en["tip_status"]="Numerator counts arrived candidates; denominator is the current squad size. Surplus cannot replace a missing type. Composition edits may wait for next dispatch."
+L.ru["tip_summary"]="Сводка отряда, строка на тип. «N/M» — сколько юнитов типа учтено из нужного по составу, «(готово K)» — сколько уже прибыло к ралли. Избыток не заменяет недостающий тип. Список прокручивается."
+L.en["tip_summary"]="Squad summary, one line per type. \"N/M\" is how many of that type are tracked out of the template count, \"(ready K)\" how many already arrived at the rally. Surplus cannot replace a missing type. The list scrolls."
 L.ru.next_step='Дальше'; L.en.next_step='Next'
 L.ru.enable_label='Включить на выбранной фабрике'; L.en.enable_label='Enable on selected factory'
 L.ru.create_label='Создать первый сквад'; L.en.create_label='Create the first squad'
@@ -444,8 +444,8 @@ L.ru.factory_list='Фабрики'; L.en.factory_list='Factories'
 L.ru.factory_air='Воздух'; L.en.factory_air='Air'
 L.ru.factory_land='Земля'; L.en.factory_land='Land'
 L.ru.factory_naval='Море'; L.en.factory_naval='Naval'
-L.ru.tip_factory_list='Основная и подключённые фабрики: ID, blueprint, тир и тип. Составы редактируются отдельно.'
-L.en.tip_factory_list='Main and connected factories: ID, blueprint, tier and type. Squad compositions are edited separately.'
+L.ru.tip_factory_list='Основная и подключённые фабрики: название, blueprint, ID, тип и роль. Составы редактируются отдельно.'
+L.en.tip_factory_list='Main and connected factories: name, blueprint, ID, type and role. Squad compositions are edited separately.'
 L.ru.groups='Группы'; L.en.groups='Groups'
 L.ru.add_group='Добавить выбранную фабрику'; L.en.add_group='Add selected factory'
 L.ru.remove_group='Удалить текущую группу'; L.en.remove_group='Remove current group'
@@ -490,8 +490,8 @@ L.ru.tip_remove_group='Удаляет текущую группу после п�
 L.en.tip_remove_group='Remove current group after confirmation. Unit and factory orders stay unchanged.'
 L.ru.tip_cycle_list='Цикл всего списка, не штатный repeat фабрики. При выключении выполняется весь оставшийся проход.'
 L.en.tip_cycle_list='Whole-list cycle, not native factory repeat. Disabling finishes the entire current pass.'
-L.ru.tip_squads_clear='Удаляет составы и служебные маршруты, отпускает сборы без приказов. Штатные очередь, rally и Guard сохраняются.'
-L.en.tip_squads_clear='Delete squads and internal routes, release tracking without orders. Native queue, rally and Guard stay intact.'
+L.ru.tip_squads_clear='Удаляет составы и служебные маршруты после подтверждения, отпускает сборы без приказов. Штатные очередь, rally и Guard сохраняются.'
+L.en.tip_squads_clear='Delete squads and internal routes on the second click, release tracking without orders. Native queue, rally and Guard stay intact.'
 L.ru.guards_waiting='Guard: ожидание'; L.en.guards_waiting='Guard: waiting'
 L.ru.guards_ready='Guard: проверен'; L.en.guards_ready='Guard: checked'
 L.ru.guards_scanning='Guard: проверка'; L.en.guards_scanning='Guard: scanning'
@@ -527,8 +527,6 @@ L.ru.save_timeout='Ответ не получен. Черновик сохран
 L.en.save_timeout='No response. Draft retained; check state or discard edits before retrying.'
 L.ru.save_waiting='Ожидаем ответ сохранения; новый запрос пока не отправлен.'
 L.en.save_waiting='Waiting for save response; no duplicate request sent.'
-L.ru.tip_unit_slot='ЛКМ добавляет одного юнита в выбранный состав, ПКМ убирает одного. Shift+ЛКМ — 5 штук, Shift+ПКМ — убрать 5. Число поверх иконки — количество в черновике. Подсвечены включённые типы.'
-L.en.tip_unit_slot='Left-click adds one unit to this draft, right-click removes one. Shift+LMB adds 5, Shift+RMB removes 5. The icon count is the draft quantity. Included types are highlighted.'
 L.ru.tip_save_squad_icon='Синяя дискета: сохранить составы, порядок, формации и повторы. Дождитесь ответа симуляции. Более новые правки не стираются поздним ответом.'
 L.en.tip_save_squad_icon='Blue disk: save squads, order, formations and repeats. Wait for simulation acknowledgement. Later edits survive a delayed response.'
 L.ru.tip_delete_squad_icon='Красный череп: удалить выбранный сквад после второго нажатия. Не отдаёт приказов юнитам.'
@@ -539,14 +537,22 @@ L.ru.tip_catalogue_previous='Предыдущая страница иконок 
 L.en.tip_catalogue_previous='Previous icon page for the selected tier.'
 L.ru.tip_catalogue_next='Следующая страница иконок текущего тира.'
 L.en.tip_catalogue_next='Next icon page for the selected tier.'
-for _,tier in ipairs({'ALL','T1','T2','T3','EXP'}) do
-    L.ru['tip_tier_' .. tier]='Фильтр доступных юнитов по тиру. Все показывает также типы без известного тира.'
-    L.en['tip_tier_' .. tier]='Filter buildable units by tier. All also includes units with unknown tier.'
+L.ru.tip_tier_ALL='Показать все доступные типы, в том числе те, чей тир неизвестен.'
+L.en.tip_tier_ALL='Show every available type, including ones with an unknown tier.'
+for _,tier in ipairs({'T1','T2','T3'}) do
+    L.ru['tip_tier_' .. tier]='Только доступные юниты ' .. tier .. '.'
+    L.en['tip_tier_' .. tier]='Available ' .. tier .. ' units only.'
 end
+L.ru.tip_tier_EXP='Только экспериментальные юниты (EXP).'
+L.en.tip_tier_EXP='Experimental (EXP) units only.'
 L.ru.import_template='Внести шаблон'
 L.en.import_template='Add Template'
 L.ru.template_confirm='Добавить сквад'
 L.en.template_confirm='Add squad'
+L.ru.tip_template_icons_prev='Предыдущие шесть типов в предпросмотре шаблона.'
+L.en.tip_template_icons_prev='Previous six unit types of the template preview.'
+L.ru.tip_template_icons_next='Следующие шесть типов в предпросмотре шаблона.'
+L.en.tip_template_icons_next='Next six unit types of the template preview.'
 L.ru.template_back='Назад'
 L.en.template_back='Back'
 L.ru.template_hint='Выберите шаблон и проверьте состав. Импорт не заказывает юнитов.'
@@ -609,8 +615,8 @@ L.ru.export_done='Шаблон сохранён в профиль FAF. Черн�
 L.en.export_done='Template saved to FAF profile. Squad draft unchanged.'
 L.ru.export_unknown='Сохранение не подтверждено. Проверьте шаблоны FAF перед повтором.'
 L.en.export_unknown='Save not confirmed. Check FAF templates before retrying.'
-L.ru.tip_export_template='Сохранить состав выбранного сквада в шаблон FAF без заказа. Повторы и строй не переносятся.'
-L.en.tip_export_template='Save the selected squad composition as an FAF template without ordering. Repeats and formation are excluded.'
+L.ru.tip_export_template='Сохранить состав выбранного сквада в шаблон FAF после подтверждения, без заказа. Повторы и строй не переносятся.'
+L.en.tip_export_template='Confirm with a second click to save the selected squad as an FAF template, without ordering. Repeats and formation are excluded.'
 local productionText={
     ru={production_toggle='Автопроизводство',production_on='Автопроизводство: ВКЛ',production_off='Автопроизводство: ВЫКЛ',
         production_started='Автопроизводство включено. Проверяем недобор.',production_stopped='Новые заказы остановлены; очередь сохранена.',
@@ -628,7 +634,7 @@ local productionText={
         prod_build_cancelled='остановлено: отмена стройки',prod_unattributed_build='остановлено: постройка вне заявки',
         prod_build_lost='остановлено: потеря стройки',prod_group_fault='ошибка группы',prod_plan_changed='состав изменён; заказы остановлены',
         prod_api_unavailable='API недоступен',prod_queue_unknown='очередь неизвестна',prod_queue_budget='очередь превышает бюджет',
-        tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики. Не меняет repeat, паузу или Guard. Выключение не отменяет поставленные заказы. Неизвестный результат блокирует повтор даже после очистки.'},
+        tip_production_toggle='Автопроизводство: заказывает недобор текущего состава в пустую очередь основной фабрики (в красном режиме влияния — дописывает недобор в читаемую непустую очередь). Не меняет repeat, паузу и Guard; выключение не отменяет уже поставленные заказы. Неизвестный результат или потеря кандидатов по очереди/таймауту останавливают новые заказы.'},
     en={production_toggle='Auto production',production_on='Auto production: ON',production_off='Auto production: OFF',
         production_started='Auto production enabled. Reconciling demand.',production_stopped='New orders stopped; native queue preserved.',
         production_busy='Auto production is already enabled.',production_unresolved='An unresolved request exists. Retry blocked; clearing does not cancel native orders.',
@@ -645,7 +651,7 @@ local productionText={
         prod_build_cancelled='stopped: build cancelled',prod_unattributed_build='stopped: unattributed build',
         prod_build_lost='stopped: active build lost',prod_group_fault='group fault',prod_plan_changed='plan changed; new orders stopped',
         prod_api_unavailable='API unavailable',prod_queue_unknown='queue unknown',prod_queue_budget='queue budget exceeded',
-        tip_production_toggle='Order current squad deficits in an empty main-factory queue. Preserve repeat, pause and Guard. Disabling keeps native orders. Unknown requests remain locked even after clearing.'}}
+        tip_production_toggle='Auto production: orders the current composition deficit into an empty main-factory queue (with red influence it appends the deficit to a readable non-empty queue). Repeat, pause and Guard are unchanged; disabling keeps orders already placed. Unknown results or candidates released by queue changes/timeouts stop new orders.'}}
 -- Experimental idle search diagnostics: do not confuse uncertainty with an
 -- empty, completed search. The detailed machine status is retained in Sync.
 local idleSearchStatus={
@@ -730,14 +736,14 @@ local productionReadiness={
         prod_candidate_foreign_release='ожидание учёта заказов после команды игрока',
         prod_candidate_timeout='стоп: кандидат не собрался; без повторных заказов',
         prod_rally_changed='стоп: rally изменён, кандидаты отпущены',
-        tip_production_toggle='Заказывает недобор текущего сквада в пустую очередь основной фабрики, независимо от готовности отправки. Не требует точек временного редактора мода. Не меняет repeat, паузу или Guard. Неизвестный результат и потеря кандидатов по очереди/таймауту останавливают новые заказы.'},
+        tip_production_toggle='Автопроизводство: заказывает недобор текущего состава в пустую очередь основной фабрики (в красном режиме влияния — дописывает недобор в читаемую непустую очередь). Не меняет repeat, паузу и Guard; выключение не отменяет уже поставленные заказы. Неизвестный результат или потеря кандидатов по очереди/таймауту останавливают новые заказы.'},
     en={editor_selection_mismatch='Selection does not match the draft group. Select its primary factory or Guard assistant; composition was not written.',production_starting='Enable requested. See current status above.',production_stopping='Disable requested. See current status above.',prod_waiting_plan='waiting for a saved composition',prod_group_paused='group collection paused',prod_list_completed='list completed',
         prod_waiting_dispatch_route='demand covered; dispatch awaits mod route',prod_waiting_rally='demand covered; assembly awaits rally',
         prod_candidate_released='paused: a unit dropped out of the squad; in 30 s of game time the mod looks for it and orders what is missing',
         prod_candidate_foreign_release='waiting for order accounting after a player command',
         prod_candidate_timeout='stopped: candidate assembly timed out; no blind replacement',
         prod_rally_changed='stopped: rally changed, candidates released',
-        tip_production_toggle='Order current-squad deficits in an empty main-factory queue independently of dispatch readiness. No temporary mod route points required. Preserve repeat, pause and Guard. Unknown results or candidates released by queue changes/timeouts stop new orders.'}}
+        tip_production_toggle='Auto production: orders the current composition deficit into an empty main-factory queue (with red influence it appends the deficit to a readable non-empty queue). Repeat, pause and Guard are unchanged; disabling keeps orders already placed. Unknown results or candidates released by queue changes/timeouts stop new orders.'}}
 for language,values in pairs(productionReadiness) do for key,value in pairs(values) do L[language][key]=value end end
 local rootCheckText={
     ru={fault_reason_line='Причина: %s',fault_reason_unknown='Причина ошибки не записана',
@@ -855,7 +861,7 @@ local tierText={
         plan_not_buildable='Завод группы не построит это и после улучшения: %s.',
         assign_cannot_build='Из составов группы этот завод не соберёт ни одного: нет %s.',
         tip_row_assign='Делает выделенный завод главным в этой группе. Он должен собрать хотя бы один её сквад.',
-        tip_unit_slot='ЛКМ добавляет одного юнита в выбранный состав, ПКМ убирает одного. Shift+ЛКМ — 5 штук, Shift+ПКМ — убрать 5. Число поверх иконки — количество в черновике. Жёлтые завод пока не строит: их можно поставить в сквад заранее, до улучшения завода места займут другие юниты сквада.'},
+        tip_unit_slot='ЛКМ добавляет одного юнита в выбранный состав, ПКМ убирает одного. Shift+ЛКМ — 5 штук, Shift+ПКМ — убрать 5. Число поверх иконки — количество в черновике. Жёлтых юнитов завод пока не строит: их можно запланировать заранее, но до улучшения завода места займут другие юниты сквада.'},
     en={fill_filled='No %s: other units of the squad take the places.',fill_skipped='Squad #%s skipped: no %s.',
         fill_wait='No squad can be made now: no %s. Starts by itself when the factory can.',fill_row_wait='Needs %s',
         prod_tier_wait='no squad can be made now',prod_choosing_main='checking which factory of the group builds more',
@@ -863,7 +869,7 @@ local tierText={
         plan_not_buildable='The factory of the group will not build this even after upgrades: %s.',
         assign_cannot_build='This factory cannot make any squad of the group: no %s.',
         tip_row_assign='Makes the selected factory the main one of this group. It must be able to make at least one of its squads.',
-        tip_unit_slot='Left-click adds one unit to this draft, right-click removes one. Shift+LMB adds 5, Shift+RMB removes 5. The icon count is the draft quantity. Yellow units are not built by the factory yet: plan them ahead, until the upgrade other units of the squad take their places.'}
+        tip_unit_slot='Left-click adds one unit to this draft, right-click removes one. Shift+LMB adds 5, Shift+RMB removes 5. The icon count is the draft quantity. The factory cannot build yellow units yet: plan them ahead; until the upgrade other units of the squad take their places.'}
 }
 for language,values in pairs(tierText) do for key,value in pairs(values) do L[language][key]=value end end
 function L.Text(key,args,language)
@@ -932,8 +938,8 @@ L.ru.idle_retry_enabled='Повтор Move включён для этой гру
 L.en.idle_retry_enabled='Retry Move enabled for this group; manual Stop can be ambiguous.'
 L.ru.idle_retry_disabled='Повтор Move выключен; уже выданные приказы не отменяются.'
 L.en.idle_retry_disabled='Retry Move disabled; already issued orders are unchanged.'
-L.ru.tip_idle_retry_toggle='Разрешает повтор Move при пустой очереди около фабрики и на подходе к rally. Ручной Stop неотличим от сбоя: юнит может снова поехать. Эвристика застревания может исключить его и отправить неполный сквад. Лишние юниты с пустой очередью входят в следующий отряд.'
-L.en.tip_idle_retry_toggle='Allow repeated Move with an empty queue near the factory and while approaching rally. Manual Stop is indistinguishable from failure: the unit may move again. A stuck heuristic may exclude it and send an incomplete squad. Spare units with an empty queue join the next squad.'
+L.ru.tip_idle_retry_toggle='Повтор Move, включён по умолчанию: юнит с пустой очередью около фабрики или на подходе к ралли снова едет к своему месту. Ручной Stop неотличим от сбоя. Эвристика застревания может исключить юнита и отправить неполный отряд; лишние юниты с пустой очередью входят в следующий отряд.'
+L.en.tip_idle_retry_toggle='Repeated Move, on by default: a unit with an empty queue near the factory or on its way to the rally is sent to its place again. A manual Stop looks like a failure. The stuck heuristic may exclude it and send an incomplete squad; spare units with an empty queue join the next squad.'
 
 -- v91: the three run switches are duplicated on the squad editor page, where
 -- they need short labels; long names and explanations live in the tooltips.
@@ -957,10 +963,10 @@ L.ru.run_move_off='Move: ВЫКЛ'
 L.en.run_move_off='Move: OFF'
 L.ru.tip_run_power='Автосбор отрядов: включает и приостанавливает отправку собранных отрядов выбранной фабрики. Производство и повторы не меняются.'
 L.en.tip_run_power='Squad auto-dispatch: start or pause dispatch of assembled squads for the selected factory. Production and repeats are unchanged.'
-L.ru.tip_run_production='Сбор отряда (бесконечный повтор производства): заказывает недобор текущего состава в пустую очередь основной фабрики, пока отряд не укомплектован. Не меняет повтор, паузу и Guard.'
-L.en.tip_run_production='AutoSquad (endless production repeat): order the current composition deficit into an empty main-factory queue until the squad is complete. Repeat, pause and Guard are unchanged.'
-L.ru.tip_run_move='Move-приказ (экспериментальная функция): повторяет Move, если юнит остановился около фабрики или на подходе к rally. Сделана для практики застревания и проходимости юнитов в условиях плотной базы. Включена по умолчанию: ручной Stop неотличим от сбоя, и юнит может снова поехать.'
-L.en.tip_run_move='Move order (experimental): repeats Move when a unit stops near the factory or on the way to the rally. Meant for practising stuck units and passability in a dense base. On by default: a manual Stop is indistinguishable from a failure, so the unit may move again.'
+L.ru.tip_run_production='Автопроизводство: заказывает недобор текущего состава в пустую очередь основной фабрики (в красном режиме влияния — дописывает недобор в читаемую непустую очередь). Не меняет repeat, паузу и Guard; выключение не отменяет уже поставленные заказы. Неизвестный результат или потеря кандидатов по очереди/таймауту останавливают новые заказы.'
+L.en.tip_run_production='Auto production: orders the current composition deficit into an empty main-factory queue (with red influence it appends the deficit to a readable non-empty queue). Repeat, pause and Guard are unchanged; disabling keeps orders already placed. Unknown results or candidates released by queue changes/timeouts stop new orders.'
+L.ru.tip_run_move='Повтор Move, включён по умолчанию: юнит с пустой очередью около фабрики или на подходе к ралли снова едет к своему месту. Ручной Stop неотличим от сбоя. Эвристика застревания может исключить юнита и отправить неполный отряд.'
+L.en.tip_run_move='Repeated Move, on by default: a unit with an empty queue near the factory or on its way to the rally is sent to its place again. A manual Stop looks like a failure. The stuck heuristic may exclude it and send an incomplete squad.'
 
 L.ru.run_cycle='Зациклить'
 L.en.run_cycle='Repeat'
@@ -988,8 +994,8 @@ L.ru.influence_label_red='Красный'; L.en.influence_label_red='Red'
 L.ru.influence_label_green_short='Зелёный'; L.en.influence_label_green_short='Green'
 L.ru.influence_label_yellow_short='Жёлтый'; L.en.influence_label_yellow_short='Yellow'
 L.ru.influence_label_red_short='Красный'; L.en.influence_label_red_short='Red'
-L.ru.influence_green='Зелёный режим: безопасное поведение v104, внешние приказы не перезаписываются.'
-L.en.influence_green='Green influence: safe v104 behavior; foreign orders are not overwritten.'
+L.ru.influence_green='Зелёный режим: базовые правила, внешние приказы не перезаписываются.'
+L.en.influence_green='Green influence: base rules; foreign orders are not overwritten.'
 L.ru.influence_yellow='Жёлтый режим: найденные юниты резервируются на следующий сквад и повторно проверяются у rally; производственные блокировки сохранены.'
 L.en.influence_yellow='Yellow influence: found units are reserved for the next squad and rechecked at rally; production safeguards remain.'
 L.ru.influence_red='Красный режим: повторная проверка и дозаказ дефицита поверх сохранённой очереди. Пауза, repeat и неизвестная история не сбрасываются.'
@@ -997,8 +1003,8 @@ L.en.influence_red='Red influence: recheck and deficit-only append over the pres
 L.ru.influence_revision_conflict='Режим влияния изменился. Обновите панель и нажмите ещё раз.'
 L.en.influence_revision_conflict='Influence mode changed. Refresh the panel and press again.'
 L.ru.invalid_influence='Неизвестный режим влияния.'; L.en.invalid_influence='Unknown influence mode.'
-L.ru.tip_influence_toggle='Глобально для всех групп игрока: зелёный → жёлтый → красный → зелёный. Жёлтый резервирует найденных и повторно расширяет поиск у rally. Красный повторно проверяет читаемую очередь и дозаказывает только дефицит, не очищая приказы. Паузу, repeat, неизвестный result и защитные latch он не сбрасывает.'
-L.en.tip_influence_toggle='Global for every player group: green → yellow → red → green. Yellow reserves found units and smoothly rechecks rally. Red rechecks a readable queue and appends only deficits without clearing orders. It does not reset pause, repeat, unknown results or protective latches.'
+L.ru.tip_influence_toggle='Влияние, одно на всю армию: зелёный → жёлтый → красный → зелёный. Зелёный — базовые правила. Жёлтый дополнительно резервирует своих юнитов на следующий отряд и повторно проверяет их очереди у ралли. Красный дополнительно читает непустую очередь фабрики и дописывает только недобор, не очищая ваши приказы; паузу, repeat, неизвестный результат и защитные блокировки не сбрасывает. Влияние решает, что моду разрешено заказывать и подхватывать при сборке; судьбу уже учтённого юнита после вашего приказа решает «Контроль».'
+L.en.tip_influence_toggle='Influence, one setting for the whole army: green → yellow → red → green. Green keeps the base rules. Yellow also reserves your units for the next squad and rechecks their queues at the rally. Red also reads a non-empty factory queue and appends only the deficit without clearing your orders; pause, repeat, unknown results and protective latches are kept. Influence decides what the mod may order and claim while assembling; the fate of an already tracked unit after your order is decided by Control.'
 
 -- v138: the Control switch. Green (lit) = the mod takes tracked units back from
 -- any situation; red = it leaves them to the player and engine, releases them
@@ -1009,13 +1015,13 @@ L.ru.control_starting='Контроль включается…'; L.en.control_s
 L.ru.control_stopping='Контроль выключается…'; L.en.control_stopping='Turning control off…'
 L.ru.control_on='Контроль ВКЛ: учтённый юнит забирается в отряд из любой ситуации, и отряд получает штатный патруль.'
 L.en.control_on='Control ON: a tracked unit is taken back into the squad from any situation, and the squad receives the standard patrol.'
-L.ru.control_off='Контроль ВЫКЛ: мод не перезаписывает приказы игрока и движка; юнит снят с учёта и будет принят обратно, когда снова встанет без приказов у ралли.'
-L.en.control_off='Control OFF: the mod does not overwrite player or engine orders; the unit left the squad and is adopted again once it stands idle at the rally.'
+L.ru.control_off='Контроль ВЫКЛ: мод не перезаписывает приказы игрока и движка. Юнит, снятый по приказу, будет принят обратно, когда снова встанет без приказов у ралли.'
+L.en.control_off='Control OFF: the mod does not overwrite player or engine orders. A unit released by an order is adopted again once it stands idle at the rally.'
 L.ru.control_revision_conflict='Режим контроля изменился. Обновите панель и нажмите ещё раз.'
 L.en.control_revision_conflict='Control mode changed. Refresh the panel and press again.'
 L.ru.invalid_control='Неизвестное значение контроля.'; L.en.invalid_control='Unknown control value.'
-L.ru.tip_control_toggle='Глобально для всех групп игрока. ВКЛ (зелёный): учтённый модом юнит забирается из атаки, мува и любой другой ситуации; после сбора отряд на позициях, ничем не занят и получает штатный патруль. ВЫКЛ (красный): мод не перезаписывает приказы игрока и движка, снимает юнита с учёта и принимает его обратно, когда тот снова стоит без приказов у ралли.'
-L.en.tip_control_toggle='Global for every player group. ON (green): a unit the mod tracks is taken back from attack, move or any other situation; once assembled the squad is in position, unoccupied and receives the standard patrol. OFF (red): the mod does not overwrite player or engine orders, releases the unit and adopts it again once it stands idle at the rally.'
+L.ru.tip_control_toggle='Контроль, одно на всю армию. ВКЛ (зелёный): учтённый юнит забирается из любой ситуации — атака, мув, стоп, патруль; его очередь очищается, он возвращается на своё место, и после сбора отряд получает штатный патруль. ВЫКЛ (красный): приказы игрока и движка не перезаписываются, юнит снимается с учёта, а снятый по приказу принимается обратно, когда снова стоит без приказов у ралли. Производство и составы не меняет; в красном режиме влияния ВКЛ всё равно забирает юнита, которому вы отдали приказ.'
+L.en.tip_control_toggle='Control, one setting for the whole army. ON (green): a tracked unit is taken back from any situation — attack, move, stop, patrol; its queue is cleared, it returns to its place, and after assembly the squad receives the standard patrol. OFF (red): player and engine orders are not overwritten; the unit leaves tracking, and one released by an order is adopted again once it stands idle at the rally. It changes neither production nor compositions; with red influence, ON still takes back a unit you ordered.'
 L.ru.repeat_unknown='Repeat фабрики не подтверждён; заказ не выдан.'; L.en.repeat_unknown='Factory repeat is unverified; no order issued.'
 L.ru.pause_unknown='Пауза фабрики не прочитана; заказ не выдан.'; L.en.pause_unknown='Factory pause is unreadable; no order issued.'
 L.ru.influence_recovering='Плавное восстановление влияния; ожидание проверяемого состояния.'; L.en.influence_recovering='Staged influence recovery; waiting for verified state.'

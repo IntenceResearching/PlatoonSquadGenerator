@@ -212,6 +212,56 @@ class ControlOffTests(RuntimeBase):
         ''')
 
 
+class InfluenceTests(RuntimeBase):
+    """Control and Influence are two different decisions, not two degrees of one.
+
+    Influence decides what the mod may order and claim while assembling; Control
+    decides the fate of an already tracked unit that got an order. The only place
+    they meet is red influence, which promises not to clear a player's queue at
+    assembly -- Control ON still takes that unit back, as its hover says.
+    """
+
+    def setUp(self):
+        self.boot()
+
+    def red(self):
+        self.runlua('''
+          local r=rt:Action(1,'influence_set',{},nil,{expectedInfluenceRevision=0,mode='red'})
+          assert(r.key=='influence_red',tostring(r.key))
+        ''')
+
+    def test_on_still_takes_the_unit_back_in_red_influence(self):
+        self.red()
+        self.runlua(PARTIAL + '''
+          u=built[1]; playerAttack(u); step(10)
+          assert(tracked(u)~=nil,'red influence kept the foreign order')
+          assert(logHas('event=control_taken') and logHas('source=foreign_queue'),'no takeover line')
+          run(100)
+          assert(tracked(u).staged,'the unit did not return to its place')
+        ''')
+
+    def test_off_leaves_the_unit_alone_in_red_influence(self):
+        self.red()
+        self.runlua('''
+          local r=rt:Action(1,'control_set',{},nil,{expectedControlRevision=0,value=false})
+          assert(r.key=='control_off',tostring(r.key))
+        ''')
+        self.runlua(PARTIAL + '''
+          u=built[2]; playerAttack(u); step(10)
+          assert(tracked(u)==nil,'Control OFF took the unit back')
+          assert(g.releasedUnits~=nil,'the unit was not remembered')
+        ''')
+
+    def test_influence_does_not_change_the_tracked_unit(self):
+        """A green->red change alone must not release or adopt anybody."""
+        self.runlua(PARTIAL)
+        self.red()
+        self.runlua('''
+          assert(trackedCount()==4,'units changed with the influence mode')
+          assert(logCount('event=control_taken')==0,'influence acted as Control')
+        ''')
+
+
 class SwitchTests(RuntimeBase):
     def setUp(self):
         self.boot()

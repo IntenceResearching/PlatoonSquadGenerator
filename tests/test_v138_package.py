@@ -1,5 +1,6 @@
 """The v138 archive must be exactly the reviewed v82 baseline plus its overlay."""
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -82,6 +83,50 @@ class V138ArchiveTests(unittest.TestCase):
             self.assertIn(text, metadata)
         self.assertIn(b'Sim mod: every player needs it', metadata)
         self.assertIn(b'v138', metadata)
+
+    def test_the_card_names_a_product_not_a_version(self):
+        """AGENTS.md section 4: the vault hides a mod whose name carries a version."""
+        with ZipFile(package.ARCHIVE) as archive:
+            metadata = archive.read('PlatoonSquadGenerator/mod_info.lua')
+        self.assertIn(b'name = "Platoon Squad Generator"', metadata)
+        name = re.search(r'name = "([^"]*)"', metadata.decode('utf-8')).group(1)
+        self.assertEqual(name, 'Platoon Squad Generator')
+        self.assertTrue(3 <= len(name) <= 100)
+        self.assertTrue(all(32 <= ord(c) <= 126 for c in name))
+        for word in ('v1', 'v13', 'experimental', 'test', '2026'):
+            self.assertNotIn(word.lower(), name.lower())
+
+    def test_the_card_fields_follow_the_faf_rules(self):
+        with ZipFile(package.ARCHIVE) as archive:
+            card = archive.read('PlatoonSquadGenerator/mod_info.lua').decode('utf-8')
+        uid = re.search(r'uid = "([^"]*)"', card).group(1)
+        version = int(re.search(r'version = (\d+)', card).group(1))
+        self.assertEqual(uid, f'platoon_squad_generator_{version}')
+        self.assertTrue(1 <= version <= 9999)
+        self.assertRegex(uid, r'^platoon_squad_generator_\d+$')
+        self.assertIn('author = "MacJoystick"', card)
+        self.assertLess(len('MacJoystick'), 20)
+        url = 'https://github.com/IntenceResearching/PlatoonSquadGenerator'
+        self.assertEqual(card.count(f'url = "{url}"'), 1)
+        self.assertEqual(card.count(f'github = "{url}"'), 1)
+        for line in ('selectable = true', 'enabled = true', 'exclusive = false',
+                     'ui_only = false', 'requires = {}', 'conflicts = {}'):
+            self.assertEqual(card.count(line), 1, line)
+        self.assertNotIn('icon =', card)
+        # The first three lines are all the mod list shows: what it does, how to
+        # use it, and the AI disclosure -- in that order.
+        block = re.search(r'description = (.*?)\nselectable', card, re.S).group(1)
+        text = ''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', block)).replace('\\n', '\n')
+        lines = [line for line in text.split('\n') if line.strip()]
+        self.assertGreaterEqual(len(lines), 5)
+        self.assertIn('Factories gather', lines[0])
+        self.assertIn('Control switch', lines[1])
+        self.assertTrue(lines[2].startswith('AI disclosure:'))
+        self.assertIn('Sim mod: every player needs it.', ''.join(lines))
+        self.assertIn('License: MIT', ''.join(lines))
+        self.assertIn('Attribution: original mod author MacJoystick', ''.join(lines))
+        self.assertIn('power526', ''.join(lines))
+        self.assertNotIn('v104', ''.join(lines))
 
     def test_the_packer_never_overwrites_an_archive(self):
         with self.assertRaises(FileExistsError):

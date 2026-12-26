@@ -307,17 +307,28 @@ local function Rows(list,rows)
 end
 -- Maui visibility must be applied to the descendants explicitly. A hidden
 -- Group alone is not a reliable visibility boundary for separately drawn controls.
+-- One hover per control, whoever asks last. Button() already gives every button a
+-- hover from its key; a caller that wants its own title and tip (unit cells, group
+-- and factory cells, plan cards) used to add a second wrapper. Both wrappers ran on
+-- MouseEnter, the inner one won, and its body was the raw key ('tip_unit_slot_7'):
+-- the player saw a placeholder instead of the description. Now a later Help call
+-- replaces the key and title of the single wrapper instead of stacking another one.
 local function Help(control,key,title)
-    local previous=control.psgHelpBase or control.HandleEvent or function() return false end
-    control.psgHelpBase=previous
-    control:EnableHitTest(false)
-    control.HandleEvent=function(self,event)
-        if event.Type=='MouseEnter' then
-            local text=type(title)=='function' and title() or title or T(key)
-            S.Tooltip.CreateMouseoverDisplay(self,{text=text,body=T('tip_' .. key)},1.2,true,320,true)
-        elseif event.Type=='MouseExit' then S.Tooltip.DestroyMouseoverDisplay() end
-        return previous(self,event)
+    if not control.psgHelpBase then
+        control.psgHelpBase=control.HandleEvent or function() return false end
+        local previous=control.psgHelpBase
+        control:EnableHitTest(false)
+        control.HandleEvent=function(self,event)
+            if event.Type=='MouseEnter' then
+                local k=self.psgHelpKey
+                local text=type(self.psgHelpTitle)=='function' and self.psgHelpTitle() or self.psgHelpTitle or T(k)
+                S.Tooltip.CreateMouseoverDisplay(self,{text=text,body=T('tip_' .. tostring(k))},1.2,true,320,true)
+            elseif event.Type=='MouseExit' then S.Tooltip.DestroyMouseoverDisplay() end
+            return previous(self,event)
+        end
     end
+    control.psgHelpKey=key
+    control.psgHelpTitle=title
 end
 local function TreeVisible(root,visible)
     root:ApplyFunction(function(control)
@@ -978,7 +989,11 @@ function Create(metadata)
     local function Text(parent,text,x,y,size)
         local c=S.UI.CreateText(parent,text,size or 12,S.UI.bodyFont)
         Place(c,parent,x,y); c.Depth:Set(depth+3); c:SetColor('ffd6e4ea')
-        Help(c,'status',function() return c.GetText and c:GetText() or text end); return c
+        -- v138: a label is not a control. The old blanket hover here explained
+        -- the squad counter on EVERY caption, from "Squad Manager" to a button
+        -- title. The counter has its own explanation on the summary list
+        -- (tip_summary); labels stay silent.
+        return c
     end
     local function Button(parent,key,x,y,w,fn)
         local c=S.UI.CreateButtonWithDropshadow(parent,'/BUTTON/medium/',T(key))
