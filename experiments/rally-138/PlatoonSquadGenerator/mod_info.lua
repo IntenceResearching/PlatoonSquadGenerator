@@ -8,7 +8,7 @@ github = "https://github.com/IntenceResearching/PlatoonSquadGenerator"
 description = "Factories gather finished units into squads at the main factory rally and send each full squad along your Move or Patrol route.\n"
     .. "Pick unit types and counts, queue several squads, let helper factories join in. Units you order at the squad's factory join the next squad. The Control switch decides what happens to a tracked unit you order away: on (green), it is taken back and the squad still gets its standard patrol; off (red), it leaves the squad and is adopted again once it stands idle at the rally.\n"
     .. "AI disclosure: code, tests and documentation were made with substantial AI assistance; MacJoystick designs the gameplay and tests it in game.\n"
-    .. "A squad the factory cannot make is skipped, and if the main factory is lost a helper takes over. Sim mod: every player needs it. v128 and v129 ran in skirmish and co-op; v130 to v138 were not run in game. Ranked multiplayer and save/load are not verified.\n"
+    .. "A squad the factory cannot make is skipped, and if the main factory is lost a helper takes over. Sim mod: every player needs it. v128 and v129 ran in skirmish and co-op; v130 to v137 were not run in game; v138 ran in a co-op mission to the end (1:15). Ranked multiplayer and save/load are not verified.\n"
     .. "License: MIT, see LICENSE. Attribution: original mod author MacJoystick (https://github.com/IntenceResearching); hooked FAF/Gas Powered Games files keep their original copyrights.\n"
     .. "Bug reports (logs are welcome) in discord to power526."
 selectable = true
