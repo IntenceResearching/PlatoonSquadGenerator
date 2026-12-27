@@ -240,9 +240,12 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.source = (MOD / 'lua/runtime.lua').read_text(encoding='utf-8')
 
-    def block(self, name, size=2600):
+    def block(self, name, size=None):
+        # To the next method, not a fixed window: later versions add lines inside
+        # this one (v156 put the squad-pick log here).
         start = self.source.index(f'function Methods:{name}')
-        return self.source[start:start + size]
+        end = self.source.find('\nfunction Methods:', start + 1)
+        return self.source[start:end if end > 0 else len(self.source)]
 
     def test_the_scan_records_the_type(self):
         self.assertIn("kind=EXPERIMENTAL.Kind and EXPERIMENTAL.Kind(bp) or 'land'", self.source)
@@ -272,9 +275,10 @@ class RuntimeTests(unittest.TestCase):
             for forbidden in ('IssueForm', 'IssueClear', 'GiveOrder', 'SetTarget', 'SetRally'):
                 self.assertNotIn(forbidden, block, name)
 
-    def test_the_runtime_asks_for_the_v155_modules(self):
-        self.assertIn("rawget(_G,'PSGExperimental155')", self.source)
-        self.assertIn("rawget(_G,'PSGComposition155')", self.source)
+    def test_the_runtime_asks_for_its_own_modules(self):
+        # v156 and later keep the pattern; only the number moves.
+        self.assertRegex(self.source, r"rawget\(_G,'PSGExperimental\d{3}'\)")
+        self.assertRegex(self.source, r"rawget\(_G,'PSGComposition\d{3}'\)")
 
     def test_the_merge_pick_checks_each_unit_of_the_squad(self):
         # The owner's question about 11.1 item 4: v154 only asked "has a route and
