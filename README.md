@@ -6,6 +6,10 @@
 
 **[Скачать PlatoonSquadGenerator-12.zip](releases/PlatoonSquadGenerator-12.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
+Сборка v157 (САКУ-одиночка вливается в ближайший отряд; экспериментал ждёт тир
+повыше в пределах двух отрядов):
+**[PlatoonSquadGenerator-157.zip](releases/PlatoonSquadGenerator-157.zip)** ([разбор](docs/evidence/version-157-sacu.md); в игре не запускалась).
+
 Сборка v156 (отметка отряда «под экспу» и порядок выбора: ПВО, тяжёлые, дальность):
 **[PlatoonSquadGenerator-156.zip](releases/PlatoonSquadGenerator-156.zip)** ([разбор](docs/evidence/version-156-mark.md); в игре не запускалась).
 
