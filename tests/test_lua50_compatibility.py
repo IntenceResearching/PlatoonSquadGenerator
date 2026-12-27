@@ -197,6 +197,31 @@ class Lua50CompatibilityTests(unittest.TestCase):
                     offenders.append('%s:%d: %s' % (label(path), line, label))
         self.assertEqual(offenders, [])
 
+    def test_no_luaplus_only_syntax(self):
+        # The engine is not stock 5.0: it accepts `continue`, `!=`, bitwise
+        # operators and `0x` literals, and it reads `#` as a comment and `^` as
+        # XOR. Code that uses them cannot be checked by this suite, and `^` is
+        # the worst kind -- `x^2` silently means XOR, not square.
+        patterns = {
+            'xor/pow ^': r'[\w)\]]\s*\^\s*[\w(]',
+            'bitwise &': r'[\w)\]]\s*&\s*[\w(]',
+            'bitwise |': r'[\w)\]]\s*\|\s*[\w(]',
+            'shift <<': r'<<',
+            'shift >>': r'>>',
+            'inequality !=': r'!=',
+            'continue': r'\bcontinue\b',
+            'hex literal': r'\b0x[0-9A-Fa-f]',
+            'table preallocation {&': r'\{&',
+        }
+        offenders = []
+        for path in lua_sources():
+            code = code_only(path)
+            for label, pattern in patterns.items():
+                for match in re.finditer(pattern, code):
+                    line = code.count('\n', 0, match.start()) + 1
+                    offenders.append('%s:%d: %s' % (label(path), line, label))
+        self.assertEqual(offenders, [], 'LuaPlus-only syntax; the mod stays portable to stock Lua 5.0')
+
     def test_no_length_operator(self):
         # Lua 5.0 has no '#' length operator; use table.getn(). '#' does not
         # parse, which makes the whole file fail to import (v39 probe.lua).
