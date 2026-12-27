@@ -109,3 +109,6 @@
 
 v158 — сборка, которая снова грузится в Lua 5.0 (`%` → `math.mod` в `ui.lua`):
 [разбор](evidence/version-158-lua50-modulo.md).
+
+v159 — весь архив проверен настоящим Lua 5.0, найдены ещё две ошибки уровня вызова
+(`string.match`, `math.fmod`): [разбор](evidence/version-159-lua50-api.md).

@@ -10,12 +10,42 @@ That is exactly what shipped in v28: a single math.floor(id) % 11 made the
 shared SimCallbacks import fail, and the visible symptom was 18 failed
 CheatSpawnUnit calls.
 """
-from pathlib import Path
+import os
 import re
+import subprocess
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD = ROOT / 'mods/current/PlatoonSquadGenerator'
+
+
+def shipping_archive():
+    """The newest released archive: the artefact the player actually installs."""
+    releases = ROOT / 'releases'
+    newest = max(releases.glob('PlatoonSquadGenerator-*.zip'),
+                 key=lambda path: int(re.search(r'-(\d+)\.zip$', path.name).group(1)))
+    return newest
+
+
+LUA50 = os.environ.get('LUA50')
+
+# Calls that exist in Lua 5.1 and are absent in Lua 5.0. A parse check cannot see
+# them: the file loads, and the failure waits for the code path (a nil call).
+LUA51_LIBRARY_CALLS = {
+    'string.match': 'string.find with captures',
+    'string.gmatch': 'string.gfind',
+    'table.unpack': 'unpack',
+    'table.pack': 'a literal or an explicit table.getn',
+    'table.maxn': 'a counted loop',
+    'math.fmod': 'math.mod',
+    'math.type': 'a comparison with math.floor',
+    'math.tointeger': 'a comparison with math.floor',
+    'rawlen': 'table.getn',
+    'utf8': 'byte work, there is no utf8 library',
+}
 
 
 def shipping_source():
@@ -34,23 +64,111 @@ def lua_sources():
     return sorted(MOD.rglob('*.lua')) + sorted(shipping_source().rglob('*.lua'))
 
 
-def label(path):
-    return str(path.relative_to(ROOT))
+def archive_members():
+    """(name, raw text) for every .lua file inside the newest archive."""
+    with zipfile.ZipFile(shipping_archive()) as archive:
+        for name in archive.namelist():
+            if name.endswith('.lua'):
+                yield name, archive.read(name).decode('utf-8', 'replace')
 
 
-def code_only(path):
-    """Lua source with comments and string literals blanked out.
+def stripped(text):
+    """Strings first, then comments: `--` and `%` inside a description are data.
 
-    Deliberately conservative: we would rather miss an exotic case than report
-    a false positive on a percent sign inside a format string.
+    Order matters. Blanking comments first broke `mod_info.lua`, whose description
+    contains `--`; blanking strings first is what both scanners want.
     """
-    text = path.read_text(encoding='utf-8')
-    text = re.sub(r'--\[\[.*?\]\]', '', text, flags=re.S)
-    text = re.sub(r'--[^\n]*', '', text)
     text = re.sub(r'\[\[.*?\]\]', "''", text, flags=re.S)
     text = re.sub(r'"(?:\\.|[^"\\])*"', "''", text)
     text = re.sub(r"'(?:\\.|[^'\\])*'", "''", text)
+    text = re.sub(r'--[^\n]*', '', text)
     return text
+
+
+def shadows(code, library):
+    """A file that declares its own `local string`/`local os` is not calling a library."""
+    return re.search(r'\blocal\s+' + library + r'\b', code) is not None
+
+
+def library_calls(code):
+    for match in re.finditer(r'\b(table|string|math|os|io|coroutine|debug|package)\.([A-Za-z_]\w*)', code):
+        yield match.group(1), match.group(2)
+
+
+def code_only(path):
+    """Lua source with strings and comments blanked out (see `stripped`)."""
+    return stripped(path.read_text(encoding='utf-8'))
+
+
+class ShippedArchiveTests(unittest.TestCase):
+    """The archive is what ships: base v82 plus the newest overlay, composed.
+
+    Two failures lived here that no source scan could see: `%` in `ui.lua` (parse
+    error, v143..v157) and `string.match`/`math.fmod` (parse fine, nil at call
+    time, v148 and v121). The archive is the artefact to check, so these tests read
+    it, not the folders around it.
+    """
+
+    def test_the_archive_carries_only_files_that_parse_on_lua50(self):
+        if not LUA50:
+            self.skipTest('set LUA50 to a stock Lua 5.0 executable')
+        broken = []
+        with tempfile.TemporaryDirectory() as folder:
+            for name, payload in archive_members():
+                path = Path(folder) / 'case.lua'
+                path.write_text(payload, encoding='utf-8')
+                result = subprocess.run([LUA50, '-e', f'assert(loadfile([[{path}]]))'],
+                                        capture_output=True, text=True, timeout=60)
+                if result.returncode != 0:
+                    broken.append('%s: %s' % (name, result.stderr.strip().splitlines()[0]))
+        self.assertEqual(broken, [], 'a file in the shipped archive does not parse on Lua 5.0')
+
+    def test_no_lua51_only_library_call_in_the_archive(self):
+        # Static half: runs without a Lua 5.0 binary, so a `string.match` cannot
+        # wait for CI to notice it.
+        offenders = []
+        for name, payload in archive_members():
+            code = stripped(payload)
+            for library, function in library_calls(code):
+                if shadows(code, library):
+                    continue
+                full = f'{library}.{function}'
+                if full in LUA51_LIBRARY_CALLS:
+                    line = code[:code.find(full)].count('\n') + 1
+                    offenders.append(f'{name}:{line}: {full} -> use {LUA51_LIBRARY_CALLS[full]}')
+        self.assertEqual(offenders, [], 'Lua 5.1-only library calls in the shipped archive')
+
+    def test_every_library_call_in_the_archive_exists_on_lua50(self):
+        # Dynamic half: asks the real 5.0 binary about every library function the
+        # archive calls, so a name nobody put on the deny-list is still caught.
+        if not LUA50:
+            self.skipTest('set LUA50 to a stock Lua 5.0 executable')
+        wanted = set()
+        for name, payload in archive_members():
+            code = stripped(payload)
+            for library, function in library_calls(code):
+                if not shadows(code, library):
+                    wanted.add(f'{library}.{function}')
+        script = ('local names={' + ','.join('"%s"' % name for name in sorted(wanted)) + '}\n'
+                  'for _,n in ipairs(names) do\n'
+                  '  local dot=string.find(n,".",1,true)\n'
+                  '  local lib=_G[string.sub(n,1,dot-1)]\n'
+                  '  local fn=string.sub(n,dot+1)\n'
+                  '  io.write(n,"=",tostring(lib~=nil and lib[fn]~=nil),"\\n")\n'
+                  'end\n')
+        result = subprocess.run([LUA50, '-e', script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        missing = [line.split('=')[0] for line in result.stdout.splitlines()
+                   if line.endswith('=false')]
+        self.assertEqual(missing, [], 'the shipped archive calls functions Lua 5.0 does not have')
+
+    def test_math_huge_is_known_missing_so_the_probe_is_not_vacuous(self):
+        # v110 was lost to `math.huge`; the probe above must be able to say so.
+        if not LUA50:
+            self.skipTest('set LUA50 to a stock Lua 5.0 executable')
+        result = subprocess.run([LUA50, '-e', 'print(tostring(math.huge))'],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.stdout.strip(), 'nil')
 
 
 class Lua50CompatibilityTests(unittest.TestCase):
