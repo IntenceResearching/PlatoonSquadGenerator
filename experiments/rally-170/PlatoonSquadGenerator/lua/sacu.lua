@@ -106,4 +106,13 @@ function Module.Reason(word)
     return 'unknown'
 end
 
+function Module.GetSacu()
+    return Module
+end
+
+-- FAF import() returns the module environment, not the table returned by this
+-- file.  Keep the Module method for direct harness loaders and expose the
+-- accessor in that environment for runtime.lua.
+function GetSacu() return Module end
+
 return Module

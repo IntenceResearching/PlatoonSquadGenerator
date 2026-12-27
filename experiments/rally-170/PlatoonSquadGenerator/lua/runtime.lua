@@ -129,7 +129,7 @@ if type(SACU)~='table' then
     for _,mod in pairs(__active_mods or {}) do
         if type(mod)=='table' and type(mod.uid)=='string'
             and string.find(mod.uid,'^platoon_squad_generator_%d+$') then
-            SACU=import(mod.location .. '/lua/sacu.lua')
+            SACU=import(mod.location .. '/lua/sacu.lua').GetSacu()
             break
         end
     end
