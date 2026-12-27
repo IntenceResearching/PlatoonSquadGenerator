@@ -51,13 +51,19 @@ EXCLUSIVE_GROUPS = [
         'trajectory_zone_clear', 'trajectory_zone_take_down',
         'trajectory_zone_take_up', 'trajectory_zone_wave',
         'experimental_merge', 'experimental_split', 'experimental_formation',
+        'trajectoryPickStrip', 'trajectoryPickRows',
         'experimental_pick_1', 'experimental_pick_2', 'experimental_pick_3',
         'experimental_squad_1', 'experimental_squad_2',
         'experimental_squad_3', 'experimental_squad_4',
+        # Pooled cells are reported per loop index (v167 reads `4+(index-1)*112`).
+        'experimental_pick_#1', 'experimental_pick_#2', 'experimental_pick_#3',
+        'experimental_squad_#1', 'experimental_squad_#2', 'experimental_squad_#3',
+        'experimental_squad_#4', 'experimental_squad_#5',
     },
 ]
 
 CALL = re.compile(r'(Button|Text|List|FlatRow)\(page')
+LOOP = re.compile(r'for\s+index\s*=\s*1\s*,\s*(\d+)\s+do')
 SET_WIDTH = re.compile(r'S\.Layout\.SetWidth\(([\w.]+),\s*(\d+(?:\.\d+)?)\)')
 NUM = r'(-?\d+(?:\.\d+)?)'
 
@@ -104,6 +110,27 @@ def _numbers(arglist):
     return parts, found
 
 
+class _Math:
+    @staticmethod
+    def mod(a, b):
+        return a % b
+
+
+def _eval(part, index):
+    """Evaluate one argument that is not a plain number.
+
+    The panel places pooled cells with expressions like `4+(index-1)*112`, which are
+    square brackets around nothing but arithmetic: `index` and `math.mod` are the only
+    names they use. Anything else (a call, a field, a string) fails and the control is
+    skipped, as before -- a checker that guesses is worse than one that abstains.
+    """
+    try:
+        value = eval(part, {'__builtins__': {}}, {'index': index, 'math': _Math})
+    except Exception:
+        return None
+    return float(value) if isinstance(value, (int, float)) else None
+
+
 def page_blocks(source):
     """Split ui.lua into (page name, block text) pairs."""
     starts = []
@@ -131,11 +158,59 @@ def control_name(call, parts, block, start):
     key = re.search(r"'([\w]+)'", parts[0] if parts else '')
     if key:
         return key.group(1)
-    for part in parts:
-        tail = re.search(r"'([\w]+)'", part)
-        if tail:
-            return tail.group(1)
+    # A handler body mentions other keys (`T('trajectory_none')`), so never read the
+    # name out of a later argument: only the explicit `psgName` is a name.
+    named = re.search(r"psgName\s*=\s*'([\w]+)'", ','.join(parts))
+    if named:
+        return named.group(1)
     return call.lower()
+
+
+GEOMETRY = {  # call -> argument indices of (x, y, w, h); None marks a fixed height
+    'Button': (1, 2, 3, 'button'),
+    'Text': (1, 2, None, 'text'),
+    'List': (0, 1, 2, 3),
+    'FlatRow': (1, 2, 3, 4),
+}
+
+
+def _rects_for(call, parts, name, index):
+    """One rectangle, or None when an argument cannot be read as a number."""
+    x_at, y_at, w_at, h_at = GEOMETRY[call]
+    values = {}
+    for key, at in (('x', x_at), ('y', y_at), ('w', w_at), ('h', h_at)):
+        if at is None or at == 'button' or at == 'text':
+            continue
+        if at >= len(parts):
+            return None
+        value = _eval(parts[at], index)
+        if value is None:
+            return None
+        values[key] = value
+    size = 12.0
+    if call == 'Text':
+        if x_at >= len(parts):
+            return None
+        size = _eval(parts[3], index) if len(parts) > 3 else 12.0
+        if size is None:
+            return None
+        values['h'] = size + TEXT_LINE_GAP
+        values['w'] = None
+    if call == 'Button':
+        values['h'] = BUTTON_HEIGHT
+    if 'x' not in values or 'y' not in values:
+        return None
+    return {'name': name, 'call': call, 'x': values['x'], 'y': values['y'],
+            'w': values.get('w'), 'h': values['h'],
+            'wide': values.get('w') is None}
+
+
+def loop_bound(block, position, default=3):
+    """How many cells a pooled call builds: `for index=1,5 do` right above it."""
+    bound = default
+    for found in LOOP.finditer(block, 0, position):
+        bound = int(found.group(1))
+    return bound
 
 
 def rects(block):
@@ -145,11 +220,11 @@ def rects(block):
         rest = block[match.end():]
         arglist = _args('(' + rest[1:]) if rest[:1] == ',' else ''
         parts, _nums = _numbers(arglist)
+        name = control_name(call, parts, block, match.start())
         by_index = {}
         for index, part in enumerate(parts):
             if re.fullmatch(NUM, part):
                 by_index[index] = float(part)
-        name = control_name(call, parts, block, match.start())
         if call == 'Button':
             x, y, w = by_index.get(1), by_index.get(2), by_index.get(3)
             h = BUTTON_HEIGHT
@@ -163,6 +238,15 @@ def rects(block):
         else:  # FlatRow: key, x, y, w, h
             x, y, w, h = (by_index.get(1), by_index.get(2),
                           by_index.get(3), by_index.get(4))
+        plain = all(re.fullmatch(NUM, parts[at]) for at in
+                    [a for a in GEOMETRY[call] if isinstance(a, int)])
+        if not plain:
+            # A pooled cell: same call, one rectangle per loop index.
+            for index in range(1, loop_bound(block, match.start()) + 1):
+                rect = _rects_for(call, parts, '%s#%d' % (name, index), index)
+                if rect is not None:
+                    found.append(rect)
+            continue
         if None in (x, y, w, h):
             # Widthless texts are measured by their string; treat them as
             # spanning the page so that a long caption still reports a clash.
