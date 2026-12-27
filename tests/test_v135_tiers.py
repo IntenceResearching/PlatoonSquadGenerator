@@ -794,11 +794,13 @@ class Lua50Tests(unittest.TestCase):
         world = re.search(r"self\.lua\.execute\(\'\'\'(.*?)\'\'\'\)", source, re.S).group(1)
         lua = MOD135 / 'lua'
         name = re.search(r'PSGChainDiagnostics\d+', (lua / 'runtime.lua').read_text(encoding='utf-8')).group(0)
+        composition = re.search(r'PSGComposition\d+', (lua / 'runtime.lua').read_text(encoding='utf-8')).group(0)
         text = f"""
           {name}=assert(loadfile([[{lua}/chain_diagnostics.lua]]))()
           L=assert(loadfile([[{lua}/localization.lua]]))()
           PSGSuccession131=assert(loadfile([[{lua}/succession.lua]]))()
-          PSGComposition135=assert(loadfile([[{lua}/composition.lua]]))()
+          {composition}=assert(loadfile([[{lua}/composition.lua]]))()
+          PSGComposition135={composition}
           Runtime=assert(loadfile([[{lua}/runtime.lua]]))()
           {world}
           {v127.WORLD}
