@@ -24,7 +24,13 @@ jobs:
           make -C "$RUNNER_TEMP/lua50" lua OPTIMIZE=-O2 ARFLAGS=rcs -j2
           echo "LUA50=$RUNNER_TEMP/lua50/lua" >> "$GITHUB_ENV"
       - name: Run mock tests and verify packaged files
-        run: python -m unittest discover -s tests -v
+        # `full` is every module once against the current code (~2.5 min alone,
+        # ~50 s in four processes). The historical `test_v<NNN>_regression`
+        # re-runs are `audit` level: each of them repeats every older set against
+        # the tree of its own version, which is 15 minutes and answers a question
+        # no current-code run can answer -- it is a tool for editing the chain,
+        # not for every push.
+        run: python tools/run_checks.py full --jobs 4
       - name: Rebuild archives and compare their contents
         run: |
           python tools/package_squad_preview.py
