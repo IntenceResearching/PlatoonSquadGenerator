@@ -4,12 +4,21 @@
 не по дате файла: имя всегда `PlatoonSquadGenerator-<номер>.zip`, внутри постоянная папка
 `PlatoonSquadGenerator/`.
 
-**Сейчас последняя: [версия 170](PlatoonSquadGenerator-170.zip)** — «Траектория» не
-сваливает строки под-вкладок: ячейки «Выбора» скрываются вместе со своей под-вкладкой.
-Внутри: панель без наложений, «Выбор» по эскизу владельца и карточка/README для игрока.
+**Сейчас последняя: [версия 172](PlatoonSquadGenerator-172.zip)** — исправлены
+проекция курсора и обработка событий, проверки ввода и runtime-состояния, а также
+сканирование, очередь и слияние отрядов; небезопасные состояния отклоняются.
+Опубликованные архивы предыдущих версий не изменялись. В игре версия не проверялась:
+mock/Lupa и stock Lua 5.0 это не заменяют.
+
+Предыдущая: [171](PlatoonSquadGenerator-171.zip) — исправлены три вызова nil-global
+из-за forward reference (`quarantineDepartures`, `Distance`, `livePinUnit`).
+
+Предыдущая: [170](PlatoonSquadGenerator-170.zip) — ячейки «Выбора» скрываются
+вместе со своей под-вкладкой.
 
 Предыдущие рядом, если нужна конкретная:
 
+- [169](PlatoonSquadGenerator-169.zip) — панель снова собирается после исправления подписи ячейки;
 - [168](PlatoonSquadGenerator-168.zip) — карточка мода и README для игрока (панель в ней ломается так же, как в 167);
 - [167](PlatoonSquadGenerator-167.zip) — «Выбор» по эскизу владельца (не берите: «Траектория» падает);
 - [166](PlatoonSquadGenerator-166.zip) — раскладка панели без наложений;
@@ -25,7 +34,7 @@
 ## Сколько здесь файлов
 
 `python tools/check_repository_layout.py` сообщает: **12 исторических** (версии до 83
-включительно — они хранятся всегда) и **80 новых** (начиная с 84). По правилу
+включительно — они хранятся всегда) и **85 новых** (начиная с 84). По правилу
 [`docs/development/REPOSITORY.md`](../docs/development/REPOSITORY.md) новых должно быть не
 больше 10; автоматической очистки нет, удаление опубликованной сборки — отдельный
 проверенный шаг, поэтому здесь лежит больше. Это решение владельца, а не ошибка упаковщика.
@@ -34,7 +43,7 @@ GitHub Releases и тегов в репозитории нет: «релиз» �
 `main`. Прямая ссылка на последнюю сборку:
 
 ```
-https://github.com/IntenceResearching/PlatoonSquadGenerator/raw/main/releases/PlatoonSquadGenerator-169.zip
+https://github.com/IntenceResearching/PlatoonSquadGenerator/raw/main/releases/PlatoonSquadGenerator-172.zip
 ```
 
 [Правило хранения и сборки](../docs/development/REPOSITORY.md).
