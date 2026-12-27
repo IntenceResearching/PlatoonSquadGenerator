@@ -101,7 +101,12 @@ class StockLua50Tests(unittest.TestCase):
         result = subprocess.run([LUA50, '-e', f"assert(loadfile([[{old}]]))"],
                                 capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('global upvalues are obsolete', result.stderr)
+        # The exact wording depends on the 5.0 build: the release build reports
+        # `global upvalues are obsolete`, the 5.0.0 sources report
+        # `unexpected symbol near '%'`. The fact being recorded is that the file
+        # does not parse at all, and that `%` is what breaks it.
+        self.assertTrue("obsolete" in result.stderr or "near `%'" in result.stderr,
+                        result.stderr)
 
 
 class VersionTests(unittest.TestCase):

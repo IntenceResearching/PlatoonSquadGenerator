@@ -76,6 +76,7 @@
 | E-38 | `GetNumBuildOrders` считает заказ, пока юнит не достроен. `GetCommandQueue` помощника содержит ещё и запись о помощи, для учёта она не годится | `game_28306922`: 292 из 345 `unknown_result` имели заказы в очереди; у помощника `build_orders=0 queue_entries=1` | разбор трёх логов партии | 1/1 партия | **A** |
 | E-39 | Самолёт с пустой очередью садится через `Air.AutoLandTime`; если под целью нет свободной суши, ищет её кольцами, до `30 × сторона footprint` по оси. Без `AutoLandTime` не садится | scfa-re `CUnitMotion.cpp:3546–3590`, `UnitMotionTick.cpp:408–545` (реконструкция) | mock `tests/test_v128_landing.py`; в игре не проверено | нет логов | **A-src** |
 | E-40 | HQ меняет две разные вещи. Армейские `SUPPORTFACTORY`-ограничения (`FactoryManagerBrainComponent`) относятся к построению самого завода поддержки по расе/слою/tier. Отдельно `Unit.UpdateBuildRestrictions` на support factory ограничивает мобильные T2/T3, которые он строит: HQ той же расы/слоя открывает T2/T3 (T3) или T2 (T2); HQ другого слоя того же faction открывает только `CONSTRUCTION`. PSG v133 применяет второй слой к мобильному каталогу/производству и не выводит из него доступность самого factory. Запрет лобби (`IsRestricted`) — отдельная таблица, её `BuildableCategory` не отражает | FAF `1fc43b8`, `lua/aibrains/components/FactoryManagerBrainComponent.lua:48–170`, `lua/sim/Unit.lua:522–549`, `lua/sim/units/FactoryUnit.lua:45–83,172–188`, `lua/game.lua:171` | mock per-unit слой: `tests/test_v133_tiers.py`; армейский слой построения factory в mock не моделируется; в игре не проверено | нет логов | **A-src** |
+| E-42 | Движок — не стоковая 5.0, а Lua 5.0 «FAF version» (LuaPlus 5.01 build 1081): `#` = комментарий до конца строки, `^` = XOR, есть `continue`, `!=`, `& \|`, `<<`, `>>`, `0x`-литералы и метатаблица строк (`s:sub(2)`). Код мода остаётся в рамках стоковой 5.0 и этим не пользуется: `x^2` в игре — молчаливый XOR, а `#t` — молчаливое удаление остатка строки | `FAForever/lua-lang` (README, `HISTORY`, `src/llex.c:351`, `src/lparser.c:651,768,778`), `FAForever/fa` `docs/development-start-here/lua-syntax.md`, `AGENTS.md:27`, `engine/Library.lua:230` | `tests/test_lua50_compatibility.py: test_no_luaplus_only_syntax` (без бинарника) | 4/4 источника согласны; игрового замера нет | **A-src** |
 | E-41 | В стандартном Lua 5.0 нет не только операторов `%`/`#` и `goto`, но и целого ряда функций: `string.match`, `string.gmatch`, `table.unpack/pack/maxn`, `math.fmod`, `math.huge`, `select`, `module`, `load`, `rawlen`. Отказ бывает двух видов — на разборе (файл не импортируется) и на вызове (`attempt to call a nil value`), поэтому проверять надо оба | разбор: `game_28282304` (v28), v143…v157 (`%` в `ui.lua`); вызов: v121 (`math.fmod`), v148 (`string.match`) | `tests/test_lua50_compatibility.py` читает **архив**: разбор всех файлов настоящим Lua 5.0, список запрещённых вызовов 5.1 (работает без бинарника), сверка каждой пары «библиотека.функция» с 5.0; `tests/test_v158_lua50.py`, `tests/test_v159_lua50_api.py` | 23/23 файла архива + 27/27 вызовов | **A** (стоковая 5.0) / **B** (какие расширения даёт игровой LuaPlus) |
 
 ## 2. Карточки: как применять
@@ -243,11 +244,14 @@ Lua 5.0 не имеет оператора `%` (не парсится; запр�
 
 ### E-41. Стандартная библиотека Lua 5.0: два вида отказа — разбор и вызов
 
-Движок работает на Lua 5.0 (LuaPlus). Набор допустимого измерим: 23 файла
-архива и каждая пара «библиотека.функция» сверены со **стоковой** Lua 5.0
-(сборка CI, codeload `762c7370`, `Lua 5.0 Copyright (C) 1994-2003 Tecgraf,
-PUC-Rio`). Игровой LuaPlus может добавлять своё, но опираться на это нельзя:
-проверяем по стоковой.
+Движок — **Lua 5.0 «FAF version»** (LuaPlus 5.01 build 1081; см. E-42), и его
+библиотека проверяема по исходникам: `FAForever/lua-lang` (списки `luaL_reg`) и
+аннотация FAF `engine/Library.lua:225–262`. Набор допустимого в моде измерим:
+23 файла архива и каждая пара «библиотека.функция» сверены со **стоковой**
+Lua 5.0 (сборка CI, codeload `762c7370`, `Lua 5.0 Copyright (C) 1994-2003
+Tecgraf, PUC-Rio`). Стоковая 5.0 — это подмножество движка по библиотеке:
+всё, что проходит страж, движок примет. Обратное неверно, поэтому проверяем по
+стоковой.
 
 **Разбор (файл не импортируется вовсе, вместе с ним умирают все обработчики):**
 нет оператора `%`, нет `#`, нет `goto`/`::метки::`, нет `+=`/`-=`, нет `//`, `~`,
@@ -265,7 +269,14 @@ PUC-Rio`). Игровой LuaPlus может добавлять своё, но �
 | `math.huge` | числовая граница (`x>4096`), NaN — `x~=x` |
 | `select` / `module` / `load` / `rawlen` | `arg`, таблица модуля вручную, `loadstring`, `table.getn` |
 
-Есть и работает: `math.mod`, `math.pi`, `math.floor`, `string.find`,
+То же самое говорит движок: в `FAForever/lua-lang` списки `luaL_reg` содержат
+`find`/`gfind` (без `match`/`gmatch`), `mod`/`pow` (без `fmod`/`huge`), `unpack`
+(без `select`/`module`/`load`/`rawlen`); `engine/Library.lua` помечает имена 5.1
+как `= nil`. Единственное расхождение — сам FAF использует `string.match` в
+`lua/system/repr.lua:49`: либо ветка мёртвая, либо бинарник даёт больше. Поэтому
+на `string.match` не полагаемся (v159 перевёл его на `string.find`).
+
+Есть и работает: `math.mod`, `math.pow`, `math.pi`, `math.floor`, `string.find`,
 `string.gfind`, `string.gsub`, `string.format` (включая `%q`), `string.rep`
 (включая разделитель), `string.sub`, `table.getn/insert/remove/concat/sort/foreach`,
 `unpack`, `loadstring/loadfile/dofile`, `require`, `newproxy`, `gcinfo`,
@@ -296,6 +307,40 @@ PUC-Rio`). Игровой LuaPlus может добавлять своё, но �
   `docs/evidence/version-159-lua50-api.md`. Достоверность **A** для стоковой
   Lua 5.0 (измерено), **B** для состава расширений игрового LuaPlus (E-32
   показывает, что `math.huge` в конкретной сборке отсутствовал).
+
+### E-42. Движок — Lua 5.0 «FAF version», а не стоковая 5.0
+
+`FAForever/fa`, `docs/development-start-here/lua-syntax.md`: «In Supreme
+Commander: Forged Alliance we have **LuaPlus version 5.01 with build number 1081
+from February 2024**. This is not to be confused with Lua++». `AGENTS.md:27`:
+«GPG-modified LuaPlus 5.0, not 5.1+». `engine/Library.lua:230`:
+`_VERSION = "Lua 5.0.1"`. Исходники самой Lua движка — `FAForever/lua-lang`,
+`HISTORY`, раздел «Changes from version 5.0 to FAF».
+
+**Разбор отличается от стоковой 5.0 в обе стороны:**
+
+| Конструкция | Стоковая 5.0 | Движок | Последствие для мода |
+| --- | --- | --- | --- |
+| `#` | ошибка | комментарий до конца строки (`llex.c:351`) | `#t` молча съедает остаток строки — хуже ошибки |
+| `%` | ошибка | устаревший upvalue-синтаксис (`lparser.c:651`) | файл не грузится («global upvalues are obsolete») — так и было в v143…v157 |
+| `^` | степень | **XOR** (`lparser.c:768`) | `x^2` — молча неверный результат; степень это `math.pow` |
+| `& \| << >>` | ошибка | битовые (`lparser.c:778–779`) | код непереносим, тесты его не проверят |
+| `!=`, `continue`, `0xNN` | ошибка | есть | то же |
+| `s:sub(2)` | ошибка | работает (метатаблица строк) | код не соберётся на стоковой 5.0 |
+
+**Применять:** код мода держим строго в подмножестве стоковой Lua 5.0 — тогда
+движок его примет. Запрещённое синтаксис-множество проверяет
+`tests/test_lua50_compatibility.py: test_no_luaplus_only_syntax` (работает без
+бинарника): `%`, `#`, `^`, `&`, `|`, `<<`, `>>`, `!=`, `continue`, `0x`, `{&`.
+Особенно `^`: это единственная конструкция, которая в игре не падает, а тихо
+считает другое.
+
+- **Источники:** `FAForever/fa` `d07fb4d` (`docs/development-start-here/lua-syntax.md`,
+  `AGENTS.md:27`, `engine/Library.lua:225–262`), `FAForever/lua-lang` `c331e24`
+  (`HISTORY`, `src/llex.c`, `src/lparser.c`, списки `luaL_reg`). Разбор —
+  `docs/research/FAF-LUA-ENGINE.md`.
+- **Проверено:** страж выше; игрового замера `_VERSION` и наличия имён в
+  конкретном бинарнике нет — это открытый вопрос O-11. Достоверность **A-src**.
 
 ### E-19/E-20. Цена диагностики
 - лог без бюджета — источник лага (41 МБ, 94154 ошибки);
@@ -332,7 +377,7 @@ PUC-Rio`). Игровой LuaPlus может добавлять своё, но �
 | O-8 | Есть ли в UI тик симуляции `GameTick()` | объявлен в FAF `engine/User.lua:318`, FAF зовёт его в `ui/game/gamemain.lua:150`; v131 берёт из него метку UI-образца маршрута, запасной вариант — `snapshot.tick` (E-4 остаётся в силе: `GetGameTick` в UI нет) | строка лога с образцом, у которого возраст меньше 30 тиков при неизменном снимке |
 | O-9 | Один ли `_G` у sim-частей разных модов | на этом держится обмен PSG ↔ SCD (`PSGFactoryBridge`, v131); в коде FAF все sim-модули грузит один `import` | `bridge=used` в логе партии с обоими модами |
 | O-10 | Как выглядят круги, линии и значки мода на рельефе, издалека и на миникарте | FA-Binary-Patches `section/DrawFunc.cpp`: без проверки глубины, не тоньше 2 пикселей; `WorldMesh` с шейдером `RallyPoint` — как в `rallypoint.lua` | снимок из игры, `map_frame` в `[PSG_PERF]` |
-| O-11 | Какие расширения даёт именно игровой LuaPlus поверх стоковой Lua 5.0 | известно одно исключение в минус: в `game_28292730` не было `math.huge` (E-32). Возможно, что-то добавлено сверх 5.0, но проверять это нечем | игровой прогон, печатающий `type()`/наличие имён; до тех пор код держим в рамках стоковой 5.0 (E-41) |
+| O-11 | Что именно даёт бинарник сверх описанного в исходниках `lua-lang` | синтаксис и библиотека описаны (E-42, E-41): `^` — XOR, `#` — комментарий, нет `string.match`/`math.fmod`/`math.huge`/`select`. Но сам FAF использует `string.match` в `lua/system/repr.lua:49` — либо ветка мёртвая, либо бинарник шире исходников. Из игры известно одно: `math.huge` в `game_28292730` отсутствовал (E-32) | один игровой прогон, печатающий `_VERSION` и наличие имён (`string.match`, `math.mod`, `math.pow`); до него код держим в рамках стоковой 5.0 |
 
 ## 5. Что менять в этом документе
 
