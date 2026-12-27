@@ -265,8 +265,11 @@ class RuntimeSourceTests(unittest.TestCase):
         self.assertIn('function Methods:ExperimentalWavePlan', self.source)
         self.assertIn('function Methods:WaveSquads', self.source)
 
-    def test_the_runtime_asks_for_the_v153_module(self):
-        self.assertIn("rawget(_G,'PSGExperimental153')", self.source)
+    def test_the_runtime_asks_for_a_versioned_experimental_module(self):
+        # v153 asked for ...153; a later build asks for its own number. What the
+        # test pins is that the module is loaded by a versioned global, not that
+        # the number stays 153 for ever.
+        self.assertRegex(self.source, r"rawget\(_G,'PSGExperimental\d+'\)")
         self.assertIn('function Methods:ScanExperimentals', self.source)
 
 

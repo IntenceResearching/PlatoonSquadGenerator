@@ -6,6 +6,9 @@
 
 **[Скачать PlatoonSquadGenerator-12.zip](releases/PlatoonSquadGenerator-12.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
+Сборка v154 (слияние двух ближайших отрядов под эксперименталом и выбор формации волны):
+**[PlatoonSquadGenerator-154.zip](releases/PlatoonSquadGenerator-154.zip)** ([разбор](docs/evidence/version-154-merge.md); в игре не запускалась).
+
 Сборка v153 (зона эксперименталов на карте, счётчик волны, одна общая формация широкого фронта):
 **[PlatoonSquadGenerator-153.zip](releases/PlatoonSquadGenerator-153.zip)** ([разбор](docs/evidence/version-153-zone-counter-wave.md); в игре не запускалась).
 
