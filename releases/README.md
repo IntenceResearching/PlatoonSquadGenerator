@@ -4,12 +4,13 @@
 не по дате файла: имя всегда `PlatoonSquadGenerator-<номер>.zip`, внутри постоянная папка
 `PlatoonSquadGenerator/`.
 
-**Сейчас последняя: [версия 167](PlatoonSquadGenerator-167.zip)** — 306 875 Б, UID
-`platoon_squad_generator_167`. В ней: раскладка панели без наложений (v166) и «Выбор» по
-эскизу владельца (v167).
+**Сейчас последняя: [версия 168](PlatoonSquadGenerator-168.zip)** — карточка мода и
+README в папке мода для игрока. Внутри то же, что в 167: панель без наложений и «Выбор»
+по эскизу владельца.
 
 Предыдущие рядом, если нужна конкретная:
 
+- [167](PlatoonSquadGenerator-167.zip) — «Выбор» по эскизу владельца;
 - [166](PlatoonSquadGenerator-166.zip) — раскладка панели без наложений;
 - [165](PlatoonSquadGenerator-165.zip) — закрепление точки за юнитом (в этой версии
   строки «Траектории» ещё наезжают друг на друга);
@@ -32,7 +33,7 @@ GitHub Releases и тегов в репозитории нет: «релиз» �
 `main`. Прямая ссылка на последнюю сборку:
 
 ```
-https://github.com/IntenceResearching/PlatoonSquadGenerator/raw/main/releases/PlatoonSquadGenerator-167.zip
+https://github.com/IntenceResearching/PlatoonSquadGenerator/raw/main/releases/PlatoonSquadGenerator-168.zip
 ```
 
 [Правило хранения и сборки](../docs/development/REPOSITORY.md).
