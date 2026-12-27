@@ -6,6 +6,10 @@
 
 **[Скачать PlatoonSquadGenerator-12.zip](releases/PlatoonSquadGenerator-12.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
+Сборка v155 (список предложенных эксперименталов, выбор блока на панели и порядок
+по типу передвижения):
+**[PlatoonSquadGenerator-155.zip](releases/PlatoonSquadGenerator-155.zip)** ([разбор](docs/evidence/version-155-pick.md); в игре не запускалась).
+
 Сборка v154 (слияние двух ближайших отрядов под эксперименталом и выбор формации волны):
 **[PlatoonSquadGenerator-154.zip](releases/PlatoonSquadGenerator-154.zip)** ([разбор](docs/evidence/version-154-merge.md); в игре не запускалась).
 

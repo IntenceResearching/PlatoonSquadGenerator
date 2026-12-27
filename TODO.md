@@ -750,7 +750,7 @@ mock-тест не заменяет проверку в FAF. Полный раз
   «2: 300, 400 — не пройти: вода для наземных». Запись снимается, как только
   маршрут стал проходимым. Лог `event=trajectory_route_unfit` теперь пишет номер
   точки и причину и не чаще раза в 300 тиков на отряд.
-- [ ] **[v148; проверки]** `tests/test_v148_trajectory_unfit.py` (6 OK),
+- [x] **[v148; проверки]** `tests/test_v148_trajectory_unfit.py` (6 OK),
   `tests/test_v148_package.py`, `tests/test_v148_regression.py` (399 cases);
   архив `releases/PlatoonSquadGenerator-148.zip`, упаковщик
   `tools/package_rally148_experiment.py`, разбор `experiments/rally-148/NOTES.md`.
@@ -770,7 +770,7 @@ mock-тест не заменяет проверку в FAF. Полный раз
   `event=trajectory_water_only … note=amphibious_only_doubled
   ground_stays_as_reserve`. Если в базовом составе нет ни одной амфибии — пишется
   `trajectory_water_only_no_amphibious`, и состав не подменяется в пустоту.
-- [ ] **[v149; проверки]** `tests/test_v149_trajectory_water_only.py` (9 OK),
+- [x] **[v149; проверки]** `tests/test_v149_trajectory_water_only.py` (9 OK),
   `tests/test_v149_package.py`, `tests/test_v149_regression.py`; архив
   `releases/PlatoonSquadGenerator-149.zip`, упаковщик
   `tools/package_rally149_experiment.py`, разбор `experiments/rally-149/NOTES.md`.
@@ -787,7 +787,7 @@ mock-тест не заменяет проверку в FAF. Полный раз
   только учёт.
 - [x] **[v150; панель]** В подвкладке «Группы» вкладки «Траектория» появились строки
   вида «Э1: uel0001, ведёт отрядов: 0» — из снапшота, без объектов юнитов.
-- [ ] **[v150; проверки]** `tests/test_v150_experimental_registry.py` (7 OK),
+- [x] **[v150; проверки]** `tests/test_v150_experimental_registry.py` (7 OK),
   `tests/test_v150_package.py`, `tests/test_v150_regression.py` (396 случаев);
   архив `releases/PlatoonSquadGenerator-150.zip`, упаковщик
   `tools/package_rally150_experiment.py`, разбор `experiments/rally-150/NOTES.md`.
@@ -806,7 +806,7 @@ mock-тест не заменяет проверку в FAF. Полный раз
   **1..5, по умолчанию 2** (`Module.Take`), эксперименталов — **до трёх**
   (`EXPERIMENTAL_MAX`). Форма — стандарт **широкий фронт**, тот же тумблер, что у
   обычных отрядов.
-- [ ] **[v151; проверки]** `tests/test_v151_experimental_zone.py` (7 OK),
+- [x] **[v151; проверки]** `tests/test_v151_experimental_zone.py` (7 OK),
   `tests/test_v151_package.py`, `tests/test_v151_regression.py`; архив
   `releases/PlatoonSquadGenerator-151.zip`, упаковщик
   `tools/package_rally151_experiment.py`, разбор `experiments/rally-151/NOTES.md`.
@@ -836,11 +836,11 @@ mock-тест не заменяет проверку в FAF. Полный раз
 - [ ] **[в игре не проверялось]** Чек-лист: отряд идёт по точкам от ближайшей,
   петля замыкается, чередование видно по логу (`steps=` через раз), выключенный
   переключатель возвращает прежний маршрут.
-- [ ] **[v146; проверки]** `tests/test_v146_trajectory_route.py` (12 OK),
+- [x] **[v146; проверки]** `tests/test_v146_trajectory_route.py` (12 OK),
   `tests/test_v146_package.py`, `tests/test_v146_regression.py`; архив
   `releases/PlatoonSquadGenerator-146.zip`, упаковщик
   `tools/package_rally146_experiment.py`, разбор `experiments/rally-146/NOTES.md`.
-- [ ] **[v147; проверки]** `tests/test_v147_trajectory_passability.py` (11 OK),
+- [x] **[v147; проверки]** `tests/test_v147_trajectory_passability.py` (11 OK),
   `tests/test_v147_package.py`, `tests/test_v147_regression.py` (370 OK / 9
   skipped); архив `releases/PlatoonSquadGenerator-147.zip`, упаковщик
   `tools/package_rally147_experiment.py`, разбор `experiments/rally-147/NOTES.md`.
@@ -850,7 +850,7 @@ mock-тест не заменяет проверку в FAF. Полный раз
 - [ ] **[в игре не проверялось]** Чек-лист к v144/v145 — §6 разведки
   `docs/research/TRAJECTORY-NATIVE-UI-RECON.md`: перетаскивание при клике рядом с
   точкой, обычный приказ при клике в стороне, видимость точек на обоих масштабах.
-- [ ] **[v145; проверки]** `tests/test_v145_trajectory_drag.py` (8 OK),
+- [x] **[v145; проверки]** `tests/test_v145_trajectory_drag.py` (8 OK),
   `tests/test_v145_package.py`, `tests/test_v145_regression.py`; архив
   `releases/PlatoonSquadGenerator-145.zip`, упаковщик
   `tools/package_rally145_experiment.py`, разбор `experiments/rally-145/NOTES.md`.
@@ -858,7 +858,7 @@ mock-тест не заменяет проверку в FAF. Полный раз
   точки — `docs/research/TRAJECTORY-NATIVE-UI-RECON.md`, раздел 6: нативный
   курсор патруля, точка в списке после клика, отмена правым кликом и ESC,
   отсутствие выданного приказа в очереди юнита, работа без `commandmode`.
-- [ ] **[v144; проверки]** `tests/test_v144_trajectory_points.py` (11 OK),
+- [x] **[v144; проверки]** `tests/test_v144_trajectory_points.py` (11 OK),
   `tests/test_v144_package.py`, `tests/test_v144_regression.py`; архив
   `releases/PlatoonSquadGenerator-144.zip`, упаковщик
   `tools/package_rally144_experiment.py`, разбор `experiments/rally-144/NOTES.md`.
@@ -916,8 +916,9 @@ mock-тест не заменяет проверку в FAF. Полный раз
   отряды: слияние не создаёт новый отряд из юнитов двух, оно отдаёт два
   существующих под одного ведущего (так и записано в §11.1).
 
-- [ ] **[открыто]** Лог `experimental_above_plan` из §11.4 `TRAJECTORY.md`
-  (`Module.AbovePlan` в модели есть, строка в лог не пишется) — открыт с v152.
+- [x] **[закрыто в v155]** Лог `experimental_above_plan` из §11.4
+  `TRAJECTORY.md`: строка пишется после удачного слияния, с `plan=` (сколько
+  юнитов принесли два отряда), `extra=1` (сам экспериментал) и `total=`.
 
 ### v154 — слияние двух ближайших отрядов под эксперименталом (сделано, в игре не запускалось)
 
@@ -959,14 +960,61 @@ mock-тест не заменяет проверку в FAF. Полный раз
   `tools/package_rally154_experiment.py`, разбор `experiments/rally-154/NOTES.md`,
   отчёт `docs/evidence/version-154-merge.md`, контекст —
   `docs/handoff/NEXT-AGENT-v154.md`.
-- [ ] **[открыто]** Выбор конкретного экспериментала из списка: кнопка берёт
-  первого опознанного по возрастанию id.
-- [ ] **[открыто]** Полный поюнитный проход §4 при выборе отряда: сейчас слияние
-  проверяет только наличие своего маршрута и отсутствие `trajectoryUnfit`.
+- [x] **[закрыто в v155]** Выбор конкретного экспериментала из списка: подвкладка
+  «Выбор» и правило владельца (амфибия, воздух, корабль, земля, мешанина).
+- [x] **[закрыто в v155]** Полный поюнитный проход §4 при выборе отряда:
+  `SquadFitsMerge` спрашивает модель v147 (`TRAJECTORY.Select`) по каждому юниту.
 - [ ] **[в игре не проверялось]** Чек-лист v154: слияние берёт именно два
   ближайших отряда, второй экспериментал не забирает занятый отряд, «Разделить»
   возвращает оба отряда на свои маршруты, гибель экспериментала распадает
   слияние с `reason=dead`, смена формации видна в следующем приказе.
+
+### v155 — выбор экспериментала (сделано, в игре не запускалось)
+
+Правило владельца: тип **один** — амфибия, воздух, корабль или строго земля;
+«мешанина» допускается молча и стоит последней. Порядок не замирает на первом
+скане: появился экспериментал лучшего типа — список и выбор по умолчанию едут за
+ним.
+
+- [x] **[v155; модель]** `Module.Kind(blueprint)` по одному `CategoriesHash`:
+  `AIR` → воздух, `NAVAL` → корабль, `AMPHIBIOUS` → амфибия, иначе земля —
+  конкретное слово раньше `LAND`, потому что амфибия несёт ещё и `LAND`.
+  `Module.Class(list)` — тип набора: общее слово или `mixed`. `Module.Suggest`
+  отдаёт список в порядке владельца (амфибия, воздух, корабль, земля, мешанина),
+  внутри типа — «два готовых отряда» раньше «отрядов мало», затем меньший id;
+  `Module.Suggested` — выбор по умолчанию, первый в списке. Пока экспериментал не
+  опознан, списка нет (`no_experimental`).
+- [x] **[v155; рантайм]** Скан пишет тип в реестр (`kind=EXPERIMENTAL.Kind(bp)`),
+  `Registry` и `Qualified` его сохраняют. `ExperimentalSuggest` собирает список с
+  двумя отрядами на каждого кандидата и «следующими двумя» (`spare`); снимок несёт
+  `experimentalSuggest={list, pick, kind, spare}`. `ExperimentalMergeLead`
+  возвращает названного игроком (`manual`) или первого из списка (`auto`), и строка
+  лога `experimental_merge` получает `pick=` и `kind=`.
+- [x] **[v155; §4]** `SquadFitsMerge` больше не ограничивается «есть маршрут и нет
+  `trajectoryUnfit`»: `SquadWalksMerge` спрашивает модель v147
+  (`TRAJECTORY.Select`) по каждому юниту, по маршруту, которым отряд пойдёт
+  (`MergeWalkRoute`), и кэширует ответ на группе (`g.mergeWalk`). Амфибия и воздух
+  проходят везде, корабль — только вода, остальные — только земля.
+- [x] **[v155; §11.4]** После удачного слияния пишется `experimental_above_plan`
+  с `plan=`, `extra=` и `total=`: экспериментал идёт поверх плана.
+- [x] **[v155; панель]** Четвёртая подвкладка «Выбор» (80 px; 82 остаётся за
+  четырьмя страницами) и три области, как на рисунке владельца: сверху три блока
+  эксперименталов (нажатие выбирает), в середине отряды выбранного и два
+  следующих, снизу список. Блоки заполняются сами по мере появления
+  эксперименталов в зоне. Приказов страница не выдаёт.
+- [x] **[v155; проверки]** `tests/test_v155_pick.py` (34 OK, из них два
+  прогоняют настоящую отрисовку подвкладки на заглушках Maui),
+  `tests/test_v155_package.py` (39 OK), `tests/test_v155_regression.py`
+  (525 OK, 9 skipped); полный прогон 10201 ok / 278 skipped / 4 ожидаемых /
+  0 broken, 815 с; архив `releases/PlatoonSquadGenerator-155.zip`
+  (282 575 Б), упаковщик `tools/package_rally155_experiment.py`, разбор
+  `experiments/rally-155/NOTES.md`, отчёт `docs/evidence/version-155-pick.md`,
+  контекст — `docs/handoff/NEXT-AGENT-v155.md`.
+- [ ] **[в игре не проверялось]** Чек-лист v155: блоки появляются по мере
+  появления эксперименталов, амфибия стоит выше воздуха, нажатие на блок меняет
+  того, кого берёт «Слить двух», в логе `pick=manual`, тип в строке списка
+  совпадает с настоящим, а отряд, который не может пройти свой маршрут, помечен
+  «готовых отрядов мало».
 
 ### Новая задача владельца: вкладка «Траектория» (Trajectory)
 

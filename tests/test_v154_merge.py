@@ -192,8 +192,11 @@ class RuntimeTests(unittest.TestCase):
         self.source = (MOD / 'lua/runtime.lua').read_text(encoding='utf-8')
 
     def block(self, name):
+        # To the next method, not a fixed window: later versions add lines inside
+        # this one (v155 put the picker and the above-plan line here).
         start = self.source.index(f'function Methods:{name}')
-        return self.source[start:start + 2600]
+        end = self.source.find('\nfunction Methods:', start + 1)
+        return self.source[start:end if end > 0 else len(self.source)]
 
     def test_the_three_actions_exist(self):
         for action in ('experimental_merge', 'experimental_split', 'experimental_formation'):
@@ -265,9 +268,10 @@ class RuntimeTests(unittest.TestCase):
         snapshot = self.block('ExperimentalZoneSnapshot')
         self.assertIn('formation=zone.formation', snapshot)
 
-    def test_the_runtime_asks_for_the_v154_module(self):
-        self.assertIn("rawget(_G,'PSGExperimental154')", self.source)
-        self.assertIn("rawget(_G,'PSGComposition154')", self.source)
+    def test_the_runtime_asks_for_its_own_modules(self):
+        # v155 and later keep the pattern; only the number moves.
+        self.assertRegex(self.source, r"rawget\(_G,'PSGExperimental\d{3}'\)")
+        self.assertRegex(self.source, r"rawget\(_G,'PSGComposition\d{3}'\)")
 
     def test_the_older_model_still_loads(self):
         # A harness without v154 gets a stub that refuses the merge instead of
