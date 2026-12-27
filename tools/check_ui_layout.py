@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Find overlapping controls on the Squad Manager pages.
+
+The panel is laid out by hand in pixel coordinates (`Button(page,'key',x,y,w)`),
+so two controls can silently end up on top of each other and the only way to
+notice was a player's screenshot. This checker reads `lua/ui.lua`, rebuilds the
+rectangle of every top-level control per page and reports pairs that intersect.
+
+What counts as a defect:
+
+* a partial overlap between two controls of the same page (one covers part of
+  the other) — this is what the player sees as "ужато";
+* a page control that reaches below the block reserved for the notice lines
+  (the notice is drawn by the panel, not the page, and never moves).
+
+What does not count:
+
+* containment — a label or an icon inside its own row is normal;
+* controls listed in `EXCLUSIVE`: several lists share one rectangle because
+  only one of them is visible at a time (the sub-tabs), and the same goes for
+  the rows that belong to a single sub-tab.
+
+Heights: a button is 28 (Button() in ui.lua), a text is its font size plus the
+4 px line gap, a list/flat row carries its own height.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+BUTTON_HEIGHT = 28
+TEXT_LINE_GAP = 4
+PAGE_TOP = 104          # Place(page,S.panel,8,104)
+PANEL_HEIGHT = 500
+NOTICE_TOP = 458        # feedback[1] in ui.lua: Text(S.panel,'',12,458,11)
+
+# Controls that legitimately share a rectangle: only one of them is on screen at
+# a time. Every group says why it exists, and membership is by the control's name
+# (the field it is assigned to, or the call's key).
+EXCLUSIVE_GROUPS = [
+    # v153-v156: the four Trajectory sub-tabs share one page. Their lists and rows
+    # are stacked on the same bands and RenderTrajectory shows only the active
+    # sub-tab (v166 made that hiding explicit, before it the rows drew over each
+    # other -- the player's "ужато").
+    {
+        'trajectoryPointList', 'trajectoryGroupList', 'trajectoryZoneList',
+        'trajectoryPickList', 'trajectoryHint',
+        'trajectoryPointButton', 'trajectoryPointRemoveButton',
+        'trajectory_zone_shape', 'trajectory_zone_radius_down',
+        'trajectory_zone_radius_up', 'trajectory_zone_place',
+        'trajectory_zone_clear', 'trajectory_zone_take_down',
+        'trajectory_zone_take_up', 'trajectory_zone_wave',
+        'experimental_merge', 'experimental_split', 'experimental_formation',
+        'experimental_pick_1', 'experimental_pick_2', 'experimental_pick_3',
+        'experimental_squad_1', 'experimental_squad_2',
+        'experimental_squad_3', 'experimental_squad_4',
+    },
+]
+
+CALL = re.compile(r'(Button|Text|List|FlatRow)\(page')
+SET_WIDTH = re.compile(r'S\.Layout\.SetWidth\(([\w.]+),\s*(\d+(?:\.\d+)?)\)')
+NUM = r'(-?\d+(?:\.\d+)?)'
+
+
+def _args(text):
+    """Return the argument list of the call that starts at `text`."""
+    depth = 0
+    out = []
+    for index, char in enumerate(text):
+        if char == '(':
+            depth += 1
+            if depth == 1:
+                out = []
+                continue
+        elif char == ')':
+            depth -= 1
+            if depth == 0:
+                return ''.join(out)
+        if depth >= 1:
+            out.append(char)
+    return ''.join(out)
+
+
+def _numbers(arglist):
+    """Top-level numbers of an argument list, in order, with their index."""
+    parts = []
+    depth = 0
+    current = ''
+    for char in arglist:
+        if char in '([{':
+            depth += 1
+        elif char in ')]}':
+            depth -= 1
+        if char == ',' and depth == 0:
+            parts.append(current.strip())
+            current = ''
+            continue
+        current += char
+    parts.append(current.strip())
+    found = []
+    for index, part in enumerate(parts):
+        if re.fullmatch(NUM, part):
+            found.append((index, float(part)))
+    return parts, found
+
+
+def page_blocks(source):
+    """Split ui.lua into (page name, block text) pairs."""
+    starts = []
+    for match in re.finditer(r'page=S\.pages\.(\w+)', source):
+        starts.append((match.start(), match.group(1)))
+    blocks = []
+    for index, (start, name) in enumerate(starts):
+        end = starts[index + 1][0] if index + 1 < len(starts) else len(source)
+        blocks.append((name, source[start:end]))
+    return blocks
+
+
+def control_name(call, parts, block, start):
+    """The most specific name available.
+
+    Order: the field the control is assigned to (`S.trajectoryHint=Text(...)`),
+    then the key string of the call, then the trailing list key, then the call
+    itself. The field name is what the code uses to hide or re-text the control
+    later, so it is the name that belongs in a report.
+    """
+    prefix = block[max(0, start - 40):start]
+    field = re.search(r'S\.(\w+)\s*=\s*$', prefix)
+    if field:
+        return field.group(1)
+    key = re.search(r"'([\w]+)'", parts[0] if parts else '')
+    if key:
+        return key.group(1)
+    for part in parts:
+        tail = re.search(r"'([\w]+)'", part)
+        if tail:
+            return tail.group(1)
+    return call.lower()
+
+
+def rects(block):
+    found = []
+    for match in CALL.finditer(block):
+        call = match.group(1)
+        rest = block[match.end():]
+        arglist = _args('(' + rest[1:]) if rest[:1] == ',' else ''
+        parts, _nums = _numbers(arglist)
+        by_index = {}
+        for index, part in enumerate(parts):
+            if re.fullmatch(NUM, part):
+                by_index[index] = float(part)
+        name = control_name(call, parts, block, match.start())
+        if call == 'Button':
+            x, y, w = by_index.get(1), by_index.get(2), by_index.get(3)
+            h = BUTTON_HEIGHT
+        elif call == 'Text':
+            x, y, size = by_index.get(1), by_index.get(2), by_index.get(3)
+            w = None
+            h = (size or 12) + TEXT_LINE_GAP
+        elif call == 'List':
+            x, y, w, h = (by_index.get(0), by_index.get(1),
+                          by_index.get(2), by_index.get(3))
+        else:  # FlatRow: key, x, y, w, h
+            x, y, w, h = (by_index.get(1), by_index.get(2),
+                          by_index.get(3), by_index.get(4))
+        if None in (x, y, w, h):
+            # Widthless texts are measured by their string; treat them as
+            # spanning the page so that a long caption still reports a clash.
+            if call == 'Text' and w is None and x is not None and y is not None:
+                found.append({'name': name, 'call': call, 'x': x, 'y': y,
+                              'w': 344.0, 'h': h, 'wide': True})
+                continue
+            continue
+        found.append({'name': name, 'call': call, 'x': x, 'y': y,
+                      'w': w, 'h': h, 'wide': False})
+    return found
+
+
+def overlaps(a, b):
+    if a['x'] >= b['x'] + b['w'] or b['x'] >= a['x'] + a['w']:
+        return 0.0
+    if a['y'] >= b['y'] + b['h'] or b['y'] >= a['y'] + a['h']:
+        return 0.0
+    width = min(a['x'] + a['w'], b['x'] + b['w']) - max(a['x'], b['x'])
+    height = min(a['y'] + a['h'], b['y'] + b['h']) - max(a['y'], b['y'])
+    return width * height
+
+
+def contained(inner, outer):
+    return (inner['x'] >= outer['x'] and inner['y'] >= outer['y']
+            and inner['x'] + inner['w'] <= outer['x'] + outer['w'] + 0.01
+            and inner['y'] + inner['h'] <= outer['y'] + outer['h'] + 0.01)
+
+
+def exclusive(a, b):
+    for group in EXCLUSIVE_GROUPS:
+        if a['name'] in group and b['name'] in group:
+            return True
+    return False
+
+
+def apply_widths(controls, block):
+    """Widths written as `S.Layout.SetWidth(x, 336)` after the control is built.
+
+    The checker cannot measure a caption, so a text without a width is treated as
+    spanning the page: that is what catches an unclipped hint. A text that does
+    declare its width is measured properly.
+    """
+    widths = {}
+    for match in SET_WIDTH.finditer(block):
+        name = match.group(1).split('.')[-1]
+        widths[name] = float(match.group(2))
+    for control in controls:
+        if control['name'] in widths:
+            control['w'] = widths[control['name']]
+            control['wide'] = False
+    return controls
+
+
+def check(path):
+    source = Path(path).read_text(encoding='utf-8')
+    problems = []
+    for page, block in page_blocks(source):
+        controls = apply_widths(rects(block), block)
+        for i in range(len(controls)):
+            a = controls[i]
+            if a['y'] + a['h'] > NOTICE_TOP - PAGE_TOP:
+                problems.append((page, a['name'], 'below_notice',
+                                 a['y'] + a['h']))
+            for j in range(i + 1, len(controls)):
+                b = controls[j]
+                if exclusive(a, b):
+                    continue
+                if contained(a, b) or contained(b, a):
+                    continue
+                area = overlaps(a, b)
+                if area > 0:
+                    problems.append((page, a['name'], b['name'], area))
+    return problems
+
+
+def main(argv):
+    path = argv[1] if len(argv) > 1 else 'experiments/rally-165/PlatoonSquadGenerator/lua/ui.lua'
+    problems = check(path)
+    for item in problems:
+        print(item)
+    print('overlaps: %d' % len(problems))
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
