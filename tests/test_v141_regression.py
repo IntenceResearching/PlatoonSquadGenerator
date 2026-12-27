@@ -103,9 +103,14 @@ class CompositionOnV141(tiers.CompositionTests):
     def setUp(self):
         super().setUp()
         # The composition file is unchanged; only the version in the global moved.
-        self.runlua('PSGComposition136=PSGComposition141; PSGComposition137=PSGComposition141;'
-                    ' PSGComposition138=PSGComposition141; PSGComposition140=PSGComposition141;'
-                    ' assert(type(PSGComposition136)=="table")')
+        # Whichever name the harness itself filled (it loads composition.lua from
+        # the v141 folder), point every older name at it -- and never clobber it
+        # with a nil when the global under the newest name is not the one loaded.
+        self.runlua('local c=PSGComposition136 or PSGComposition137 or PSGComposition138'
+                    ' or PSGComposition140 or PSGComposition141;'
+                    ' assert(type(c)=="table");'
+                    ' PSGComposition136=c; PSGComposition137=c; PSGComposition138=c;'
+                    ' PSGComposition140=c; PSGComposition141=c')
 
 
 def load_tests(loader, tests, pattern):
