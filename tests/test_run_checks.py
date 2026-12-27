@@ -44,8 +44,12 @@ class LevelTests(unittest.TestCase):
         quick = set(run_checks.classify('quick')[0])
         broad = set(run_checks.classify('broad')[0])
         self.assertIn(f'test_v{version}_package', focus)
-        self.assertIn(f'test_v{version}_trajectory', focus)
         self.assertIn('test_repository_layout', focus)
+        # Every module of the current version belongs to focus, except the
+        # regression re-run, which is the slow half of `quick`.
+        for name in run_checks.modules():
+            if name.startswith(f'test_v{version}_') and 'regression' not in name:
+                self.assertIn(name, focus, name)
         self.assertIn(f'test_v{version}_regression', quick)
         self.assertNotIn(f'test_v{version}_regression', focus)
         # Every older re-run set is what the newest regression replaces, and it
