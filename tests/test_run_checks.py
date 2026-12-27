@@ -108,6 +108,27 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(run, [f'test_v{version}_regression'])
         self.assertEqual([type(child).__name__ for child in suite], [f'OnV{version}'])
 
+    def test_the_parallel_parent_reads_a_child_summary(self):
+        # `--jobs` runs one child per module and sums their tails; a summary it
+        # cannot read must count as broken, never as a pass.
+        ok = 'Ran 42 tests in 0.2s\n\nOK (skipped=14, expected failures=2)\n'
+        self.assertEqual(run_checks._counts(ok), (42, 14, 2, 0))
+        failed = 'Ran 3 tests in 0.1s\n\nFAILED (failures=1, errors=2, skipped=1)\n'
+        self.assertEqual(run_checks._counts(failed), (3, 1, 0, 3))
+        self.assertIsNone(run_checks._counts('Traceback (most recent call last):\n'))
+
+    def test_a_missing_engine_binary_is_named_not_swallowed(self):
+        # A `%` operator shipped in ui.lua from v143 to v157 because the Lua 5.0
+        # checks are skipped without LUA50 and nothing said so.
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {'LUA50': ''}):
+            note = run_checks.lua50_note()
+            self.assertIsNotNone(note)
+            self.assertIn('Lua 5.0', note)
+        with patch.dict(os.environ, {'LUA50': '/bin/true'}):
+            self.assertIsNone(run_checks.lua50_note())
+
     def test_the_match_filter_narrows_the_run_and_says_so(self):
         suite, run, skipped = run_checks.build('full', pattern='^test_v141_trajectory$')
         self.assertEqual(run, ['test_v141_trajectory'])

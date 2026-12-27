@@ -34,6 +34,7 @@ in-game check that the rules in docs/ENGINE-RULES.md require.
 """
 import argparse
 import importlib
+import os
 import re
 import sys
 import time
@@ -98,6 +99,20 @@ def classify(level, version=None):
     keep += [name for name in guards if name in names]
     dropped = [(name, f'not part of v{version} focus') for name in names if name not in keep]
     return keep, dropped
+
+
+def lua50_note():
+    """One line when the engine-version checks are about to be skipped.
+
+    `Lua50Tests` and the stock-Lua modules run only when `LUA50` names a Lua 5.0
+    binary. Without it the suite is green while the one thing the game must do --
+    parse the files -- is unchecked: that is how a `%` operator shipped in
+    `ui.lua` from v143 to v157 and nobody saw a red run.
+    """
+    if os.environ.get('LUA50'):
+        return None
+    return ('note: LUA50 is not set -- the Lua 5.0 (engine) checks are skipped. '
+            'A green run here does not mean the game will load the files.')
 
 
 def shard(names, spec):
@@ -168,6 +183,9 @@ def main(argv=None):
         return 0
 
     started = time.time()
+    note = lua50_note()
+    if note:
+        print(note)
     result = unittest.TextTestRunner(verbosity=1, failfast=args.failfast).run(suite)
     elapsed = time.time() - started
     broken = len(result.failures) + len(result.errors)
@@ -233,6 +251,9 @@ def run_parallel(args, version):
     jobs = max(1, int(args.jobs))
     started = time.time()
     print(f'level={args.level} newest=v{version} modules={len(names)} jobs={jobs}')
+    note = lua50_note()
+    if note:
+        print(note)
 
     def one(name):
         command = [sys.executable, str(Path(__file__).resolve()), args.level,

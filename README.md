@@ -6,8 +6,13 @@
 
 **[Скачать PlatoonSquadGenerator-12.zip](releases/PlatoonSquadGenerator-12.zip)** · **[Установка и управление](mods/current/PlatoonSquadGenerator/README.md)**
 
+Сборка v158 (сборка снова грузится в Lua 5.0: модуль считается через `math.mod`,
+а не `%`; механика — как в v157, САКУ-одиночка и ожидание тира выше):
+**[PlatoonSquadGenerator-158.zip](releases/PlatoonSquadGenerator-158.zip)** ([разбор](docs/evidence/version-158-lua50-modulo.md); в игре не запускалась).
+
 Сборка v157 (САКУ-одиночка вливается в ближайший отряд; экспериментал ждёт тир
-повыше в пределах двух отрядов):
+повыше в пределах двух отрядов; **в игре панель не поднимается** — ошибка Lua 5.0,
+исправлена в v158):
 **[PlatoonSquadGenerator-157.zip](releases/PlatoonSquadGenerator-157.zip)** ([разбор](docs/evidence/version-157-sacu.md); в игре не запускалась).
 
 Сборка v156 (отметка отряда «под экспу» и порядок выбора: ПВО, тяжёлые, дальность):

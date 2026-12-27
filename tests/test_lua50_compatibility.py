@@ -18,8 +18,24 @@ ROOT = Path(__file__).resolve().parents[1]
 MOD = ROOT / 'mods/current/PlatoonSquadGenerator'
 
 
+def shipping_source():
+    """The overlay the published archive is built from: the newest experiment.
+
+    This guard used to look only at `mods/current`, which is frozen at v82, so
+    every shipped overlay from v143 on escaped it -- and that is how a `%` made
+    it into `ui.lua` in v143 and stayed there through v157.
+    """
+    folders = [path for path in (ROOT / 'experiments').glob('rally-*')
+               if (path / 'PlatoonSquadGenerator' / 'lua').is_dir()]
+    return max(folders, key=lambda path: int(path.name.split('-')[1])) / 'PlatoonSquadGenerator'
+
+
 def lua_sources():
-    return sorted(MOD.rglob('*.lua'))
+    return sorted(MOD.rglob('*.lua')) + sorted(shipping_source().rglob('*.lua'))
+
+
+def label(path):
+    return str(path.relative_to(ROOT))
 
 
 def code_only(path):
@@ -44,7 +60,7 @@ class Lua50CompatibilityTests(unittest.TestCase):
         for path in lua_sources():
             for number, line in enumerate(code_only(path).split('\n'), 1):
                 if '%' in line:
-                    offenders.append('%s:%d: %s' % (path.relative_to(MOD), number, line.strip()))
+                    offenders.append('%s:%d: %s' % (label(path), number, line.strip()))
         self.assertEqual(offenders, [], 'Lua 5.0 has no modulo operator; use math.mod()')
 
     def test_no_lua51_only_statements(self):
@@ -60,7 +76,7 @@ class Lua50CompatibilityTests(unittest.TestCase):
             for label, pattern in patterns.items():
                 for match in re.finditer(pattern, code):
                     line = code.count('\n', 0, match.start()) + 1
-                    offenders.append('%s:%d: %s' % (path.relative_to(MOD), line, label))
+                    offenders.append('%s:%d: %s' % (label(path), line, label))
         self.assertEqual(offenders, [])
 
     def test_no_length_operator(self):
@@ -70,7 +86,7 @@ class Lua50CompatibilityTests(unittest.TestCase):
         for path in lua_sources():
             for number, line in enumerate(code_only(path).split('\n'), 1):
                 for match in re.finditer(r'(?<![\w.])#[A-Za-z_]', line):
-                    offenders.append('%s:%d: %s' % (path.relative_to(MOD), number, line.strip()))
+                    offenders.append('%s:%d: %s' % (label(path), number, line.strip()))
         self.assertEqual(offenders, [], 'Lua 5.0 has no # length operator; use table.getn()')
 
 
