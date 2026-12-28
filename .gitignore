@@ -10,11 +10,17 @@ audio/
 # Local compiler sources and build scratch.
 .cache/
 
-# Large/private game inputs: keep summaries in docs/evidence instead.
+# Large/private game inputs are ignored by default; explicit exceptions are below.
 /replays/*
 !/replays/README.md
+# Explicitly requested replay 28337150; contains player metadata.
+!/replays/game_28337150.scfareplay
 /logs/*
 !/logs/README.md
-# Explicitly requested game evidence.
+# Explicitly requested game evidence; some logs contain player metadata.
 !/logs/game_28264023.log
 !/logs/game_238023_28335609.log
+# Explicitly requested in full for replay 28337150 publication.
+!/logs/game_238023_28337150.log
+!/logs/game_238402_28337150\ сало.log
+!/logs/game_511110_28337150\ дарк.log

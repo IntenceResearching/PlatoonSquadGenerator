@@ -7,6 +7,7 @@ KEEP_RELEASES = 10
 # Existing releases are historical artifacts, not candidates for automatic pruning.
 PRESERVE_THROUGH = 83
 PATTERN = re.compile(r'PlatoonSquadGenerator-([0-9]+)\.zip$')
+CANDIDATE_PATTERN = re.compile(r'PlatoonSquadGenerator-[0-9]+-candidate\.zip$')
 
 
 def releases(directory):
@@ -31,7 +32,9 @@ def main():
     # Archival is intentional: an arbitrary count is not a reason to delete
     # previously published test builds or fail every subsequent CI push.
     assert not list(ROOT.glob('*.zip')), 'ZIP builds belong in releases/, not the root'
-    assert len(list(directory.glob('*.zip'))) == len(archives), 'Legacy ZIP copies are not releases'
+    numbered_or_legacy = [path for path in directory.glob('*.zip')
+                          if not CANDIDATE_PATTERN.fullmatch(path.name)]
+    assert len(numbered_or_legacy) == len(archives), 'Legacy ZIP copies are not releases'
     for path in ['mods/current/PlatoonSquadGenerator/mod_info.lua', 'mods/legacy',
                  'docs/README.md', 'replays/README.md', 'logs/README.md']:
         assert (ROOT / path).exists(), path
