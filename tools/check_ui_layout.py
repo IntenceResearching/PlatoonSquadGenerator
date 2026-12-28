@@ -63,7 +63,11 @@ EXCLUSIVE_GROUPS = [
 ]
 
 CALL = re.compile(r'(Button|Text|List|FlatRow)\(page')
-LOOP = re.compile(r'for\s+index\s*=\s*1\s*,\s*(\d+)\s+do')
+# Both numeric pools and `ipairs` pools occur in the panel.  The latter must
+# use the literal table's length: using an earlier numeric loop here invented a
+# fourth waypoint button and a false overlap with the remove button.
+LOOP = re.compile(
+    r'for\s+index\s*(?:=\s*1\s*,\s*(\d+)|,\s*\w+\s+in\s+ipairs\((\w+)\))\s+do')
 SET_WIDTH = re.compile(r'S\.Layout\.SetWidth\(([\w.]+),\s*(\d+(?:\.\d+)?)\)')
 NUM = r'(-?\d+(?:\.\d+)?)'
 
@@ -205,12 +209,81 @@ def _rects_for(call, parts, name, index):
             'wide': values.get('w') is None}
 
 
+def _table_entry_count(text, opening):
+    """Count top-level entries in a small Lua table literal.
+
+    This is deliberately a literal-table reader, not a Lua evaluator.  It is
+    enough for definitions such as ``waypointButtons={{...},{...},{...}}`` and
+    leaves more complicated expressions to the existing abstention path.
+    """
+    depth = 0
+    entries = 1
+    quote = None
+    escaped = False
+    seen_value = False
+    for char in text[opening:]:
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in "'\"":
+            quote = char
+            seen_value = True
+            continue
+        if char == '{':
+            depth += 1
+            seen_value = True
+        elif char == '}':
+            depth -= 1
+            if depth == 0:
+                return entries if seen_value else 0
+        elif char == ',' and depth == 1:
+            entries += 1
+            seen_value = False
+        elif not char.isspace() and depth >= 1:
+            seen_value = True
+    return None
+
+
+def _ipairs_bound(block, position, table_name, default):
+    assignment = None
+    pattern = re.compile(r'\b' + re.escape(table_name) + r'\s*=\s*\{')
+    for found in pattern.finditer(block, 0, position):
+        assignment = found
+    if assignment is None:
+        return default
+    opening = block.find('{', assignment.start(), assignment.end())
+    count = _table_entry_count(block, opening)
+    return count if count is not None else default
+
+
 def loop_bound(block, position, default=3):
-    """How many cells a pooled call builds: `for index=1,5 do` right above it."""
+    """How many cells the nearest numeric or ``ipairs`` pool builds."""
     bound = default
     for found in LOOP.finditer(block, 0, position):
-        bound = int(found.group(1))
+        if found.group(1) is not None:
+            bound = int(found.group(1))
+        else:
+            bound = _ipairs_bound(block, found.start(), found.group(2), default)
     return bound
+
+
+def _hidden_controls(block):
+    """Controls hidden unconditionally right after their construction.
+
+    The compatibility `trajectory_point` button is intentionally hidden by an
+    ApplyFunction.  It must not be reported as overlapping the three visible
+    waypoint icons.  Conditional hiding remains a renderer concern; the dynamic
+    visible-control tests cover that instead of guessing it from source text.
+    """
+    pattern = re.compile(
+        r'S\.(\w+):ApplyFunction\(function\(c\)\s*'
+        r'c\.psgHidden=true;\s*c:Hide\(\)\s*end\)')
+    return {match.group(1) for match in pattern.finditer(block)}
 
 
 def rects(block):
@@ -305,7 +378,9 @@ def check(path):
     source = Path(path).read_text(encoding='utf-8')
     problems = []
     for page, block in page_blocks(source):
-        controls = apply_widths(rects(block), block)
+        hidden = _hidden_controls(block)
+        controls = [control for control in apply_widths(rects(block), block)
+                    if control['name'] not in hidden]
         for i in range(len(controls)):
             a = controls[i]
             if a['y'] + a['h'] > NOTICE_TOP - PAGE_TOP:

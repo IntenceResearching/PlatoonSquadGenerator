@@ -25,7 +25,11 @@ MOD = ROOT / 'mods/current/PlatoonSquadGenerator'
 def shipping_archive():
     """The newest released archive: the artefact the player actually installs."""
     releases = ROOT / 'releases'
-    newest = max(releases.glob('PlatoonSquadGenerator-*.zip'),
+    # Playtest candidates are not numbered releases and must not replace the
+    # artefact that the player actually installs.
+    numbered = [path for path in releases.glob('PlatoonSquadGenerator-*.zip')
+                if re.fullmatch(r'PlatoonSquadGenerator-(\d+)\.zip', path.name)]
+    newest = max(numbered,
                  key=lambda path: int(re.search(r'-(\d+)\.zip$', path.name).group(1)))
     return newest
 

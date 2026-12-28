@@ -42,8 +42,60 @@ local function Tint(color)
     if string.len(rgb)~=6 or string.find(rgb,'[^0-9a-f]') then return 'ffffff' end
     return rgb
 end
+-- WorldView can be destroyed while a layer still owns it. FAF exposes the
+-- C-side liveness check as global IsDestroyed(view), not view:IsDestroyed().
+-- Keep the check protected: older clients and mocks may not provide it.
+local function ViewAlive(view)
+    if not view then return false end
+    local ok,destroyed=pcall(function()
+        if type(IsDestroyed)=='function' then return IsDestroyed(view) end
+        return false
+    end)
+    return ok and not destroyed
+end
 local function Usable(view)
-    return view and view.Project and view.Width and view.Height and view.Left and view.Top and view.Depth and view._cameraName~='MiniMap'
+    if not ViewAlive(view) then return false end
+    local ok,usable=pcall(function()
+        return view.Project and view.Width and view.Height and view.Left and view.Top and view.Depth
+            and view._cameraName~='MiniMap'
+    end)
+    return ok and usable==true
+end
+local function ViewDepth(view)
+    if not ViewAlive(view) then return nil end
+    local ok,depth=pcall(function() return view.Depth() end)
+    if not ok or type(depth)~='number' then return nil end
+    return depth
+end
+local function ViewHidden(view)
+    if not ViewAlive(view) then return true end
+    local ok,hidden=pcall(function() return view.IsHidden and view:IsHidden() or false end)
+    -- A live view keeps the existing SafeFrame retry on an engine error.
+    if not ok then error(hidden) end
+    return hidden==true
+end
+local function ViewProjection(view,position)
+    -- Check before IsHidden and Project, then protect the whole coordinate read.
+    -- false means a dead view; nil means hidden or no projected point.
+    if not ViewAlive(view) then return false end
+    local ok,result=pcall(function()
+        if view.IsHidden and view:IsHidden() then return nil end
+        local at=view:Project(position)
+        if not at then return nil end
+        local width,height,left,top=view.Width(),view.Height(),view.Left(),view.Top()
+        if type(at.x)~='number' or type(at.y)~='number' or type(width)~='number'
+            or type(height)~='number' or type(left)~='number' or type(top)~='number' then return nil end
+        return {x=at.x,y=at.y,width=width,height=height,left=left,top=top}
+    end)
+    -- A live view's projection failure must keep the existing retry path.
+    -- Only a liveness failure returns false and hides the projection at once.
+    if not ok then error(result) end
+    return result
+end
+local function HasShapes(view)
+    if not ViewAlive(view) then return false end
+    local ok,shapes=pcall(function() return view.AddShape~=nil end)
+    return ok and shapes==true
 end
 local function IsPoint(p)
     return type(p)=='table' and type(p[1])=='number' and type(p[2])=='number' and type(p[3])=='number'
@@ -436,22 +488,29 @@ function Module.New(UI,L,language,Perf)
             local text=p.icon and p.text or '['..L.Text('marker_'..p.kind,nil,language)..p.text..']'
             local label=layer.labels[i]
             if not label then
+                local depth=ViewDepth(view)
+                if depth==nil then return false end
                 label=UI.CreateText(GetFrame(0),text,12,UI.bodyFont,true)
-                label:DisableHitTest(); label.Depth:Set(view.Depth()+5)
+                label:DisableHitTest(); label.Depth:Set(depth+5)
                 -- Render after the world/glow pass, like FAF's native ping overlay.
                 label:SetRenderPass(UI.UIRP_PostGlow)
                 label.psgText=text; layer.labels[i]=label
             end
             if label.psgText~=text then label.psgText=text; label:SetText(text) end
             if label.psgTint~=p.rgb then label.psgTint=p.rgb; label:SetColor(Shade(p.rgb,15)) end
-            local at=text~='' and view:Project(Vector(p.position[1],p.position[2],p.position[3]))
-            if not at or at.x<0 or at.y<0 or at.x>view.Width() or at.y>view.Height() then label:Hide()
+            local at=nil
+            if text~='' then
+                at=ViewProjection(view,Vector(p.position[1],p.position[2],p.position[3]))
+                if at==false then return false end
+            end
+            if not at or at.x<0 or at.y<0 or at.x>at.width or at.y>at.height then label:Hide()
             else
-                label.Left:Set(view.Left()+at.x+(p.icon and 9 or -label.Width()/2))
-                label.Top:Set(view.Top()+at.y-label.Height()-(p.icon and 2 or 4)); label:Show()
+                label.Left:Set(at.left+at.x+(p.icon and 9 or -label.Width()/2))
+                label.Top:Set(at.top+at.y-label.Height()-(p.icon and 2 or 4)); label:Show()
             end
         end
         for i=table.getn(scene.points)+1,table.getn(layer.labels) do layer.labels[i]:Hide() end
+        return true
     end
     local function HideFrom(list,first) for i=first,table.getn(list) do list[i].Hidden=true end end
     local function HideLayer(layer)
@@ -490,10 +549,10 @@ function Module.New(UI,L,language,Perf)
         for _,place in ipairs(self.places) do
             if place.fill then place.fill=place.fill+delta; if place.fill>=1.2 then place.fill=nil end end
         end
-        local visible=false; local near=false; local farVisible=false
+        local visible=false; local near=false; local farVisible=false; local failed=false
         for _,layer in pairs(self.layers) do
             local view=layer.view
-            if foreign or view.IsHidden and view:IsHidden() then HideLayer(layer)
+            if foreign or not Usable(view) or ViewHidden(view) then HideLayer(layer)
             else
                 visible=true
                 layer.usedCircles=0; layer.usedLines=0
@@ -506,12 +565,13 @@ function Module.New(UI,L,language,Perf)
                 -- route geometry and its direction marks do not.
                 if not far then DrawRings(layer,scene,mark); DrawPlaces(layer) end
                 HideFrom(layer.circles,layer.usedCircles+1); HideFrom(layer.lines,layer.usedLines+1)
-                DrawLabels(layer,scene)
+                if not DrawLabels(layer,scene) then failed=true; HideLayer(layer) end
             end
         end
         -- A near view wins if both kinds of view exist: never double-draw a
         -- native icon. With only strategic views, show the pooled fallback.
-        UpdateMeshVisibility(scene,foreign or not visible,farVisible and not near)
+        -- A dead view fails closed for the pooled meshes as well.
+        UpdateMeshVisibility(scene,foreign or not visible or failed,farVisible and not near)
     end
     -- A failed frame is hidden and tried again in a second; three lines in the log at most.
     local function SafeFrame(delta)
@@ -540,10 +600,10 @@ function Module.New(UI,L,language,Perf)
         Library(); PlaceIcons(scene.points); KeepState(scene); self.scene=scene
         local present={}
         for _,view in pairs(import('/lua/ui/game/worldview.lua').GetWorldViews()) do
-            if Usable(view) then
+            if Usable(view) and ViewDepth(view)~=nil then
                 present[view]=true
                 if not self.layers[view] then
-                    self.layers[view]={view=view,shapes=view.AddShape~=nil,labels={},circles={},lines={},usedCircles=0,usedLines=0}
+                    self.layers[view]={view=view,shapes=HasShapes(view),labels={},circles={},lines={},usedCircles=0,usedLines=0}
                 end
             end
         end

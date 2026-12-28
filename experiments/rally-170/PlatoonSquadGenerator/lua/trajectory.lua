@@ -903,4 +903,9 @@ function Module.GetTrajectory()
     return Module
 end
 
+-- FAF import() returns the module environment, not the table returned by this
+-- file.  Keep the Module method above for direct harness loaders and expose the
+-- accessor in that environment for runtime.lua.
+function GetTrajectory() return Module end
+
 return Module
