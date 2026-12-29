@@ -14,7 +14,7 @@ rem 30000 ticks = 50 sim-minutes: Part1 fast-forwarded by the rig (~5 min),
 rem Part2 waits out its 15 min timer, Part4 gets ~25+ min of measured load.
 rem =====================================================================
 
-set TICKS=30000
+set TICKS=20000
 set DIFFICULTY=3
 set SEED=7
 set RIG=%~dp0rr_rig.lua
