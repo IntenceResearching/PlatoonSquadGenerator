@@ -3161,6 +3161,7 @@ function Create(metadata)
                 tostring(wave.squads or 0),tostring(wave.take or 0)})
         end
         local function WaveStateText()
+            if wave.reason=='no_area' then return T('trajectory_wave_no_area') end
             if wave.reason=='no_experimental' then return T('trajectory_wave_no_experimental') end
             if wave.reason=='no_squads' then return T('trajectory_wave_no_squads') end
             if wave.reason=='squads_forming' then

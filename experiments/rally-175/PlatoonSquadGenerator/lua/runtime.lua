@@ -2670,6 +2670,11 @@ function Methods:ExperimentalWavePlan()
     if not plan and reason=='no_squads' and table.getn(forming or {})>0 then
         reason='squads_forming'
     end
+    -- v175: no experimental because there is no area to look in -- no zone and no
+    -- squad with a rally or a trajectory -- is said so, not as "none identified".
+    if not plan and reason=='no_experimental' and table.getn(self:ExperimentalScanAreas())==0 then
+        reason='no_area'
+    end
     return plan,reason,qualified,forming,squads
 end
 
@@ -2694,17 +2699,18 @@ function Methods:ScanExperimentals()
     end
     local zone=self:ExperimentalZone()
     -- SCD's cheap filter first: a rectangle around the shape, before any blueprint
-    -- is read. An unplaced zone has no rectangle, and then nothing is filtered out:
-    -- an idle experimental is identified wherever it stands.
+    -- is read. An unplaced zone has no rectangle.
     local bounds=EXPERIMENTAL.Bounds and EXPERIMENTAL.Bounds(zone,EXPERIMENTAL_SCAN_MARGIN) or nil
-    -- v160: the swept area. It filters nothing here -- an experimental standing
-    -- anywhere is still identified (v153) -- it decides whether this one qualifies
-    -- without being idle (11.3: "inside the area is taken") and it is what the log
-    -- can be checked against.
+    -- v175 (owner, 2026-12-28; TRAJECTORY.md 11 and 11.3): the sweep is the
+    -- player's area and nothing else. The zone when he drew one, otherwise the
+    -- areas around his squads' first trajectory point or rally; with no area at
+    -- all nothing is registered. v160 had kept "identified wherever it stands"
+    -- from v150, and game_28338422 showed where that leads: three cheat-spawned
+    -- Paragons registered at tick 325 with `areas=0`.
     local areas=self:ExperimentalScanAreas()
     self.experimentals=self.experimentals or {}
     self.experimentalObjects=self.experimentalObjects or {}
-    local found,objects={},{}
+    local found,objects,outside={},{},{}
     for _,u in ipairs(near) do
         local entryOk,entry=D.Pcall(function()
             if u:IsDead() or not (u:GetArmy()==self.army) then return nil end
@@ -2731,12 +2737,32 @@ function Methods:ScanExperimentals()
                 areaDistance=EXPERIMENTAL.AreaDistance and EXPERIMENTAL.AreaDistance(areas,pos[1],pos[3]) or 0}
         end)
         if entryOk and type(entry)=='table' then
-            -- Keep every valid candidate until after sorting.  Limiting here
-            -- would make the engine's unspecified list order choose the survivors.
-            found[table.getn(found)+1]=entry
-            objects[entry.id]=u
+            if entry.inArea==true then
+                -- Keep every valid candidate until after sorting.  Limiting here
+                -- would make the engine's unspecified list order choose the survivors.
+                found[table.getn(found)+1]=entry
+                objects[entry.id]=u
+            else
+                outside[table.getn(outside)+1]=entry
+            end
         end
     end
+    -- An experimental outside every area is not a candidate. It is logged once
+    -- (E-19): when first seen outside, not on every pass, so a game log still
+    -- says "the sweep saw it and left it".
+    local seenOutside,previousOutside={},self.experimentalOutside or {}
+    for index=1,table.getn(outside) do
+        local entry=outside[index]
+        seenOutside[entry.id]=true
+        if not previousOutside[entry.id] then
+            LOG('[PSG_ASSEMBLY] tick='..tostring(tick)..' event=experimental_outside'
+                ..' id='..tostring(entry.id)..' bp='..tostring(entry.blueprint)
+                ..' idle='..tostring(entry.idle==true)
+                ..' d='..string.format('%.0f',tonumber(entry.areaDistance) or 0)
+                ..' areas='..tostring(table.getn(areas)))
+        end
+    end
+    self.experimentalOutside=seenOutside
     -- GetListOfUnits promises no order at all; both clients sort the same way.
     table.sort(found,function(a,b)
         if type(EXPERIMENTAL.IdOrder)=='function' then return EXPERIMENTAL.IdOrder(a.id,b.id) end

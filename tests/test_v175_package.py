@@ -130,6 +130,15 @@ class V175ArchiveTests(unittest.TestCase):
         self.assertIn("rawget(_G,'PSGComposition175')", runtime)
         self.assertIn('Волна ждёт полный отряд', readme)
         self.assertIn('Включать нечего', readme)
+        # 11/11.3 (owner, 2026-12-28): the sweep is the player's area, nothing else.
+        experimental = self.read('lua/experimental.lua')
+        self.assertIn("if entry.inArea==true then", runtime)
+        self.assertIn("event=experimental_outside", runtime)
+        self.assertIn("reason='no_area'", runtime)
+        self.assertIn("if wave.reason=='no_area' then return T('trajectory_wave_no_area') end", ui)
+        self.assertIn('L.ru.trajectory_wave_no_area=', text)
+        self.assertIn("if hash.STRUCTURE == true then return false end", experimental)
+        self.assertIn('только внутри', readme)
 
 
 if __name__ == '__main__':

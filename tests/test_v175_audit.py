@@ -181,6 +181,101 @@ class RuntimeTests(unittest.TestCase):
           assert(rt:Action(1,'trajectory_toggle',{},nil,{value=true}).key=='trajectory_ok')
         ''')
 
+    SCAN_SCENE = '''
+      rt4=Runtime.New(); rt4.army=1
+      rt4.groups={}
+      function experimentalAt(id,x,z,bp,hash)
+        local unit=make(id,false,1)
+        unit.bp=bp or 'uel0401'; unit.pos={x,0,z}; unit.idle=true; unit.q={}
+        function unit:IsDead() return false end
+        function unit:IsIdleState() return true end
+        function unit:GetPosition() return {x,0,z} end
+        function unit:GetBlueprint()
+          return {BlueprintId=bp or 'uel0401',
+            CategoriesHash=hash or {EXPERIMENTAL=true,MOBILE=true,LAND=true},
+            Physics={MotionType='RULEUMT_Land'}}
+        end
+        return unit
+      end
+      function scan(units)
+        ArmyBrains[1].GetListOfUnits=function(self,category,include) return units end
+        rt4.experimentalScanTick=nil
+        rt4:ScanExperimentals()
+        return rt4:ExperimentalList()
+      end
+      function logged(needle)
+        local n=0
+        for _,line in ipairs(logs) do
+          if string.find(line,needle,1,true) then n=n+1 end
+        end
+        return n
+      end
+    '''
+
+    def test_without_any_area_nothing_is_registered(self):
+        # game_28338422 tick 325: three cheat-spawned Paragons, `areas=0`, registered.
+        self.runlua(self.SCAN_SCENE + '''
+          logs={}
+          local rows=scan({experimentalAt(1,300,300),experimentalAt(2,320,300)})
+          assert(table.getn(rows)==0,'an experimental was registered with no area at all')
+          assert(logged('event=experimental_registered')==0)
+          assert(logged('event=experimental_outside id=1')==1,'the sweep must say it saw and left it')
+          assert(logged('areas=0')>=1)
+          local plan,reason=rt4:ExperimentalWavePlan()
+          assert(plan==nil and reason=='no_area',tostring(reason))
+          -- Once per sighting, not once per pass (E-19).
+          scan({experimentalAt(1,300,300),experimentalAt(2,320,300)})
+          assert(logged('event=experimental_outside id=1')==1,'the outside line repeated on the next pass')
+        ''')
+
+    def test_only_the_inside_of_the_drawn_zone_is_registered(self):
+        self.runlua(self.SCAN_SCENE + '''
+          local zone=rt4:ExperimentalZone()
+          zone.shape='rectangle'; zone.placed=true
+          zone.minX=100; zone.maxX=200; zone.minZ=100; zone.maxZ=200
+          zone.x=150; zone.z=150; zone.radius=50; zone.width=100; zone.height=100
+          logs={}
+          local rows=scan({experimentalAt(1,150,150),experimentalAt(2,600,600)})
+          assert(table.getn(rows)==1 and rows[1].id==1,'the zone did not decide who is registered')
+          assert(logged('event=experimental_registered id=1')==1)
+          assert(logged('event=experimental_registered id=2')==0)
+          local qualified=rt4:ExperimentalQualified()
+          assert(table.getn(qualified)==1 and qualified[1].id==1)
+          -- The unit walks out of the zone: it is lost, not kept as "idle anywhere".
+          scan({experimentalAt(1,650,650),experimentalAt(2,600,600)})
+          assert(table.getn(rt4:ExperimentalList())==0,'an experimental outside the zone stayed registered')
+          assert(logged('event=experimental_lost id=1')==1)
+          local plan,reason=rt4:ExperimentalWavePlan()
+          assert(plan==nil and reason=='no_experimental',tostring(reason))
+        ''')
+
+    def test_a_squad_rally_is_an_area_only_while_no_zone_is_drawn(self):
+        self.runlua(self.SCAN_SCENE + '''
+          rt4.groups={{id=1,army=1,enabled=true,completed=false,sent=false,rally={300,0,300},units={}}}
+          logs={}
+          local rows=scan({experimentalAt(1,320,300),experimentalAt(2,2000,2000)})
+          assert(table.getn(rows)==1 and rows[1].id==1,'the rally area did not register the near one')
+          assert(logged('event=experimental_outside id=2')==1)
+          local zone=rt4:ExperimentalZone()
+          zone.shape='rectangle'; zone.placed=true
+          zone.minX=900; zone.maxX=1000; zone.minZ=900; zone.maxZ=1000
+          zone.x=950; zone.z=950; zone.radius=50; zone.width=100; zone.height=100
+          scan({experimentalAt(1,320,300),experimentalAt(2,2000,2000)})
+          assert(table.getn(rt4:ExperimentalList())==0,'the drawn zone must replace the rally area')
+        ''')
+
+    def test_an_experimental_building_inside_the_zone_is_not_registered(self):
+        self.runlua(self.SCAN_SCENE + '''
+          local zone=rt4:ExperimentalZone()
+          zone.shape='rectangle'; zone.placed=true
+          zone.minX=100; zone.maxX=200; zone.minZ=100; zone.maxZ=200
+          zone.x=150; zone.z=150; zone.radius=50; zone.width=100; zone.height=100
+          logs={}
+          local rows=scan({experimentalAt(1,150,150,'xab1401',{EXPERIMENTAL=true,STRUCTURE=true,ECONOMIC=true}),
+            experimentalAt(2,160,160)})
+          assert(table.getn(rows)==1 and rows[1].id==2,'a Paragon was registered as a leader')
+        ''')
+
     WAVE_SCENE = '''
       rt3=Runtime.New(); rt3.army=1
       leader=make(777,false); leader.q={}

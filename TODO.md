@@ -40,10 +40,19 @@ mock-тест не заменяет проверку в FAF. Полный раз
   `experimental_wave_issue` по-прежнему берёт неполные, но не без лидера.
   Проверка: ни одной `experimental_wave_issued leaders=0`; волна после
   `count=10/10`.
-- [ ] **[в игре не проверялось]** Здания с категорией EXPERIMENTAL (Paragon
-  `xab1401` на тике 325 — три штуки) больше не регистрируются как лидеры
-  (`experimental.lua: IsExperimental` исключает STRUCTURE). Проверка: нет
-  `experimental_registered … bp=xab1401`.
+- [ ] **[в игре не проверялось]** Скан эксперименталов — только в области игрока
+  (владелец, 2026-12-28). В логе три чит-спавновых Paragon (`xab1401`, тик 325)
+  зарегистрированы при `areas=0`, Fatboy — за границей зоны (`in_area=false
+  d=27`): v160 оставила «опознаётся где стоит» (расхождение № 2 с §11.3, снято).
+  Теперь вне области экспериментал в реестр не попадает (`experimental_outside`),
+  без области — `experimental_wave_wait reason=no_area` и «Искать негде:
+  нарисуйте зону»; здания с EXPERIMENTAL не регистрируются (`IsExperimental`
+  исключает STRUCTURE). Проверка: нет `experimental_registered … bp=xab1401`;
+  каждому `experimental_registered` предшествует `experimental_candidate …
+  in_area=true`; экспериментал за зоной — только `experimental_outside`.
+- [ ] **Вопрос владельцу.** Без нарисованной зоны v175 по-прежнему ищет вокруг
+  ралли / первой точки траектории отрядов (радиус `experimentalScanRadius` =
+  400, §11.3). Оставить этот запасной вариант или без зоны не искать вовсе?
 - [ ] **[в игре не проверялось]** E-44: `GetUnitsInRect` → `nil` читается как
   «никого», `pin=none`; `unreadable` остаётся за упавшим вызовом. Проверка: клик
   Attack по пустой земле — `trajectory_pin_unavailable reason=none`, по

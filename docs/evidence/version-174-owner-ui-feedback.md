@@ -235,9 +235,27 @@ queue=busy in_area=false d=27` — только что вышел из заво�
 ещё четыре `experimental_wave_issued` с **`leaders=0`** (Fatboy уже ехал, в лидеры
 не прошёл), то есть отряды уходили вслед за лидером, которого в волне не было;
 10738 `experimental_lost id=85`. Повтор с id=88: 16543 регистрация, 16570 волна
-`leaders=0 squads=2 units=10`. Отдельно на тике 325 в реестр попали три `xab1401`
-(Paragon — здание с категорией EXPERIMENTAL), `idle=true queue=empty`; потеряны на
-2206. Здание не может вести волну, а в реестре оно считалось простаивающим лидером.
+`leaders=0 squads=2 units=10`.
+
+**Три Paragon в реестре (тик 325).** Вопрос владельца: «как это вообще возможно,
+скан должен идти только в области, которую сделал игрок, и только модом PSG». По
+логу: строка 2392 `Time to process "CheatSpawnUnit"` (в лобби `CheatsEnabled true`)
+— три `xab1401` с id 1, 2, 3 поставлены читом на 31-й секунде; строки 2393–2398:
+`experimental_candidate … idle=true queue=empty in_area=false source=none d=0
+areas=0` и сразу `experimental_registered`. То есть **области не было вовсе**
+(`areas=0`: зона не нарисована, групп с ралли ещё нет), а регистрация прошла.
+Причина — не движок, а код v160: расхождение № 2 с §11.3 (`docs/evidence/
+version-160-area-scan.md`, «Область не фильтрует опознание») оставило от v150
+правило «экспериментал опознаётся там, где стоит»; область лишь добавляла
+основание к `idle`, а жёстким фильтром был только прямоугольник **нарисованной**
+зоны (`EXPERIMENTAL.Bounds`) — поэтому на 2206, как только зона появилась,
+Paragon'ы «потерялись». Перечисление — `brain:GetListOfUnits(categories.EXPERIMENTAL)`
+по всей армии, а категория EXPERIMENTAL есть и у зданий. Пока зоны не было,
+Paragon как «простаивающий» считался лидером: на тике 334 ожидание волны
+называлось `no_squads`, а не `no_experimental`. По той же причине Fatboy id=85
+попал в реестр на 10351 с `in_area=false d=27` — за границей зоны. v175 делает
+область фильтром регистрации (см. таблицу ниже); чит-спавн здесь только способ
+получить экспериментала на 31-й секунде, не причина.
 
 **Пины `reason=unreadable` ×13.** В FAF собственные вызовы `GetUnitsInRect`
 трактуют `nil` как «юнитов нет» (`lua/ScenarioFramework.lua:345–348, 367–369,
@@ -256,6 +274,7 @@ queue=busy in_area=false d=27` — только что вышел из заво�
 | (4) | `trajectory_toggle value=true` при `size(state.order)==0` → `trajectory_invalid reason=empty`, текст «Включать нечего: сначала создайте траекторию»; подтверждение после загрузки (§8) теперь даёт и первая `trajectory_create` | `test_v175_audit.TrajectoryModelTests` |
 | (5) | `WaveSquads` берёт только полные отряды (`ready>=total`, те же числа, что `count=N/M` в логе); неполные публикуются как `squads_forming` с счётом в логе и панели; `leaderCount==0` → `experimental_wave_wait reason=no_leader`, волна не уходит; ручной `experimental_wave_issue` берёт неполные отряды, но тоже не без лидера; здания с EXPERIMENTAL не регистрируются | `test_v175_audit.RuntimeTests`, `ExperimentalModelTests` |
 | пины | `pickupTarget`: `nil` → `none`, не `unreadable` (E-44) | `test_v175_audit.RuntimeTests` |
+| Paragon / «скан только в области игрока» | `ScanExperimentals` регистрирует только `inArea==true` (зона, если нарисована; иначе области по ралли/первой точке траектории отрядов); вне области — одна строка `experimental_outside id= bp= idle= d= areas=` на появление; без единой области — `experimental_wave_wait reason=no_area` и текст «Искать негде: нарисуйте зону»; здания с EXPERIMENTAL не регистрируются | `test_v175_audit.RuntimeTests` (`SCAN_SCENE`), `ExperimentalModelTests` |
 
 Не вошло в v175 (остаётся в TODO): контур зоны на `Y=0`, цвет стрелок по типу точки,
 колонка иконок заводов группы, тип точки строковым ключом.
@@ -269,4 +288,6 @@ Move/Attack/Patrol на соответствующей иконке, тип то
 `trajectory_pin_*` на точках Move/Patrol; `trajectory_refused action=trajectory_toggle
 … reason=empty` при включении без траекторий; `experimental_wave_wait
 reason=squads_forming squads=<id>:<ready>/<total>` пока отряд не собран и ни одной
-`experimental_wave_issued leaders=0`.
+`experimental_wave_issued leaders=0`; ни одной `experimental_registered` с
+`in_area=false` в предшествующей строке `experimental_candidate` и ни одной
+`experimental_registered … bp=xab1401`.
