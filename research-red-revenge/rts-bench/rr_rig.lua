@@ -1,30 +1,38 @@
--- rr_rig.lua v4: fast-forward rig for the Red Revenge late-mission load test.
+-- rr_rig.lua v5: fast-forward rig for the Red Revenge late-mission load test.
 -- Loaded by the engine via --script (sim, after BeginSession).
 --
--- Why v4 (from the 2026-12-29 runs on rts-core-engine 0.5.8 headless):
+-- Findings from the 2026-12-29 runs on rts-core-engine 0.5.8 headless:
 --   * IntroP1 parks inside Cinematics.EnterNISMode(): headless has no UI
 --     to release the NIS, so MissionP1/objectives are never created and
 --     the mission never leaves Part 1 on its own.
---   * v3 died instantly: reading a missing global (type(Part2start))
---     raises "access to nonexistent global variable" in this engine
---     (strict _G metatable, /lua/system/config.lua:58), killing the rig
---     thread before its pcall-guarded code ever ran. Mission-script
---     globals are not visible in the rig env at tick 10 either.
--- v4 therefore probes globals with rawget (never errors), polls every
--- 100 ticks, calls Part2start -> Part3start -> Part4start with 8 s gaps
--- once they appear, and falls back to import, then dofile, of the
--- mission script (once each) if they never do. The whole poll body is
--- pcall-wrapped so no single error can kill the rig thread.
--- IntroP2 dereferences ScenarioInfo.M3P1.Active unguarded; the real
--- objective is created only by P1SelfDestruct, unreachable while
--- IntroP1 is parked, so the rig stubs it inactive.
--- Known loss: if Dialogue/NIS parks inside an intro, code after it
--- (some base spawns in IntroP2/P3, P4Intattacks waves, CheatIncome
--- buff refreshes) stays unreachable. IntroP4 spawns its bases before
--- its Dialogue, so the Part 4 load measured is real, slightly low.
+--   * Reading a missing global (type(Part2start)) raises "access to
+--     nonexistent global variable" in this engine (strict _G metatable,
+--     /lua/system/config.lua:58). Probe with rawget only.
+--   * Mission-script globals are not in the rig env, and rig env has its
+--     own pre-session ScenarioInfo: at chunk load rawget(_G,'ScenarioInfo')
+--     returns a stale table whose MissionNumber stays nil forever, while
+--     the real ScenarioInfo (MissionNumber set by OnPopulate) is swapped
+--     into _G later. v4 cached the stale table, so every intro guard
+--     (MissionNumber ~= expected) failed and intros returned instantly:
+--     calls ok=true, zero bases spawned (run-7 entity curve = Part 1).
+--   * import() of the mission script loads it in the scenario env (or
+--     returns the cache) - useless here. dofile() re-executes its top
+--     level in the rig env and the phase functions appear in rig _G.
+-- v5 therefore: fresh rawget(_G,'ScenarioInfo') on every poll, dofile
+-- once at tick 1000 if still missing, force MissionNumber to the
+-- expected value on the fresh table right before each phase call
+-- (belt and braces for the intro guards), stub M3P1 inactive, poll
+-- body pcall-wrapped so no single error can kill the rig thread.
+-- Known loss: if Dialogue/NIS parks inside IntroP2/P3, their base
+-- spawns (after Dialogue) and code after NIS blocks (P4Intattacks
+-- waves, CheatIncome refreshes) stay unreachable. IntroP4 spawns its
+-- bases before its Dialogue, so the Part 4 load measured is real.
 
 local SCRIPT_PATH = '/maps/faf_coop_operation_red_revenge.v0002/faf_coop_operation_red_revenge_script.lua'
-local SI = rawget(_G, 'ScenarioInfo')
+
+local function GetSI()
+    return rawget(_G, 'ScenarioInfo')
+end
 
 local function PlayerBrain()
     for _, brain in ArmyBrains do
@@ -58,11 +66,24 @@ local function ProbeLog(tag)
         ' IntroP4=', type(Probe('IntroP4')))
 end
 
-local function CallPhase(name)
+local function CallPhase(name, expectMN)
     local fn = Probe(name)
     if type(fn) ~= 'function' then
         LOG('rr_rig: ', name, ' not available yet (type=', type(fn), ')')
         return false
+    end
+    local si = GetSI()
+    if si then
+        if name == 'Part2start' and not si.M3P1 then
+            si.M3P1 = {Active = false}
+            LOG('rr_rig: stubbed ScenarioInfo.M3P1 on fresh table')
+        end
+        if si.MissionNumber ~= expectMN then
+            LOG('rr_rig: forcing MissionNumber ', tostring(si.MissionNumber), ' -> ', expectMN, ' before ', name)
+            si.MissionNumber = expectMN
+        end
+    else
+        LOG('rr_rig: WARNING ScenarioInfo missing before ', name)
     end
     local ok, err = pcall(fn)
     LOG('rr_rig: called ', name, ' ok=', ok, ' err=', tostring(err))
@@ -71,17 +92,11 @@ end
 
 ForkThread(function()
     WaitTicks(10)
-    LOG('rr_rig: v4 started at tick ', GetGameTick())
+    LOG('rr_rig: v5 started at tick ', GetGameTick())
     ProbeLog('initial probe')
-
-    if SI and not SI.M3P1 then
-        SI.M3P1 = {Active = false}
-        LOG('rr_rig: stubbed ScenarioInfo.M3P1')
-    end
 
     local stage = 0 -- 0: need Part2start, 1: Part3start, 2: Part4start, 3: done
     local nextCallTick = 0
-    local triedImport = false
     local triedDofile = false
     local part4Logged = false
     local lastProbeLog = -100000
@@ -91,30 +106,19 @@ ForkThread(function()
             local tick = GetGameTick()
             ProtectPlayer()
 
-            if not SI then
-                SI = rawget(_G, 'ScenarioInfo')
-            end
+            local si = GetSI()
             local mn = -1
-            if SI then
-                mn = SI.MissionNumber or -1
+            if si then
+                mn = si.MissionNumber or -1
             end
 
             if stage < 3 and tick >= nextCallTick then
                 local names = {'Part2start', 'Part3start', 'Part4start'}
-                if CallPhase(names[stage + 1]) then
+                local expect = {1, 2, 3}
+                if CallPhase(names[stage + 1], expect[stage + 1]) then
                     stage = stage + 1
                     nextCallTick = tick + 800
-                elseif not triedImport and tick >= 2000 then
-                    triedImport = true
-                    local imp = Probe('import')
-                    if type(imp) == 'function' then
-                        local iok, ierr = pcall(imp, SCRIPT_PATH)
-                        LOG('rr_rig: import fallback ok=', iok, ' err=', tostring(ierr))
-                    else
-                        LOG('rr_rig: import is not a function (type=', type(imp), ')')
-                    end
-                    ProbeLog('after import')
-                elseif triedImport and not triedDofile and tick >= 3000 then
+                elseif not triedDofile and tick >= 1000 then
                     triedDofile = true
                     local df = Probe('dofile')
                     if type(df) == 'function' then
