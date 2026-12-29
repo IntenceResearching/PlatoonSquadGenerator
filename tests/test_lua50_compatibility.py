@@ -104,6 +104,14 @@ def code_only(path):
     return stripped(path.read_text(encoding='utf-8'))
 
 
+def label(path):
+    """The offender's path, relative to the repository when it is inside it."""
+    try:
+        return str(Path(path).resolve().relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 class ShippedArchiveTests(unittest.TestCase):
     """The archive is what ships: base v82 plus the newest overlay, composed.
 
@@ -195,10 +203,10 @@ class Lua50CompatibilityTests(unittest.TestCase):
         offenders = []
         for path in lua_sources():
             code = code_only(path)
-            for label, pattern in patterns.items():
+            for name, pattern in patterns.items():
                 for match in re.finditer(pattern, code):
                     line = code.count('\n', 0, match.start()) + 1
-                    offenders.append('%s:%d: %s' % (label(path), line, label))
+                    offenders.append('%s:%d: %s' % (label(path), line, name))
         self.assertEqual(offenders, [])
 
     def test_no_luaplus_only_syntax(self):
@@ -220,10 +228,10 @@ class Lua50CompatibilityTests(unittest.TestCase):
         offenders = []
         for path in lua_sources():
             code = code_only(path)
-            for label, pattern in patterns.items():
+            for name, pattern in patterns.items():
                 for match in re.finditer(pattern, code):
                     line = code.count('\n', 0, match.start()) + 1
-                    offenders.append('%s:%d: %s' % (label(path), line, label))
+                    offenders.append('%s:%d: %s' % (label(path), line, name))
         self.assertEqual(offenders, [], 'LuaPlus-only syntax; the mod stays portable to stock Lua 5.0')
 
     def test_no_length_operator(self):
@@ -235,6 +243,37 @@ class Lua50CompatibilityTests(unittest.TestCase):
                 for match in re.finditer(r'(?<![\w.])#[A-Za-z_]', line):
                     offenders.append('%s:%d: %s' % (label(path), number, line.strip()))
         self.assertEqual(offenders, [], 'Lua 5.0 has no # length operator; use table.getn()')
+
+    def test_no_deferred_closure_reads_a_for_loop_variable(self):
+        # ENGINE-RULES E-43: the game's Lua keeps one loop variable for the
+        # whole `for`; a handler made in the body and run after the loop reads
+        # nil (generic for) or the last value (numeric for). Lua 5.1 in the
+        # harness gives every iteration its own variable, so only a static
+        # scan can see it. v174 shipped two such handlers (game_28338422).
+        scanner = closure_scanner()
+        findings = scanner.scan_path(shipping_source() / 'lua')
+        offenders = ['%s:%d: closure reads loop variable `%s` of the for at line %d'
+                     % (label(Path(file)), line, name, for_line)
+                     for file, line, name, for_line in findings]
+        self.assertEqual(offenders, [], 'copy the loop variable to a local inside the loop (E-43)')
+
+    def test_the_closure_scanner_sees_the_v174_handlers_so_the_guard_is_not_vacuous(self):
+        scanner = closure_scanner()
+        shipped_v174 = ROOT / 'experiments/rally-173/PlatoonSquadGenerator/lua/ui.lua'
+        findings = scanner.scan_path(shipped_v174)
+        self.assertEqual(sorted((name, for_line) for _, _, name, for_line in findings),
+                         [('definition', 2732), ('index', 2635)])
+
+
+def closure_scanner():
+    import sys
+    tools = str(ROOT / 'tools')
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import check_lua50_for_closures as scanner
+    # `read` is succession.lua's pcall shell: it runs its argument at once.
+    scanner.IMMEDIATE_CALLEES.add('read')
+    return scanner
 
 
 if __name__ == '__main__':

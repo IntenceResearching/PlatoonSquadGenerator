@@ -3,7 +3,7 @@
 **Статус документа:** первичный к изучению. Читать до любых правок Lua и до любых выводов
 по логам. Документ собирает *закономерные* («так устроен движок») вещи, а не список багов мода.
 
-**Обновлён:** 2026-12-28, по состоянию v174 (E-43); до этого — 2026-12-24, v133: 40 правил (E-1…E-40), 6 методических (M-1…M-6), 10 открытых (O-1…O-10).
+**Обновлён:** 2026-12-28, по состоянию v175 (E-43 подтверждено логом `game_28338422`, добавлено E-44); до этого — 2026-12-24, v133: 40 правил (E-1…E-40), 6 методических (M-1…M-6), 10 открытых (O-1…O-10).
 Под v115…v118 новых правил движка не добавлено: E-26 применён в
 `queueProgress` (v115, `patrol_rotated`), E-11 — в реконсиляции
 `issued` (v116, `production_handleless_reconciled`); M-1 применён к веткам
@@ -78,7 +78,8 @@
 | E-40 | HQ меняет две разные вещи. Армейские `SUPPORTFACTORY`-ограничения (`FactoryManagerBrainComponent`) относятся к построению самого завода поддержки по расе/слою/tier. Отдельно `Unit.UpdateBuildRestrictions` на support factory ограничивает мобильные T2/T3, которые он строит: HQ той же расы/слоя открывает T2/T3 (T3) или T2 (T2); HQ другого слоя того же faction открывает только `CONSTRUCTION`. PSG v133 применяет второй слой к мобильному каталогу/производству и не выводит из него доступность самого factory. Запрет лобби (`IsRestricted`) — отдельная таблица, её `BuildableCategory` не отражает | FAF `1fc43b8`, `lua/aibrains/components/FactoryManagerBrainComponent.lua:48–170`, `lua/sim/Unit.lua:522–549`, `lua/sim/units/FactoryUnit.lua:45–83,172–188`, `lua/game.lua:171` | mock per-unit слой: `tests/test_v133_tiers.py`; армейский слой построения factory в mock не моделируется; в игре не проверено | нет логов | **A-src** |
 | E-42 | Движок — не стоковая 5.0, а Lua 5.0 «FAF version» (LuaPlus 5.01 build 1081): `#` = комментарий до конца строки, `^` = XOR, есть `continue`, `!=`, `& \|`, `<<`, `>>`, `0x`-литералы и метатаблица строк (`s:sub(2)`). Код мода остаётся в рамках стоковой 5.0 и этим не пользуется: `x^2` в игре — молчаливый XOR, а `#t` — молчаливое удаление остатка строки | `FAForever/lua-lang` (README, `HISTORY`, `src/llex.c:351`, `src/lparser.c:651,768,778`), `FAForever/fa` `docs/development-start-here/lua-syntax.md`, `AGENTS.md:27`, `engine/Library.lua:230` | `tests/test_lua50_compatibility.py: test_no_luaplus_only_syntax` (без бинарника) | 4/4 источника согласны; игрового замера нет | **A-src** |
 | E-41 | В стандартном Lua 5.0 нет не только операторов `%`/`#` и `goto`, но и целого ряда функций: `string.match`, `string.gmatch`, `table.unpack/pack/maxn`, `math.fmod`, `math.huge`, `select`, `module`, `load`, `rawlen`. Отказ бывает двух видов — на разборе (файл не импортируется) и на вызове (`attempt to call a nil value`), поэтому проверять надо оба | разбор: `game_28282304` (v28), v143…v157 (`%` в `ui.lua`); вызов: v121 (`math.fmod`), v148 (`string.match`) | `tests/test_lua50_compatibility.py` читает **архив**: разбор всех файлов настоящим Lua 5.0, список запрещённых вызовов 5.1 (работает без бинарника), сверка каждой пары «библиотека.функция» с 5.0; `tests/test_v158_lua50.py`, `tests/test_v159_lua50_api.py` | 23/23 файла архива + 27/27 вызовов | **A** (стоковая 5.0) / **B** (какие расширения даёт игровой LuaPlus) |
-| E-43 | Переменные `for` в Lua 5.0 (и в Lua движка) **одни на все итерации**: объявляются до блока тела (`forbody → adjustlocalvars` перед `enterblock`). Замыкание, созданное в теле цикла и вызванное **после** него, видит не «свою» итерацию, а конечное состояние: у `for k,v in ipairs/pairs` — `nil` (`OP_TFORLOOP` пишет в переменные результат последнего вызова итератора), у `for i=1,n` — последнее значение `n` (`OP_FORLOOP` не меняет индекс при выходе). Lua 5.1 (Lupa в тестах) даёт каждой итерации свою переменную, поэтому mock такие обработчики не ловит | `ui.lua:2635` (строки траекторий: `index`=4 у всех четырёх — клик не выбирает вторую траекторию, скрин v172) и `ui.lua:2732` (иконки Move/Attack/Patrol: `definition`); `FAForever/lua-lang` `c331e24` `src/lparser.c:1041–1057`, `src/lvm.c:732–771`, `src/ldo.c:278–293` | запуск `docs/evidence/raw-extract/lua50-for-closures.lua` на стоковой Lua 5.0 (коммит из CI): `nil/nil nil/nil nil/nil`, `3 3 3`; с `local def=definition` в теле — `move/1 attack/2 patrol/3`; разбор — `docs/evidence/version-174-owner-ui-feedback.md` | исходник движка + стоковый прогон совпадают; игровой лог прогона 2026-12-28 ещё не получен | **A-src** |
+| E-43 | Переменные `for` в Lua 5.0 (и в Lua движка) **одни на все итерации**: объявляются до блока тела (`forbody → adjustlocalvars` перед `enterblock`). Замыкание, созданное в теле цикла и вызванное **после** него, видит не «свою» итерацию, а конечное состояние: у `for k,v in ipairs/pairs` — `nil` (`OP_TFORLOOP` пишет в переменные результат последнего вызова итератора), у `for i=1,n` — последнее значение `n` (`OP_FORLOOP` не меняет индекс при выходе). Lua 5.1 (Lupa в тестах) даёт каждой итерации свою переменную, поэтому mock такие обработчики не ловит | `ui.lua:2635` (строки траекторий: `index`=4 у всех четырёх — клик не выбирает вторую траекторию, скрин v172) и `ui.lua:2732` (иконки Move/Attack/Patrol: `definition`); `FAForever/lua-lang` `c331e24` `src/lparser.c:1041–1057`, `src/lvm.c:732–771`, `src/ldo.c:278–293` | запуск `docs/evidence/raw-extract/lua50-for-closures.lua` на стоковой Lua 5.0 (коммит из CI): `nil/nil nil/nil nil/nil`, `3 3 3`; с `local def=definition` в теле — `move/1 attack/2 patrol/3`; разбор — `docs/evidence/version-174-owner-ui-feedback.md` | исходник движка + стоковый прогон + игровой лог `game_28338422` (13/13 `trajectory_point_add` без `waypoint`, `click_failed` нет: в LuaPlus чтение поля у `nil` в обработчике не упало) | **A** |
+| E-44 | `GetUnitsInRect(x0,z0,x1,z1)` на **пустом** прямоугольнике возвращает `nil`, а не `{}`: аннотация `engine/Sim.lua` даёт `Unit[] \| nil`, и все вызовы в `fa` читают `nil` как «юнитов нет» (`if units then … end`). `nil` — ответ, а не отказ; отказ вызова — это ошибка под `pcall` или не-таблица | FAF `engine/Sim.lua:707–711`; `lua/ScenarioFramework.lua:345–348, 367–369, 393–395, 1794–1800, 2317–2318`; `lua/sim/ScenarioUtilities.lua:1992–1993, 2019–2020`; `lua/SimUtils.lua:746–747` | `pickupTarget` (`runtime.lua`, v175): `nil` → `none`, исключение/не-таблица → `unreadable`; `tests/test_v175_audit.py` | `game_28338422`: 13/13 кликов по земле давали `trajectory_pin_unavailable reason=unreadable` (v173/v174 считали `nil` отказом); `game_28335609` — то же | **A-src** (семантика по исходникам `fa` + лог согласуется; прямого замера `{}`-vs-`nil` в игре нет) |
 
 ## 2. Карточки: как применять
 
@@ -362,17 +363,44 @@ from February 2024**. This is not to be confused with Lua++». `AGENTS.md:27`:
   с `local def=definition` внутри тела → `move/1 attack/2 patrol/3`. Исходник Lua
   движка `FAForever/lua-lang` `c331e24` (`src/lparser.c:1041–1057`,
   `src/lvm.c:732–771`, `src/ldo.c:278–293`) в этих местах совпадает со стоковой 5.0
-  (добавлен только `continue`). Игрового лога прогона v174 ещё нет: по стоковой
-  семантике клик по иконке должен давать `click_failed … nil`, а владелец видел
-  взвод с патрульным курсором — какая из двух веток верна, решает лог
-  (`docs/evidence/version-174-owner-ui-feedback.md`, таблица в разделе B).
+  (добавлен только `continue`). Игровой лог `game_28338422` (v174, 2026-12-28):
+  `click_failed` нет ни одного, а на все 13 `trajectory_point_add` сим отвечает
+  `trajectory_pin_unavailable` — пин пробуется только при `waypoint` не `move`/не
+  `patrol`, значит `data.waypoint` был `nil` во всех 13 случаях. Верна вторая ветка
+  таблицы раздела B: в LuaPlus движка `definition.waypoint` при `definition==nil` не
+  падает в этом обработчике, а `ArmTrajectoryPoint(t,nil)` ставит точку без типа
+  (`docs/evidence/version-174-owner-ui-feedback.md`, «Лог 28338422»).
 - **Применять:** в теле `for` любое замыкание, которое переживёт итерацию
   (обработчик кнопки, `ForkThread`, callback), читает только **локальные копии**
   переменных цикла (`local at=index`, `local def=definition`), а не сами
   переменные. Немедленно вызываемые `D.Pcall(function() … end)` внутри итерации
-  безопасны. Страж — статическая проверка архива в
-  `tests/test_lua50_compatibility.py` (добавить); проверка остальных файлов v174
-  вручную других отложенных замыканий не нашла.
+  безопасны. Страж — `tools/check_lua50_for_closures.py` (токенизатор: замыкание
+  в теле `for`, читающее переменную цикла, не вызванное немедленно), подключён в
+  `tests/test_lua50_compatibility.py`: на архиве v175 находок нет, на v174 ровно
+  `ui.lua:2635` и `ui.lua:2732`. Исправлено в v175 локальными копиями
+  (`local rowIndex=index`; `local slot,waypoint,key,texture=…`).
+
+### E-44. `GetUnitsInRect` на пустом прямоугольнике возвращает `nil`, и это ответ «никого», а не отказ
+
+- **Замечено:** `game_28335609` (v172) и `game_28338422` (v174): каждый клик по
+  пустой земле при постановке точки давал `trajectory_pin_unavailable
+  reason=unreadable` — 13 из 13 в `28338422`, хотя точка ставилась (`response=
+  trajectory_ok`). `pickupTarget` (v173/v174) писал `unreadable` на любой не-таблице,
+  включая `nil`.
+- **Почему:** аннотация движка `engine/Sim.lua:707–711` — `GetUnitsInRect(...):
+  Unit[] | nil`. Собственный код FAF нигде не отличает `nil` от пустого списка:
+  `lua/ScenarioFramework.lua:345–348` (`local units = GetUnitsInRect(rect); if units
+  then …`), 367–369, 393–395, 1794–1800, 2317–2318; `lua/sim/ScenarioUtilities.lua:
+  1992–1993, 2019–2020`; `lua/SimUtils.lua:746–747`. То есть для движка «никого в
+  прямоугольнике» и есть `nil`.
+- **Проверено:** по исходникам `FAForever/fa` (все семь мест читаются одинаково) и
+  по логам (ответ приходил на каждый клик, ошибок `pcall` не было). Прямого
+  игрового замера «`{}` или `nil` на пустом месте» нет — отсюда A-src.
+- **Применять:** под `pcall`: `not ok` → отказ; `nil` → пустой результат;
+  `type~='table'` → отказ. В v175 так читает `pickupTarget` (`pin=none` вместо
+  `unreadable`); остальные вызовы (`rally`-проверка, `BIND_ADOPT`, `succession`)
+  уже трактовали `nil` как «пусто» или сознательно как «неизвестно» (оценка
+  `possible` для подсказки панели — там `nil` ничего не меняет).
 
 ### E-19/E-20. Цена диагностики
 - лог без бюджета — источник лага (41 МБ, 94154 ошибки);

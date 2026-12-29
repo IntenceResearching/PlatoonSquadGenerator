@@ -1,4 +1,4 @@
-"""Правило E-42 должно оставаться привязанным к исходникам движка.
+"""Правила E-41…E-44 должны оставаться привязанными к исходникам движка и логам.
 
 Проверки здесь статические: они не запускают Lua и не требуют игры. Цель —
 не дать правилу «движок это стоковая 5.0» вернуться в документацию и не дать
@@ -39,6 +39,30 @@ class EngineRuleSourcesTests(unittest.TestCase):
         card = card[1].split('### ', 1)[0]
         self.assertIn('FAForever/lua-lang', card)
         self.assertIn('engine/Library.lua', card)
+
+    def test_rule_43_is_tied_to_the_game_log_and_the_guard(self):
+        text = RULES.read_text(encoding='utf-8')
+        self.assertIn('| E-43 |', text)
+        card = text.split('### E-43.', 1)
+        self.assertEqual(len(card), 2, 'E-43 должен иметь отдельную карточку')
+        card = card[1].split('### ', 1)[0]
+        for needle in ('game_28338422', 'tools/check_lua50_for_closures.py',
+                       'FAForever/lua-lang', 'lparser.c'):
+            self.assertIn(needle, card)
+        row = [line for line in text.splitlines() if line.startswith('| E-43 |')]
+        self.assertEqual(len(row), 1)
+        self.assertIn('| **A** |', row[0], 'E-43 подтверждено игровым логом')
+
+    def test_rule_44_points_to_the_fa_callers(self):
+        text = RULES.read_text(encoding='utf-8')
+        self.assertIn('| E-44 |', text)
+        card = text.split('### E-44.', 1)
+        self.assertEqual(len(card), 2, 'E-44 должен иметь отдельную карточку')
+        card = card[1].split('### ', 1)[0]
+        for needle in ('engine/Sim.lua', 'ScenarioFramework.lua', 'ScenarioUtilities.lua',
+                       'SimUtils.lua', 'game_28338422', 'pickupTarget', 'A-src'):
+            self.assertIn(needle, card)
+        self.assertIn('GetUnitsInRect', card)
 
     def test_research_note_cites_source_lines(self):
         text = re.sub(r'\s+', ' ', RESEARCH.read_text(encoding='utf-8'))

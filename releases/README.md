@@ -5,9 +5,20 @@
 постоянная папка `PlatoonSquadGenerator/`. Playtest-кандидаты с суффиксом `-candidate.zip`
 не являются релизами и не участвуют в нумерованной retention-проверке.
 
-**Сейчас последняя по номеру: [версия 174](PlatoonSquadGenerator-174.zip).**
-Архив содержит 30 файлов, его целостность и состав проверены; нативный FAF playtest
-ещё не выполнен. Mock/Lupa и stock Lua 5.0 не заменяют проверку в игре.
+**Сейчас последняя по номеру: [версия 175](PlatoonSquadGenerator-175.zip).**
+Ответ на лог партии 28338422 (v174): иконки Move/Attack/Patrol и выбор строки
+траектории (E-43), выбор новой траектории после «Создать», отказ включения без
+траекторий, волна «Ударного отряда» только с полными отрядами и лидером, здания с
+категорией EXPERIMENTAL не считаются лидерами, `GetUnitsInRect` → `nil` читается
+как «никого» (E-44). Архив содержит 30 файлов, отличается от v174 семью
+(`README.md`, `experimental/localization/runtime/trajectory/ui.lua`, `mod_info.lua`);
+SHA-256: `28871652951537160482d5066a4b797a32242e9624cd65f6bfc534c251b183cc`.
+Нативный FAF playtest не выполнен — что проверять, перечислено в `TODO.md`
+(раздел v175). Mock/Lupa и stock Lua 5.0 не заменяют проверку в игре.
+
+Предыдущая numbered версия: [174](PlatoonSquadGenerator-174.zip) — тот же payload,
+что `173-candidate`, отличие только `mod_info.lua`; разобрана по логу 28338422
+(`docs/evidence/version-174-owner-ui-feedback.md`).
 
 Playtest-кандидат: [v173 candidate](PlatoonSquadGenerator-173-candidate.zip).
 Он пересобран в коммите `4ff53e1` и совпадает с текущим составленным payload v173;
@@ -55,7 +66,7 @@ GitHub Releases и тегов в репозитории нет: «релиз» �
 `main`. Прямая ссылка на последнюю сборку:
 
 ```
-https://github.com/IntenceResearching/PlatoonSquadGenerator/raw/main/releases/PlatoonSquadGenerator-174.zip
+https://github.com/IntenceResearching/PlatoonSquadGenerator/raw/main/releases/PlatoonSquadGenerator-175.zip
 ```
 
 [Правило хранения и сборки](../docs/development/REPOSITORY.md).

@@ -272,7 +272,8 @@ API и варианты реализации: [`docs/research/TRAJECTORY-NATIVE-
 | `experimental_unregister` | `id`, `expectedRevision` |
 
 Ответы: `trajectory_ok`, `trajectory_revision_conflict`,
-`trajectory_invalid` (неизвестный id/индекс/режим/тип), `trajectory_link_invalid`,
+`trajectory_invalid` (неизвестный id/индекс/режим/тип; с v175 также `reason=empty` —
+`trajectory_toggle value=true`, когда ни одной траектории нет), `trajectory_link_invalid`,
 `trajectory_link_chain`, а для эксперименталов — `experimental_ok`,
 `experimental_revision_conflict`, `experimental_invalid`
 (`reason=dead|stack|not_experimental|squads`). Каждый ответ коррелируется по `requestId`, как у
@@ -530,6 +531,18 @@ experimental = {
   место в `M`, иначе «готово» будет вечно 19/20;
 - в лог — `experimental_above_plan plan=<n> total=<n+1>`, чтобы по партии было
   видно, что мод не пытался добрать лишнего юнита.
+
+**Уточнение по логу 28338422 (v175).** «Полный отряд» здесь — условие выхода волны,
+а не только способ счёта: в партии v174 Fatboy ушёл по траектории на тике 10414 с
+отрядами 4/10, 6/8 и 5/10, а затем ещё четыре волны ушли **без лидера**
+(`experimental_wave_issued leaders=0`). С v175 автоматическая волна берёт только
+отряды с `ready>=total` (те же числа, что `count=N/M` в логе) и не выходит без
+лидера; пока отряды не собраны, в лог идёт `experimental_wave_wait
+reason=squads_forming squads=<id>:<ready>/<total>,…`, в панель — «отряды
+собираются: #1 4/10, #2 6/8». Ручной `experimental_wave_issue` из панели
+по-прежнему берёт отряды как есть, но тоже не без лидера. Здание с категорией
+EXPERIMENTAL (Paragon, Mavor и т. п.) лидером не считается — в том же логе три
+`xab1401` простояли в реестре «готовыми». В игре не проверялось.
 
 ### 11.5 Отряд «под экспу»: выбор из списка группы заводов
 
