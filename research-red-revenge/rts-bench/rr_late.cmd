@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title RR late-mission load test - rts-core-engine 0.5.8, vanilla map, no mods
+title RR LATE TEST v4 - rts-core-engine 0.5.8, vanilla map, no mods
 cd /d "%~dp0"
 
 rem =====================================================================
@@ -25,7 +25,8 @@ set B64=%~dp0rr_rig.b64
 set MAP=/maps/faf_coop_operation_red_revenge.v0002/faf_coop_operation_red_revenge_scenario.lua
 
 echo ============================================================
-echo RR late-mission load test
+echo *** RR LATE TEST v4 - build 2026-12-29 ***
+echo If rr_run.log says v3 started, an OLD cmd copy was launched.
 echo This .cmd folder: %~dp0
 echo ============================================================
 echo.
@@ -128,6 +129,7 @@ if errorlevel 1 (
     exit /b 1
 )
 for %%F in ("%RIG%") do echo Rig OK: %%~zF bytes, v4 marker found.
+findstr /c:"rr_rig: v4 started" "%RIG%"
 echo.
 
 echo Map       : %MAP%
