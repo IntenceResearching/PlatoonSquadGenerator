@@ -81,6 +81,7 @@
 | E-43 | Переменные `for` в Lua 5.0 (и в Lua движка) **одни на все итерации**: объявляются до блока тела (`forbody → adjustlocalvars` перед `enterblock`). Замыкание, созданное в теле цикла и вызванное **после** него, видит не «свою» итерацию, а конечное состояние: у `for k,v in ipairs/pairs` — `nil` (`OP_TFORLOOP` пишет в переменные результат последнего вызова итератора), у `for i=1,n` — последнее значение `n` (`OP_FORLOOP` не меняет индекс при выходе). Lua 5.1 (Lupa в тестах) даёт каждой итерации свою переменную, поэтому mock такие обработчики не ловит | `ui.lua:2635` (строки траекторий: `index`=4 у всех четырёх — клик не выбирает вторую траекторию, скрин v172) и `ui.lua:2732` (иконки Move/Attack/Patrol: `definition`); `FAForever/lua-lang` `c331e24` `src/lparser.c:1041–1057`, `src/lvm.c:732–771`, `src/ldo.c:278–293` | запуск `docs/evidence/raw-extract/lua50-for-closures.lua` на стоковой Lua 5.0 (коммит из CI): `nil/nil nil/nil nil/nil`, `3 3 3`; с `local def=definition` в теле — `move/1 attack/2 patrol/3`; разбор — `docs/evidence/version-174-owner-ui-feedback.md` | исходник движка + стоковый прогон + игровой лог `game_28338422` (13/13 `trajectory_point_add` без `waypoint`, `click_failed` нет: в LuaPlus чтение поля у `nil` в обработчике не упало) | **A** |
 | E-44 | `GetUnitsInRect(x0,z0,x1,z1)` на **пустом** прямоугольнике возвращает `nil`, а не `{}`: аннотация `engine/Sim.lua` даёт `Unit[] \| nil`, и все вызовы в `fa` читают `nil` как «юнитов нет» (`if units then … end`). `nil` — ответ, а не отказ; отказ вызова — это ошибка под `pcall` или не-таблица | FAF `engine/Sim.lua:707–711`; `lua/ScenarioFramework.lua:345–348, 367–369, 393–395, 1794–1800, 2317–2318`; `lua/sim/ScenarioUtilities.lua:1992–1993, 2019–2020`; `lua/SimUtils.lua:746–747` | `pickupTarget` (`runtime.lua`, v175): `nil` → `none`, исключение/не-таблица → `unreadable`; `tests/test_v175_audit.py` | `game_28338422`: 13/13 кликов по земле давали `trajectory_pin_unavailable reason=unreadable` (v173/v174 считали `nil` отказом); `game_28335609` — то же | **A-src** (семантика по исходникам `fa` + лог согласуется; прямого замера `{}`-vs-`nil` в игре нет) |
 | E-45 | `ipairs` движка — **одна** C-функция и для старта, и для шага цикла: без второго аргумента возвращает тройку `(ipairs, t, 0)`, а при **любом** втором аргументе (число, таблица — тип не проверяется) работает как шаг и возвращает `(i, t[i])` либо ничего. Поэтому `for … in ipairs(f())`, где `f()` отдаёт несколько значений, передаёт второе значение как «шаг»: `for` получает число или `nil` вместо итератора и падает `loop over expected but got nil` (пустой список) или вызовом числа. Lua 5.1 в тестах лишний аргумент игнорирует и этого не ловит. `ipairs(nil)` — `bad argument #1`; `for … in nil` тоже падает (LuaPlus не прощает) | `runtime.lua:3109` (v175, `ExperimentalSuggest`: `ipairs(self:WaveSquads())`, а `WaveSquads` с v175 возвращает `(list, forming)`); `Draiget/scfa-re` `src/lua/LuaObjectBaseLib.inl` (`luaB_ipairs`), `src/lua/LuaObjectVm.inl` (`kOpTForPrep`: не вызываемое значение → `luaG_typeerror(… "loop over")`); `ThomasMonkman/rts-core-engine` `docs/research/probe-sweep-2026-11/api.md` (L3: `for k,v in nil do` падает) | страж `tools/check_fa_ipairs_arguments.py` (v175 → 5 находок, v176 → 0, самопроверка 19 форм); `tests/test_v176_audit.py`: движковый `ipairs` в harness — v175 падает на той же строке 3109, v176 отдаёт снимок | `game_28340317`: первая `status_failed` на tick 7272 (строка 5566, сразу после `experimental_registered id=83`), далее 45 предупреждений (одно на 100 тиков) и 525 `response=status_unavailable` до конца игры (`PSG-000538`); панель — «Не удалось обновить каталог» | **A-src** (исходники реконструкции движка + игровой лог согласуются; стоковая Lua 5.0 здесь не показатель — её `ipairs` возвращает отдельный итератор) |
+| E-46 | `commandmode.OnCommandIssued(command)` (UI) вызывается движком **только** для приказов, выданных игроком из интерфейса: `UI_OnCommandIssued` строит объект команды и зовёт обработчик из путей `ISSUE_*`/`UserCommandIssue`; сим-приказы (`IssueMove`, `IssueAttack`, автоатака оружия, приказы ИИ) туда не попадают. Объект несёт `CommandType` (строка `UserCommandType`: `'Move'`, `'FormMove'`, `'AggressiveMove'`, `'Attack'`, `'Patrol'`…), `Clear` (`false` при Shift-очереди), `Units` (UserUnit[] самой команды), `Target{Type,Position,EntityId}`, `Blueprint`, `LuaParams`. Поэтому в сим-очереди нельзя отличить клик игрока от приказа движка, а UI-хук — можно; ритм кликов — правило владельца (v179) | `game_28341001` (v177): 227 `control_taken … was=type=10` у авиагруппы 6 без единого `order_hint_submit` рядом (интервалы 0/9 тиков), владелец ганшипам не приказывал; 80 `was=type=35` в тике 13299 ровно после одного `order_hint_submit ids=64` | `Draiget/scfa-re` `src/moho/sim/CWldSessionCommands.cpp` (`UI_OnCommandIssued` ~2477, `BuildUserScriptCommandObject` ~2327, вызовы из `ISSUE_*` ~1034/1135/2088), `src/moho/sim/UserCommandIssue.cpp` ~641/816/830/902; FAF `lua/ui/game/commandmode.lua` (`OnCommandIssued`, `UserCommandType`); v179: `tests/test_v179_audit.py` (хинт несёт `Units/CommandType/Clear/tick`; жест на harness) | 1/1 лог + реконструкция движка | **A-src** (игровое подтверждение полей `CommandType`/`Units` в логе — после первой партии на v179: `order_hint_submit … kind=`) |
 
 ## 2. Карточки: как применять
 
@@ -439,6 +440,31 @@ from February 2024**. This is not to be confused with Lua++». `AGENTS.md:27`:
   (`or {}`). Страж `check_fa_ipairs_arguments.py` входит в `tests/test_v176_audit.py`
   и `tests/test_v176_package.py` (каждый `.lua` архива).
 
+### E-46. `OnCommandIssued` в UI — только приказы игрока; сим-очередь клик от приказа движка не отличает
+
+- **Замечено:** `game_28341001` (v177). У воздушной группы 6 (ганшипы) 227 строк
+  `control_taken … source=foreign_queue was=type=10 n=1` с интервалами 0–9 тиков и без
+  единого `order_hint_submit` поблизости; владелец (2026-12-29): ганшипам атаковать не
+  приказывал, «точка визуально была в воздухе, игроку такое не провернуть». Это Attack
+  самого движка (оружие берёт цель), и по очереди `GetCommandQueue()` он неотличим от
+  клика игрока — v138 возвращал юнит каждый раз. Напротив, 80 `was=type=35` в тике
+  13299 пришли ровно после одного `order_hint_submit ids=64` — один attack-move владельца.
+- **Почему:** реконструкция движка (`Draiget/scfa-re`, `CWldSessionCommands.cpp`):
+  `UI_OnCommandIssued(units, data, doClear)` вызывается из путей выдачи приказов
+  интерфейсом (`ISSUE_*`, `UserCommandIssue.cpp`), строит Lua-объект
+  (`BuildUserScriptCommandObject`: `Units`, `Blueprint`, `Target{Type,Position,EntityId}`,
+  `LuaParams`, `CommandType` — лексема `EUnitCommandType`, `Clear`) и зовёт
+  `import('/lua/ui/game/commandmode.lua').OnCommandIssued`. Сим-функции `Issue*` и
+  автоатака оружия этим путём не идут. Список строк `CommandType` — `UserCommandType` в
+  `commandmode.lua` FAF (`'Move'`, `'FormMove'`, `'AggressiveMove'`, `'FormAggressiveMove'`,
+  `'Attack'`, `'Patrol'`, `'Stop'`…); `Clear=false` при Shift-очереди.
+- **Применять:** признак «это игрок» берётся из UI-хука, а не из сим-очереди. v179
+  передаёт в хинте `ids` самой команды (`command.Units`, до 256), `kind=CommandType`,
+  `clear`, `tick`, и сим считает клики Move/FormMove по юниту: три за 15 тиков — приказ
+  игрока (правило владельца), одиночная чужая очередь — движок. В игре поля
+  `CommandType`/`Units` ещё не наблюдались: первая партия на v179 должна показать
+  `order_hint_submit … kind=Move`; `kind=nil` означает, что движок объект не заполнил.
+
 ### E-19/E-20. Цена диагностики
 - лог без бюджета — источник лага (41 МБ, 94154 ошибки);
 - публикация payload на каждый приказ измеримо дорога (215 в сессии).
@@ -459,6 +485,7 @@ from February 2024**. This is not to be confused with Lua++». `AGENTS.md:27`:
 | M-4 | Один номер ZIP — одно содержимое | `TODO.md`, исторические архивы v101/v102 | `tools/package_rally110_experiment.py` (`'x'`, отказ перезаписи) | **A** |
 | M-5 | Флаг, который не снимается (например `dirty`), глушит всю остальную работу | `game_28292236` (редактор «грязный» навсегда → не уходил и семпл маршрута) | `test_v110_cfunction.test_saved_reply_clears_dirty…` | **A** |
 | M-6 | Тесты идут на `lupa.lua51` (**Lua 5.1**), игра — на **Lua 5.0**: 5.1-only конструкции и функции (например `math.huge`, `string.match`) проходят весь набор тестов и падают в игре; каждое новое обращение к стандартной библиотеке проверяется на наличие в 5.0, а перед релизом обязателен прогон с `LUA50` | `game_28292730` против 1315 зелёных тестов v110; v143…v157 (`%`) и v121/v148 (`math.fmod`, `string.match`) против зелёных локальных прогонов | `tests/test_v111_lua50.py` снимает `math.huge`; `tests/test_lua50_compatibility.py` читает архив (E-41) | **A** |
+| M-7 | `local` константа, объявленная в файле **после** функции, внутри неё — глобал с тем же именем, то есть `nil`; сравнение с ним падает (`attempt to compare number with nil`), а в `TickGroup` падение тихое: группа уходит в `g.paused`/`g.fault` и стоит до конца партии. Константы и локальные помощники объявлять выше первой использующей функции; в harness проверять `g.fault==nil` | v179 (первый прогон): `PLAYER_ORDER_GRACE` объявлена у `OrderHint` (~7200), читалась в keep-pass `TickGroup` (~5540) → `PSG-000001 … attempt to compare number with nil` | перенос констант к `TickGroup` (`runtime.lua` ~739); `tests/test_v179_audit.py` (`SourceTests`: позиция объявления раньше `TickGroup`) | **A** |
 
 ## 4. O — открытые вопросы (не выдавать за правила)
 

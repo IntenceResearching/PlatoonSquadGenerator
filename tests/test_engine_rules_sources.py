@@ -1,4 +1,4 @@
-"""Правила E-41…E-45 должны оставаться привязанными к исходникам движка и логам.
+"""Правила E-41…E-46 должны оставаться привязанными к исходникам движка и логам.
 
 Проверки здесь статические: они не запускают Lua и не требуют игры. Цель —
 не дать правилу «движок это стоковая 5.0» вернуться в документацию и не дать
@@ -79,6 +79,21 @@ class EngineRuleSourcesTests(unittest.TestCase):
         self.assertIn('A-src', row[0], 'E-45: исходники движка плюс игровой лог')
         guard = GUARD.read_text(encoding='utf-8')
         self.assertIn('def test_no_ipairs_receives_a_call_that_may_return_several_values', guard)
+
+    def test_rule_46_is_tied_to_the_ui_hook_sources_the_log_and_the_owner(self):
+        text = RULES.read_text(encoding='utf-8')
+        self.assertIn('| E-46 |', text)
+        card = text.split('### E-46.', 1)
+        self.assertEqual(len(card), 2, 'E-46 должен иметь отдельную карточку')
+        card = card[1].split('### ', 1)[0]
+        for needle in ('game_28341001', 'UI_OnCommandIssued', 'BuildUserScriptCommandObject',
+                       'Draiget/scfa-re', 'commandmode.lua', 'CommandType', 'command.Units',
+                       'was=type=10', 'order_hint_submit', 'kind=nil'):
+            self.assertIn(needle, card)
+        row = [line for line in text.splitlines() if line.startswith('| E-46 |')]
+        self.assertEqual(len(row), 1)
+        self.assertIn('A-src', row[0], 'E-46: реконструкция движка плюс игровой лог')
+        self.assertIn('| M-7 |', text, 'правило о порядке объявления локальных констант')
 
     def test_research_note_cites_source_lines(self):
         text = re.sub(r'\s+', ' ', RESEARCH.read_text(encoding='utf-8'))
