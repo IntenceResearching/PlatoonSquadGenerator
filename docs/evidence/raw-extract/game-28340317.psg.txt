@@ -1,0 +1,285 @@
+# game_238023_28340317.log — строки [PSG_*] по траекториям, эксперименталам, версии и отказу снимка
+# Формат: <номер строки в исходном логе>: <строка без изменений>. Отобраны строки с
+# trajectory_/experimental_/ui_init/ready version/sim_init/no_route_source/native_route_rejected,
+# первая и последняя status_failed (остальные 43 повторяют тот же текст; 525 строк
+# response=status_unavailable опущены) и первая/последняя строка reason=no_route каждой группы.
+# Остальной лог не публикуется.
+# SHA-256 исходного файла: d671e95f3da83f69cb03a53d4bd92f1edbae95de909c6f75f958cb2f1526e076; строк в исходнике: 22068; отобрано: 277.
+
+1694: info: [PSG_PERF] ui_init win=1 version=175 clock=true
+1696: info: [PSG_PLAYTEST_UI] ready version=175
+1891: info: [PSG_PERF] sim_init status=ok path=/mods/platoonsquadgenerator api LOG=cfunction,WARN=cfunction,clock=cfunction,available=true,source=GetSystemTimeSecondsOnlyForProfileUse
+1892: info: [PSG_PLAYTEST] bridge=ready version=1
+1960: info: [PSG_ASSEMBLY] tick=998 event=experimental_aa id=nil tier=0 squads_with_aa=0 rule=one_per_group
+1961: info: [PSG_ASSEMBLY] tick=1008 event=experimental_wave_wait reason=no_area
+2293: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2308: info: [PSG_PLAYTEST_UI] send action=trajectory_create group=1 draft=1 selected=nil request=nil
+2309: info: [PSG_PLAYTEST] request action=trajectory_create army=1
+2314: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2316: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2317: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2318: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2320: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2321: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2324: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2326: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2327: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2328: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2330: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2331: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2332: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2334: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2335: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2336: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2340: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2341: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2343: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2345: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2346: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2347: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2349: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2350: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2352: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2354: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2355: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2356: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2358: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2366: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2367: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2375: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2376: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2377: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2396: info: [PSG_PLAYTEST_UI] send action=trajectory_filter group=1 draft=1 selected=nil request=nil
+2397: info: [PSG_PLAYTEST] request action=trajectory_filter army=1
+2398: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2399: info: [PSG_PLAYTEST_UI] send action=trajectory_create group=1 draft=1 selected=nil request=nil
+2400: info: [PSG_PLAYTEST] request action=trajectory_create army=1
+2401: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2403: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2415: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2416: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2417: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2419: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2420: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2421: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2423: info: [PSG_PLAYTEST_UI] send action=trajectory_point_add group=1 draft=1 selected=nil request=nil
+2424: info: [PSG_PLAYTEST] request action=trajectory_point_add army=1
+2431: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2466: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2513: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2569: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2621: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2648: info: [PSG_PLAYTEST_UI] send action=trajectory_mode group=1 draft=1 selected=nil request=nil
+2649: info: [PSG_PLAYTEST] request action=trajectory_mode army=1
+2654: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2657: info: [PSG_PLAYTEST_UI] send action=trajectory_mode group=1 draft=1 selected=nil request=nil
+2658: info: [PSG_PLAYTEST] request action=trajectory_mode army=1
+2659: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2662: info: [PSG_PLAYTEST_UI] send action=trajectory_link group=1 draft=1 selected=nil request=nil
+2663: info: [PSG_PLAYTEST] request action=trajectory_link army=1
+2664: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2682: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2731: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+2800: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+2806: info: [PSG_PLAYTEST] group=1 army=1 count=0/20 ready=0 tracked=0 reason=no_route template=1 waiting_ticks=0
+2911: info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+2912: info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+2913: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=12 units=12
+2914: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+2998: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=0 units=0
+3165: info: [PSG_PLAYTEST] group=2 army=1 event=native_route_rejected reason=move_only commands=1
+3172: info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=2 draft=2 selected=nil request=nil
+3173: info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+3178: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3293: info: [PSG_PLAYTEST] group=2 army=1 count=0/20 ready=0 tracked=10 reason=no_route template=1 waiting_ticks=28
+3325: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3398: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+3434: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3456: info: [PSG_ASSEMBLY] tick=4536 event=experimental_aa id=2 tier=1 squads_with_aa=1 rule=one_per_group
+3562: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3567: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=observation_throttled
+3595: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3612: info: [PSG_PLAYTEST_UI] send action=trajectory_mode group=1 draft=1 selected=nil request=nil
+3613: info: [PSG_PLAYTEST] request action=trajectory_mode army=1
+3614: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3630: info: [PSG_PLAYTEST_UI] send action=trajectory_mode group=1 draft=1 selected=nil request=nil
+3631: info: [PSG_PLAYTEST] request action=trajectory_mode army=1
+3632: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3675: info: [PSG_PLAYTEST_UI] send action=trajectory_mode group=1 draft=1 selected=nil request=nil
+3676: info: [PSG_PLAYTEST] request action=trajectory_mode army=1
+3680: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3685: info: [PSG_PLAYTEST_UI] send action=trajectory_mode group=1 draft=1 selected=nil request=nil
+3686: info: [PSG_PLAYTEST] request action=trajectory_mode army=1
+3687: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3698: info: [PSG_PLAYTEST_UI] send action=trajectory_link group=1 draft=1 selected=nil request=nil
+3699: info: [PSG_PLAYTEST] request action=trajectory_link army=1
+3700: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3708: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3717: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+3718: info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+3719: info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+3724: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3729: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3742: info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=2 draft=2 selected=nil request=nil
+3743: info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+3748: info: [PSG_PLAYTEST] group=2 army=1 event=native_route_rejected reason=move_only commands=1
+3749: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3820: info: [PSG_PLAYTEST_UI] send action=trajectory_point_move group=1 draft=1 selected=nil request=nil
+3821: info: [PSG_PLAYTEST] request action=trajectory_point_move army=1
+3829: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3830: info: [PSG_PLAYTEST_UI] send action=trajectory_point_move group=1 draft=1 selected=nil request=nil
+3831: info: [PSG_PLAYTEST] request action=trajectory_point_move army=1
+3837: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3838: info: [PSG_PLAYTEST_UI] send action=trajectory_point_move group=1 draft=1 selected=nil request=nil
+3839: info: [PSG_PLAYTEST] request action=trajectory_point_move army=1
+3845: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3850: info: [PSG_PLAYTEST_UI] send action=trajectory_point_move group=1 draft=1 selected=nil request=nil
+3851: info: [PSG_PLAYTEST] request action=trajectory_point_move army=1
+3852: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3858: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3859: info: [PSG_PLAYTEST_UI] send action=trajectory_point_move group=1 draft=1 selected=nil request=nil
+3860: info: [PSG_PLAYTEST] request action=trajectory_point_move army=1
+3869: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+3870: info: [PSG_PLAYTEST_UI] response=trajectory_ok
+3886: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3980: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+3985: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+4007: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+4101: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+4102: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+4124: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+4229: info: [PSG_PLAYTEST] group=1 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+4230: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=move_only commands=1
+4245: info: [PSG_PLAYTEST] group=1 army=1 count=20/20 ready=20 tracked=20 reason=no_route template=1 waiting_ticks=2243
+4252: info: [PSG_PLAYTEST] group=2 event=no_route_source factory_queue=route=0 ui_observation=none baselines=20 units=20
+4326: info: [PSG_ASSEMBLY] tick=6444 army=1 runtime=1 group=1 revision=8 batch=1 event=trajectory_phase trajectory=1 phase=1 went=own
+4368: info: [PSG_PLAYTEST] group=2 army=1 count=20/20 ready=20 tracked=20 reason=no_route template=1 waiting_ticks=2071
+4384: info: [PSG_PLAYTEST] group=2 army=1 event=native_route_rejected reason=move_only commands=1
+4424: info: [PSG_ASSEMBLY] tick=6498 army=1 runtime=1 group=2 revision=12 batch=1 event=trajectory_phase trajectory=1 phase=1 went=own
+4427: info: [PSG_ASSEMBLY] tick=6498 event=experimental_aa id=nil tier=0 squads_with_aa=0 rule=one_per_group
+4683: info: [PSG_PLAYTEST_UI] send action=experimental_zone_draw group=1 draft=1 selected=nil request=nil
+4685: info: [PSG_PLAYTEST] request action=experimental_zone_draw army=1
+4686: info: [PSG_PLAYTEST] event=experimental_zone action=experimental_zone_draw shape=rectangle x=356.71557617188 z=645.20629882813 radius=32.452163696289 placed=true take=2 wave=true formation=AttackFormation mark=nil revision=1
+4694: info: [PSG_PLAYTEST_UI] response=experimental_ok
+4714: info: [PSG_ASSEMBLY] tick=6732 event=experimental_wave_wait reason=no_experimental
+4726: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=observation_throttled
+4940: info: [PSG_ASSEMBLY] tick=6921 army=1 runtime=1 group=2 revision=12 batch=2 event=trajectory_phase trajectory=1 phase=2 went=own
+5256: info: [PSG_PLAYTEST] group=1 army=1 event=native_route_rejected reason=observation_throttled
+5326: info: [PSG_ASSEMBLY] tick=7119 army=1 runtime=1 group=2 revision=12 batch=3 event=trajectory_phase trajectory=1 phase=3 went=own
+5422: info: [PSG_ASSEMBLY] tick=7200 event=experimental_outside id=83 bp=uel0401 idle=false d=39 areas=1
+5563: info: [PSG_ASSEMBLY] tick=7272 event=experimental_candidate id=83 bp=uel0401 idle=false queue=busy in_area=true source=zone d=27 areas=1
+5564: info: [PSG_PLAYTEST] event=experimental_registered id=83 bp=uel0401 since=7272 source=brain
+5565: info: [PSG_ASSEMBLY] tick=7272 event=experimental_wave_wait reason=squads_forming squads=1:19/20
+5566: warning: [PSG_PLAYTEST] status_failed: [PSG_CHAIN] errorId=PSG-000001 path=service.tick>service.Publish cause=... alliance\mods\platoonsquadgenerator\lua\runtime.lua(3109): loop over expected but got nil stack traceback: ... alliance\mods\platoonsquadgenerator\lua\runtime.lua(3109): in function `ExperimentalSuggest' ... alliance\mods\platoonsquadgenerator\lua\runtime.lua(7804): in function <... alliance\mods\platoonsquadgenerator\lua\runtime.lua:7774> (tail call): ? ... alliance\mods\platoonsquadgenerator\lua\service.lua(216): in function <... alliance\mods\platoonsquadgenerator\lua\service.lua:215> [C]: ? ...mo...
+5590: info: [PSG_ASSEMBLY] tick=7299 army=1 runtime=1 group=1 revision=8 batch=2 event=trajectory_phase trajectory=1 phase=2 went=own
+5601: info: [PSG_ASSEMBLY] tick=7308 event=experimental_wave_wait reason=no_squads
+5842: info: [PSG_ASSEMBLY] tick=7416 event=experimental_wave_wait reason=squads_forming squads=2:2/10
+5914: info: [PSG_ASSEMBLY] tick=7452 event=experimental_wave_wait reason=squads_forming squads=2:8/10
+5972: info: [PSG_ASSEMBLY] tick=7488 event=experimental_wave_wait reason=squads_forming squads=2:9/10
+6030: info: [PSG_ASSEMBLY] tick=7542 army=1 runtime=1 group=2 revision=12 batch=4 event=trajectory_phase trajectory=1 phase=4 went=own
+6069: info: [PSG_ASSEMBLY] tick=7560 event=experimental_wave_wait reason=squads_forming squads=1:6/20
+6138: info: [PSG_ASSEMBLY] tick=7596 event=experimental_wave_wait reason=squads_forming squads=1:12/20
+6235: info: [PSG_ASSEMBLY] tick=7632 event=experimental_wave_wait reason=squads_forming squads=1:17/20
+6273: info: [PSG_ASSEMBLY] tick=7641 army=1 runtime=1 group=1 revision=8 batch=3 event=trajectory_phase trajectory=1 phase=3 went=own
+6322: info: [PSG_ASSEMBLY] tick=7668 event=experimental_wave_wait reason=no_squads
+6421: info: [PSG_ASSEMBLY] tick=7704 event=experimental_wave_wait reason=squads_forming squads=2:7/20
+6481: info: [PSG_ASSEMBLY] tick=7731 army=1 runtime=1 group=2 revision=12 batch=5 event=trajectory_phase trajectory=1 phase=5 went=own
+6494: info: [PSG_ASSEMBLY] tick=7740 event=experimental_wave_wait reason=no_squads
+6804: info: [PSG_ASSEMBLY] tick=7992 event=experimental_wave_wait reason=squads_forming squads=1:2/20
+6874: info: [PSG_ASSEMBLY] tick=8028 event=experimental_wave_wait reason=squads_forming squads=1:6/20,2:1/10
+6938: info: [PSG_ASSEMBLY] tick=8064 event=experimental_wave_wait reason=squads_forming squads=1:6/20,2:8/10
+6969: info: [PSG_ASSEMBLY] tick=8100 event=experimental_wave_wait reason=squads_forming squads=1:6/20,2:9/10
+7012: info: [PSG_ASSEMBLY] tick=8154 army=1 runtime=1 group=2 revision=12 batch=6 event=trajectory_phase trajectory=1 phase=6 went=own
+7041: info: [PSG_ASSEMBLY] tick=8172 event=experimental_wave_wait reason=squads_forming squads=1:10/20
+7112: info: [PSG_ASSEMBLY] tick=8208 event=experimental_wave_wait reason=squads_forming squads=1:12/20
+7363: info: [PSG_ASSEMBLY] tick=8316 event=experimental_wave_wait reason=squads_forming squads=1:13/20,2:7/20
+7426: info: [PSG_ASSEMBLY] tick=8352 event=experimental_wave_wait reason=squads_forming squads=1:17/20,2:17/20
+7441: info: [PSG_ASSEMBLY] tick=8361 army=1 runtime=1 group=2 revision=12 batch=7 event=trajectory_phase trajectory=1 phase=7 went=own
+7502: info: [PSG_ASSEMBLY] tick=8388 event=experimental_wave_wait reason=squads_forming squads=1:18/20
+7554: info: [PSG_ASSEMBLY] tick=8460 event=experimental_wave_wait reason=squads_forming squads=1:19/20
+7604: info: [PSG_ASSEMBLY] tick=8487 army=1 runtime=1 group=1 revision=8 batch=4 event=trajectory_phase trajectory=1 phase=4 went=own
+7614: info: [PSG_ASSEMBLY] tick=8496 event=experimental_wave_wait reason=no_squads
+7938: info: [PSG_ASSEMBLY] tick=8676 event=experimental_wave_wait reason=squads_forming squads=2:6/10
+7982: info: [PSG_ASSEMBLY] tick=8712 event=experimental_wave_wait reason=squads_forming squads=2:9/10
+8017: info: [PSG_ASSEMBLY] tick=8748 event=experimental_wave_wait reason=squads_forming squads=1:5/20,2:9/10
+8054: info: [PSG_ASSEMBLY] tick=8784 event=experimental_wave_wait reason=squads_forming squads=1:11/20,2:9/10
+8066: info: [PSG_ASSEMBLY] tick=8784 army=1 runtime=1 group=2 revision=12 batch=8 event=trajectory_phase trajectory=1 phase=8 went=own
+8122: info: [PSG_ASSEMBLY] tick=8820 event=experimental_wave_wait reason=squads_forming squads=1:16/20
+8144: info: [PSG_ASSEMBLY] tick=8829 army=1 runtime=1 group=1 revision=8 batch=5 event=trajectory_phase trajectory=1 phase=5 went=own
+8219: info: [PSG_ASSEMBLY] tick=8856 event=experimental_wave_wait reason=no_squads
+8359: info: [PSG_ASSEMBLY] tick=8928 event=experimental_wave_wait reason=squads_forming squads=2:4/20
+8434: info: [PSG_ASSEMBLY] tick=8964 event=experimental_wave_wait reason=squads_forming squads=2:14/20
+8461: info: [PSG_ASSEMBLY] tick=8973 army=1 runtime=1 group=2 revision=12 batch=9 event=trajectory_phase trajectory=1 phase=9 went=own
+8514: info: [PSG_ASSEMBLY] tick=9000 event=experimental_wave_wait reason=no_squads
+8667: info: [PSG_ASSEMBLY] tick=9180 event=experimental_wave_wait reason=squads_forming squads=1:2/20
+8732: info: [PSG_ASSEMBLY] tick=9216 event=experimental_wave_wait reason=squads_forming squads=1:6/20
+8785: info: [PSG_ASSEMBLY] tick=9288 event=experimental_wave_wait reason=squads_forming squads=1:6/20,2:8/10
+8799: info: [PSG_ASSEMBLY] tick=9324 event=experimental_wave_wait reason=squads_forming squads=1:6/20,2:9/10
+8817: info: [PSG_ASSEMBLY] tick=9360 event=experimental_wave_wait reason=squads_forming squads=1:10/20,2:9/10
+8856: info: [PSG_ASSEMBLY] tick=9396 event=experimental_wave_wait reason=squads_forming squads=1:12/20,2:9/10
+8865: info: [PSG_ASSEMBLY] tick=9396 army=1 runtime=1 group=2 revision=12 batch=10 event=trajectory_phase trajectory=1 phase=10 went=own
+8910: info: [PSG_ASSEMBLY] tick=9432 event=experimental_wave_wait reason=squads_forming squads=1:12/20
+8999: info: [PSG_ASSEMBLY] tick=9504 event=experimental_wave_wait reason=squads_forming squads=1:13/20
+9054: info: [PSG_ASSEMBLY] tick=9540 event=experimental_wave_wait reason=squads_forming squads=1:16/20
+9118: info: [PSG_ASSEMBLY] tick=9576 event=experimental_wave_wait reason=squads_forming squads=1:18/20,2:9/20
+9164: info: [PSG_ASSEMBLY] tick=9603 army=1 runtime=1 group=2 revision=12 batch=11 event=trajectory_phase trajectory=1 phase=11 went=own
+9170: info: [PSG_ASSEMBLY] tick=9612 event=experimental_wave_wait reason=squads_forming squads=1:18/20
+9200: info: [PSG_ASSEMBLY] tick=9630 event=experimental_outside id=89 bp=uel0401 idle=false d=46 areas=1
+9207: info: [PSG_ASSEMBLY] tick=9648 event=experimental_wave_wait reason=squads_forming squads=1:19/20
+9218: info: [PSG_ASSEMBLY] tick=9666 army=1 runtime=1 group=1 revision=8 batch=6 event=trajectory_phase trajectory=1 phase=6 went=own
+9235: info: [PSG_ASSEMBLY] tick=9684 event=experimental_wave_wait reason=no_squads
+9256: info: [PSG_ASSEMBLY] tick=9702 event=experimental_outside id=86 bp=uel0401 idle=false d=36 areas=1
+9257: info: [PSG_ASSEMBLY] tick=9702 event=experimental_candidate id=89 bp=uel0401 idle=false queue=busy in_area=true source=zone d=34 areas=1
+9258: info: [PSG_PLAYTEST] event=experimental_registered id=89 bp=uel0401 since=9702 source=brain
+9493: info: [PSG_ASSEMBLY] tick=9900 event=experimental_wave_wait reason=squads_forming squads=2:1/10
+9547: info: [PSG_ASSEMBLY] tick=9936 event=experimental_wave_wait reason=squads_forming squads=1:7/20,2:8/10
+9579: info: [PSG_ASSEMBLY] tick=9972 event=experimental_wave_wait reason=squads_forming squads=1:13/20,2:9/10
+9610: info: [PSG_ASSEMBLY] tick=9999 army=1 runtime=1 group=1 revision=8 batch=7 event=trajectory_phase trajectory=1 phase=7 went=own
+9614: info: [PSG_ASSEMBLY] tick=10008 event=experimental_wave_wait reason=squads_forming squads=2:9/10
+9644: info: [PSG_ASSEMBLY] tick=10026 army=1 runtime=1 group=2 revision=12 batch=12 event=trajectory_phase trajectory=1 phase=12 went=own
+9657: info: [PSG_ASSEMBLY] tick=10044 event=experimental_wave_wait reason=no_squads
+9874: info: [PSG_ASSEMBLY] tick=10188 event=experimental_wave_wait reason=squads_forming squads=2:7/20
+9932: info: [PSG_ASSEMBLY] tick=10224 event=experimental_wave_wait reason=squads_forming squads=2:17/20
+9950: info: [PSG_ASSEMBLY] tick=10233 army=1 runtime=1 group=2 revision=12 batch=13 event=trajectory_phase trajectory=1 phase=13 went=own
+9981: info: [PSG_ASSEMBLY] tick=10260 event=experimental_wave_wait reason=no_squads
+10065: info: [PSG_ASSEMBLY] tick=10368 event=experimental_wave_wait reason=squads_forming squads=1:4/20
+10096: info: [PSG_PLAYTEST_UI] send action=experimental_take group=nil draft=nil selected=nil request=nil
+10130: info: [PSG_ASSEMBLY] tick=10404 event=experimental_wave_wait reason=squads_forming squads=1:6/20
+10148: info: [PSG_PLAYTEST] request action=experimental_take army=1
+10163: info: [PSG_ASSEMBLY] tick=10512 event=experimental_wave_wait reason=squads_forming squads=1:7/20
+10213: info: [PSG_PLAYTEST_UI] send action=experimental_take group=nil draft=nil selected=nil request=nil
+10214: info: [PSG_ASSEMBLY] tick=10548 event=experimental_wave_wait reason=squads_forming squads=1:11/20,2:6/10
+10261: info: [PSG_ASSEMBLY] tick=10584 event=experimental_wave_wait reason=squads_forming squads=1:12/20,2:9/10
+10270: info: [PSG_PLAYTEST] request action=experimental_take army=1
+10288: info: [PSG_ASSEMBLY] tick=10656 army=1 runtime=1 group=2 revision=12 batch=14 event=trajectory_phase trajectory=1 phase=14 went=own
+10326: info: [PSG_ASSEMBLY] tick=10692 event=experimental_wave_wait reason=squads_forming squads=1:14/20
+10385: info: [PSG_ASSEMBLY] tick=10728 event=experimental_wave_wait reason=squads_forming squads=1:18/20
+10491: info: [PSG_ASSEMBLY] tick=10800 event=experimental_wave_wait reason=squads_forming squads=1:18/20,2:4/20
+10551: info: [PSG_ASSEMBLY] tick=10836 event=experimental_wave_wait reason=squads_forming squads=1:19/20,2:14/20
+10576: info: [PSG_ASSEMBLY] tick=10845 army=1 runtime=1 group=2 revision=12 batch=15 event=trajectory_phase trajectory=1 phase=15 went=own
+10589: info: [PSG_ASSEMBLY] tick=10854 army=1 runtime=1 group=1 revision=8 batch=8 event=trajectory_phase trajectory=1 phase=8 went=own
+10630: info: [PSG_ASSEMBLY] tick=10872 event=experimental_wave_wait reason=no_squads
+10918: info: [PSG_ASSEMBLY] tick=11124 event=experimental_wave_wait reason=squads_forming squads=1:9/20
+10964: info: [PSG_ASSEMBLY] tick=11160 event=experimental_wave_wait reason=squads_forming squads=1:12/20,2:8/10
+10997: info: [PSG_ASSEMBLY] tick=11196 event=experimental_wave_wait reason=squads_forming squads=1:19/20,2:9/10
+11007: info: [PSG_ASSEMBLY] tick=11196 army=1 runtime=1 group=1 revision=8 batch=9 event=trajectory_phase trajectory=1 phase=9 went=own
+11030: info: [PSG_ASSEMBLY] tick=11232 event=experimental_wave_wait reason=squads_forming squads=2:9/10
+11049: info: [PSG_ASSEMBLY] tick=11268 army=1 runtime=1 group=2 revision=12 batch=16 event=trajectory_phase trajectory=1 phase=16 went=own
+11080: info: [PSG_ASSEMBLY] tick=11304 event=experimental_wave_wait reason=no_squads
+11309: info: [PSG_ASSEMBLY] tick=11448 event=experimental_wave_wait reason=squads_forming squads=2:9/20
+11352: info: [PSG_ASSEMBLY] tick=11475 army=1 runtime=1 group=2 revision=12 batch=17 event=trajectory_phase trajectory=1 phase=17 went=own
+11357: info: [PSG_ASSEMBLY] tick=11484 event=experimental_wave_wait reason=no_squads
+11405: info: [PSG_ASSEMBLY] tick=11556 event=experimental_wave_wait reason=squads_forming squads=1:1/20
+11494: info: [PSG_ASSEMBLY] tick=11592 event=experimental_wave_wait reason=squads_forming squads=1:6/20
+11555: info: [PSG_ASSEMBLY] tick=11700 event=experimental_wave_wait reason=squads_forming squads=1:7/20
+11571: info: [PSG_ASSEMBLY] tick=11736 event=experimental_wave_wait reason=squads_forming squads=1:10/20
+11612: info: [PSG_ASSEMBLY] tick=11772 event=experimental_wave_wait reason=squads_forming squads=1:12/20,2:1/10
+11656: info: [PSG_ASSEMBLY] tick=11808 event=experimental_wave_wait reason=squads_forming squads=1:12/20,2:8/10
+11669: info: [PSG_ASSEMBLY] tick=11844 event=experimental_wave_wait reason=squads_forming squads=1:12/20,2:9/10
+11683: info: [PSG_ASSEMBLY] tick=11880 event=experimental_wave_wait reason=squads_forming squads=1:14/20,2:9/10
+11708: info: [PSG_ASSEMBLY] tick=11898 army=1 runtime=1 group=2 revision=12 batch=18 event=trajectory_phase trajectory=1 phase=18 went=own
+11725: info: [PSG_ASSEMBLY] tick=11916 event=experimental_wave_wait reason=squads_forming squads=1:18/20
+11849: warning: [PSG_PLAYTEST] status_failed: [PSG_CHAIN] errorId=PSG-000538 path=service.tick>service.Publish cause=... alliance\mods\platoonsquadgenerator\lua\runtime.lua(3109): loop over expected but got nil stack traceback: ... alliance\mods\platoonsquadgenerator\lua\runtime.lua(3109): in function `ExperimentalSuggest' ... alliance\mods\platoonsquadgenerator\lua\runtime.lua(7804): in function <... alliance\mods\platoonsquadgenerator\lua\runtime.lua:7774> (tail call): ? ... alliance\mods\platoonsquadgenerator\lua\service.lua(216): in function <... alliance\mods\platoonsquadgenerator\lua\service.lua:215> [C]: ? ...mo...
+11860: info: [PSG_ASSEMBLY] tick=12024 event=experimental_wave_wait reason=squads_forming squads=1:19/20
+11902: info: [PSG_ASSEMBLY] tick=12042 army=1 runtime=1 group=1 revision=8 batch=10 event=trajectory_phase trajectory=1 phase=10 went=own
+11947: info: [PSG_ASSEMBLY] tick=12060 event=experimental_wave_wait reason=squads_forming squads=2:8/20

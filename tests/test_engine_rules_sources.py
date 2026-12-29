@@ -1,4 +1,4 @@
-"""Правила E-41…E-44 должны оставаться привязанными к исходникам движка и логам.
+"""Правила E-41…E-45 должны оставаться привязанными к исходникам движка и логам.
 
 Проверки здесь статические: они не запускают Lua и не требуют игры. Цель —
 не дать правилу «движок это стоковая 5.0» вернуться в документацию и не дать
@@ -63,6 +63,22 @@ class EngineRuleSourcesTests(unittest.TestCase):
                        'SimUtils.lua', 'game_28338422', 'pickupTarget', 'A-src'):
             self.assertIn(needle, card)
         self.assertIn('GetUnitsInRect', card)
+
+    def test_rule_45_is_tied_to_the_engine_ipairs_the_log_and_the_guard(self):
+        text = RULES.read_text(encoding='utf-8')
+        self.assertIn('| E-45 |', text)
+        card = text.split('### E-45.', 1)
+        self.assertEqual(len(card), 2, 'E-45 должен иметь отдельную карточку')
+        card = card[1].split('### ', 1)[0]
+        for needle in ('game_28340317', 'luaB_ipairs', 'Draiget/scfa-re',
+                       'loop over', 'tools/check_fa_ipairs_arguments.py',
+                       'tests/test_v176_audit.py', 'WaveSquads'):
+            self.assertIn(needle, card)
+        row = [line for line in text.splitlines() if line.startswith('| E-45 |')]
+        self.assertEqual(len(row), 1)
+        self.assertIn('A-src', row[0], 'E-45: исходники движка плюс игровой лог')
+        guard = GUARD.read_text(encoding='utf-8')
+        self.assertIn('def test_no_ipairs_receives_a_call_that_may_return_several_values', guard)
 
     def test_research_note_cites_source_lines(self):
         text = re.sub(r'\s+', ' ', RESEARCH.read_text(encoding='utf-8'))

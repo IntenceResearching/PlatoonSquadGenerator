@@ -264,6 +264,28 @@ class Lua50CompatibilityTests(unittest.TestCase):
         self.assertEqual(sorted((name, for_line) for _, _, name, for_line in findings),
                          [('definition', 2732), ('index', 2635)])
 
+    def test_no_ipairs_receives_a_call_that_may_return_several_values(self):
+        # ENGINE-RULES E-45: the game's `ipairs` is one C function for the start
+        # and for every step of the loop, and any second argument turns the
+        # call into a step. `ipairs(f())` with a two-valued `f` therefore hands
+        # the `for` a number or nil instead of an iterator: "loop over expected
+        # but got nil". Lua 5.1 in the harness ignores the extra value, so only
+        # a static scan sees it. v175 shipped five such calls (game_28340317).
+        scanner = ipairs_scanner()
+        findings = scanner.scan_path(shipping_source() / 'lua')
+        offenders = ['%s:%d: %s' % (label(Path(file)), line, detail)
+                     for file, line, detail in findings]
+        self.assertEqual(offenders, [], 'give ipairs exactly one value: a local or `ipairs((f()))` (E-45)')
+
+    def test_the_ipairs_scanner_sees_the_v175_calls_so_the_guard_is_not_vacuous(self):
+        scanner = ipairs_scanner()
+        self.assertEqual(scanner.self_test(), [])
+        shipped_v175 = ROOT / 'experiments/rally-175/PlatoonSquadGenerator/lua'
+        findings = scanner.scan_path(shipped_v175)
+        self.assertEqual(sorted((Path(file).name, line) for file, line, _ in findings),
+                         [('runtime.lua', 3109), ('runtime.lua', 3241), ('runtime.lua', 3335),
+                          ('runtime.lua', 7934), ('ui.lua', 2679)])
+
 
 def closure_scanner():
     import sys
@@ -273,6 +295,15 @@ def closure_scanner():
     import check_lua50_for_closures as scanner
     # `read` is succession.lua's pcall shell: it runs its argument at once.
     scanner.IMMEDIATE_CALLEES.add('read')
+    return scanner
+
+
+def ipairs_scanner():
+    import sys
+    tools = str(ROOT / 'tools')
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import check_fa_ipairs_arguments as scanner
     return scanner
 
 
