@@ -3,7 +3,8 @@
 Нативная партия с `releases/PlatoonSquadGenerator-175.zip` (исходники —
 `experiments/rally-175/PlatoonSquadGenerator/lua/`). Владелец прислал лог
 `game_238023_28340317.log` (22 068 строк, `Run time 0h16m25s`, без краша) и
-замечания; правки по итогам — `experiments/rally-176` (раздел «Что меняет v176»).
+замечания; правки по итогам — `experiments/rally-176` (раздел «Что меняет v176») и
+`experiments/rally-177` (раздел «Волна в той же партии»).
 Строки `[PSG_*]`, на которые ссылается документ, — в
 [`raw-extract/game-28340317.psg.txt`](raw-extract/game-28340317.psg.txt) с номерами
 строк исходника и его SHA-256 (`d671e95f…6076`); сам лог в репозиторий не
@@ -143,3 +144,58 @@ count=20/20 … waiting_ticks=2071`) — при назначенной трае�
 - после `trajectory_assign` — `trajectory_phase … switch=on`; у группы без маршрута
   — `went=trajectory` на каждой отправке и `event=trajectory_route`;
 - при соединённой паре в панели — жёлтая строка `<->` и жёлтая петля на карте.
+
+## Волна в той же партии: что показал лог и что меняет v177
+
+Подсчёт по `game_28340317` (v175, `wave=on`, `take=2`, зона нарисована, Fatboy
+опознан): `experimental_wave_issued` — **0**, `experimental_wave_plan` — 0,
+`experimental_wave_wait` — 82 (все `reason=squads_forming squads=2:8/20` и близкие),
+`composition_ready … partial=false` — **24**: двадцать четыре полных отряда ушли по
+своему маршруту (`route_submitted`), пока волна «ждала, пока соберутся отряды».
+Причина не в счёте готовности, а в порядке: сборщик v175/v176 отправляет полный
+состав в тот же тик, когда он собран, и волна (раз в 30 тиков) может взять лишь то,
+что случайно стоит у ралли, — два полных отряда одновременно там не стоят никогда.
+
+Ответ владельца (2026-12-28) на вопрос «что делать, когда собран один из N»: **ждёт
+все N отрядов**. v177 (`experiments/rally-177`; в игре не проверялось):
+
+1. **Удержание.** Полный отряд группы под волной не отправляется, а остаётся у
+   ралли (`[PSG_ASSEMBLY] … event=experimental_hold squad=<n> kind=land leader=land
+   mixed=false units=<u> held_squads=K take=N`); его юниты остаются в группе с
+   `wave=<n>`, а группа сразу переходит к следующему отряду очереди. Второй отряд
+   собирается на своих ячейках рядом с первым (удержанные юниты не занимают места
+   собираемого состава в `StageFactoryExit`).
+2. **Выход.** Когда у ралли стоят все `take` отрядов типа лидера — `experimental_
+   wave_plan/issued leaders=… squads=N units=… kind=… mixed=…`, уходят ровно они с
+   эксперименталом одним формационным приказом; недособранный отряд остаётся.
+   До того — `experimental_wave_wait reason=squads_forming held=K/N kind=…
+   squads=<id>:<ready>/<total>` (без собираемых — `squads=none`).
+3. **Тип.** Наземный лидер ↔ наземные отряды, воздушный ↔ воздушные, флот ↔ флот,
+   амфибия → наземные (без них морские). Смешанная волна — только если у игрока нет
+   работающей группы заводов типа лидера (`mixed=true`); иначе отряд чужого типа
+   уходит сам (`experimental_hold_skipped reason=kind kind=<тип отряда>`).
+4. **Отпускание.** `experimental_hold_released squad=<n> reason=wave_off|no_leader
+   units=… kind=… held_squads=K`: выключенная волна — сразу; пропавший лидер —
+   через 150 тиков без подходящего опознанного экспериментала; отряд уходит по
+   обычному маршруту (`route_submitted`). Последний отряд конечного списка не
+   удерживается (`reason=last_squad`).
+5. **Панель.** «У ралли ждут волны отрядов: K из N; собираются: #id ready/total.
+   Волна уйдёт, когда соберутся все.» + при смеси «Смешанная волна: завода под тип
+   «…» нет…»; строка группы — «Волна: ждут K отр.».
+
+Проверки: `tests/test_v177_audit.py` (модель типов, удержание двух отрядов, выход
+волны с `take`, повторная волна, отпускание по `wave_off`/`no_leader`, последний
+отряд, панель), `tests/test_v177_regression.py` (вся цепочка на v177),
+`tests/test_v177_package.py`, `tests/test_v177_render.py`.
+
+## Проверка в игре (ожидаемые строки лога v177)
+
+- после первого полного отряда под волной — `experimental_hold … held_squads=1
+  take=2`, **без** `route_submitted` для него; завод продолжает строить;
+- `experimental_wave_wait reason=squads_forming held=1/2 kind=land …`;
+- после второго — `experimental_hold … held_squads=2`, затем в тот же или
+  следующий тик `experimental_wave_plan` и `experimental_wave_issued … squads=2`;
+- если экспериментал ушёл/погиб: через ~15 с `experimental_hold_released
+  reason=no_leader` и обычный `route_submitted`;
+- ни одного `composition_ready … partial=false` без следующего за ним
+  `experimental_hold` или `route_submitted`.
