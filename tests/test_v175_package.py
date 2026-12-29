@@ -138,7 +138,9 @@ class V175ArchiveTests(unittest.TestCase):
         self.assertIn("if wave.reason=='no_area' then return T('trajectory_wave_no_area') end", ui)
         self.assertIn('L.ru.trajectory_wave_no_area=', text)
         self.assertIn("if hash.STRUCTURE == true then return false end", experimental)
-        self.assertIn('только внутри', readme)
+        self.assertIn("if type(EXPERIMENTAL.Areas)~='function' or zone.placed~=true then return {} end", runtime)
+        self.assertNotIn('ExperimentalAreaAnchors', runtime)
+        self.assertIn('строго внутри вашей зоны', readme)
 
 
 if __name__ == '__main__':

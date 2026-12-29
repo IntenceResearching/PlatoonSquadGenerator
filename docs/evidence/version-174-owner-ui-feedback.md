@@ -254,8 +254,11 @@ Paragon'ы «потерялись». Перечисление — `brain:GetList
 Paragon как «простаивающий» считался лидером: на тике 334 ожидание волны
 называлось `no_squads`, а не `no_experimental`. По той же причине Fatboy id=85
 попал в реестр на 10351 с `in_area=false d=27` — за границей зоны. v175 делает
-область фильтром регистрации (см. таблицу ниже); чит-спавн здесь только способ
-получить экспериментала на 31-й секунде, не причина.
+зону фильтром регистрации (см. таблицу ниже); чит-спавн здесь только способ
+получить экспериментала на 31-й секунде, не причина. На уточняющий вопрос
+«оставить ли без зоны области вокруг ралли / первой точки траектории (радиус
+400)?» владелец ответил: «400? это вся карта, сделай строго в зоне, отмеченной
+игроком» — области по якорям убраны из рантайма целиком.
 
 **Пины `reason=unreadable` ×13.** В FAF собственные вызовы `GetUnitsInRect`
 трактуют `nil` как «юнитов нет» (`lua/ScenarioFramework.lua:345–348, 367–369,
@@ -274,7 +277,7 @@ Paragon как «простаивающий» считался лидером: �
 | (4) | `trajectory_toggle value=true` при `size(state.order)==0` → `trajectory_invalid reason=empty`, текст «Включать нечего: сначала создайте траекторию»; подтверждение после загрузки (§8) теперь даёт и первая `trajectory_create` | `test_v175_audit.TrajectoryModelTests` |
 | (5) | `WaveSquads` берёт только полные отряды (`ready>=total`, те же числа, что `count=N/M` в логе); неполные публикуются как `squads_forming` с счётом в логе и панели; `leaderCount==0` → `experimental_wave_wait reason=no_leader`, волна не уходит; ручной `experimental_wave_issue` берёт неполные отряды, но тоже не без лидера; здания с EXPERIMENTAL не регистрируются | `test_v175_audit.RuntimeTests`, `ExperimentalModelTests` |
 | пины | `pickupTarget`: `nil` → `none`, не `unreadable` (E-44) | `test_v175_audit.RuntimeTests` |
-| Paragon / «скан только в области игрока» | `ScanExperimentals` регистрирует только `inArea==true` (зона, если нарисована; иначе области по ралли/первой точке траектории отрядов); вне области — одна строка `experimental_outside id= bp= idle= d= areas=` на появление; без единой области — `experimental_wave_wait reason=no_area` и текст «Искать негде: нарисуйте зону»; здания с EXPERIMENTAL не регистрируются | `test_v175_audit.RuntimeTests` (`SCAN_SCENE`), `ExperimentalModelTests` |
+| Paragon / «скан строго в зоне игрока» | `ScanExperimentals` регистрирует только `inArea==true`, а область одна — нарисованная зона её собственной формы (`ExperimentalScanAreas`); области v160 вокруг ралли / первой точки траектории (радиус 400) убраны — владелец: «400? это вся карта, сделай строго в зоне, отмеченной игроком»; вне зоны — одна строка `experimental_outside id= bp= idle= d= areas=` на появление; без зоны — `experimental_wave_wait reason=no_area` и текст «Искать негде: нарисуйте зону»; здания с EXPERIMENTAL не регистрируются | `test_v175_audit.RuntimeTests` (`SCAN_SCENE`), `ExperimentalModelTests` |
 
 Не вошло в v175 (остаётся в TODO): контур зоны на `Y=0`, цвет стрелок по типу точки,
 колонка иконок заводов группы, тип точки строковым ключом.

@@ -249,20 +249,35 @@ class RuntimeTests(unittest.TestCase):
           assert(plan==nil and reason=='no_experimental',tostring(reason))
         ''')
 
-    def test_a_squad_rally_is_an_area_only_while_no_zone_is_drawn(self):
+    def test_a_squad_rally_or_trajectory_is_not_an_area(self):
+        # Owner, 2026-12-28: «400? это вся карта, сделай строго в зоне, отмеченной игроком».
         self.runlua(self.SCAN_SCENE + '''
-          rt4.groups={{id=1,army=1,enabled=true,completed=false,sent=false,rally={300,0,300},units={}}}
+          rt4.groups={{id=1,army=1,enabled=true,completed=false,sent=false,rally={300,0,300},units={},
+            trajectoryRoute={points={{300,0,300}}}}}
           logs={}
-          local rows=scan({experimentalAt(1,320,300),experimentalAt(2,2000,2000)})
-          assert(table.getn(rows)==1 and rows[1].id==1,'the rally area did not register the near one')
-          assert(logged('event=experimental_outside id=2')==1)
+          assert(table.getn(rt4:ExperimentalScanAreas())==0,'a rally or a trajectory made an area')
+          local rows=scan({experimentalAt(1,320,300)})
+          assert(table.getn(rows)==0,'an experimental next to a rally was registered without a zone')
+          assert(logged('event=experimental_outside id=1')==1)
+          local plan,reason=rt4:ExperimentalWavePlan()
+          assert(reason=='no_area',tostring(reason))
+          -- The drawn zone is the only area, whatever its size.
           local zone=rt4:ExperimentalZone()
           zone.shape='rectangle'; zone.placed=true
-          zone.minX=900; zone.maxX=1000; zone.minZ=900; zone.maxZ=1000
-          zone.x=950; zone.z=950; zone.radius=50; zone.width=100; zone.height=100
-          scan({experimentalAt(1,320,300),experimentalAt(2,2000,2000)})
-          assert(table.getn(rt4:ExperimentalList())==0,'the drawn zone must replace the rally area')
+          zone.minX=310; zone.maxX=330; zone.minZ=290; zone.maxZ=310
+          zone.x=320; zone.z=300; zone.radius=10; zone.width=20; zone.height=20
+          local areas=rt4:ExperimentalScanAreas()
+          assert(table.getn(areas)==1 and areas[1].source=='zone' and areas[1].radius==10,
+            'the zone area must keep the zone size, not the scan radius')
+          rows=scan({experimentalAt(1,320,300),experimentalAt(2,335,300)})
+          assert(table.getn(rows)==1 and rows[1].id==1,'the zone did not decide: '..table.getn(rows))
         ''')
+
+    def test_the_runtime_has_no_scan_radius_left(self):
+        source = (MOD175 / 'lua/runtime.lua').read_text(encoding='utf-8')
+        for name in ('ExperimentalAreaAnchors', 'ExperimentalScanRadius',
+                     'EXPERIMENTAL_SCAN_FALLBACK_RADIUS', 'scanRadius'):
+            self.assertNotIn(name, source, f'{name} is the v160 area around a rally')
 
     def test_an_experimental_building_inside_the_zone_is_not_registered(self):
         self.runlua(self.SCAN_SCENE + '''

@@ -2276,7 +2276,6 @@ end
 -- number (`EXPERIMENTAL.SCAN_PERIOD_DEFAULT`) and this is the fallback for a model
 -- built before v160.
 local EXPERIMENTAL_SCAN=EXPERIMENTAL.SCAN_PERIOD_DEFAULT or 30
-local EXPERIMENTAL_SCAN_FALLBACK_RADIUS=400
 local EXPERIMENTAL_SCAN_MAX=32
 local EXPERIMENTAL_SCAN_MARGIN=8
 local EXPERIMENTAL_WAVE_INTERVAL=30
@@ -2314,63 +2313,21 @@ function Methods:ExperimentalScanList()
     return nil,'no_brain'
 end
 
--- v160 (TRAJECTORY.md 11.3): the sweep's area is ours -- not SCD's drawn domain and
--- not the whole map. The radius is a parameter of the model, read here so a panel
--- built on an older model still gets a number instead of a nil.
-function Methods:ExperimentalScanRadius()
-    local zone=self:ExperimentalZone()
-    local value=zone.scanRadius
-    local fallback=tonumber(EXPERIMENTAL.SCAN_RADIUS_DEFAULT) or EXPERIMENTAL_SCAN_FALLBACK_RADIUS
-    if type(EXPERIMENTAL.ScanRadius)=='function' then return EXPERIMENTAL.ScanRadius(value) end
-    local radius=tonumber(value) or fallback
-    if radius<1 then return fallback end
-    return radius
-end
-
--- The anchors of the area: the first point of a managed squad's own trajectory, or
--- its rally while it has no route yet. A squad the player sent away is not a reason
--- to sweep a distant corner of the map, and the model sorts the list, so two
--- clients sweep the same areas in the same order.
-function Methods:ExperimentalAreaAnchors()
-    local anchors={}
-    for _,g in ipairs(self.groups or {}) do
-        if g.army==self.army and g.enabled and not g.completed and g.sent~=true then
-            local x,z,source=nil,nil,'rally'
-            local route=g.trajectoryRoute
-            local point=type(route)=='table' and type(route.points)=='table' and route.points[1] or nil
-            if type(point)=='table' then
-                x,z,source=point[1],point[3],'trajectory'
-            elseif type(g.rally)=='table' then
-                x,z,source=g.rally[1],g.rally[3],'rally'
-            end
-            if type(x)=='number' and type(z)=='number' and x==x and z==z then
-                anchors[table.getn(anchors)+1]={x=x,z=z,source=source,group=g.id}
-            end
-        end
-    end
-    return anchors
-end
-
--- The placed zone wins: it is the only shape the player chose himself. Without one
--- the sweep uses the trajectory/rally anchors above.
+-- v175 (owner, 2026-12-28): the sweep is the zone the player drew -- «строго в
+-- зоне, отмеченной игроком» -- and nothing else. v160's areas around a squad's
+-- rally or first trajectory point (radius 400, most of a map) are gone: without a
+-- zone there is nowhere to look, and the panel says so (`no_area`). The zone's own
+-- shape decides -- its rectangle or its circle -- never a circle around its centre.
 function Methods:ExperimentalScanAreas()
     local zone=self:ExperimentalZone()
-    if type(EXPERIMENTAL.Areas)~='function' then return {} end
-    local radius=self:ExperimentalScanRadius()
-    if zone.placed then
-        local areas=EXPERIMENTAL.Areas({{x=zone.x,z=zone.z,source='zone'}},radius)
-        if type(areas)=='table' and areas[1] then
-            areas[1].shape=zone.shape or 'circle'
-            -- A drawn zone is the area itself, not a new circle around its
-            -- centre with the automatic scan radius.  Preserve its rectangle
-            -- bounds and, for legacy shapes, its actual radius.
-            areas[1].radius=zone.radius
-            areas[1].minX=zone.minX; areas[1].maxX=zone.maxX
-            areas[1].minZ=zone.minZ; areas[1].maxZ=zone.maxZ
-        end
-        return areas
-    end
-    return EXPERIMENTAL.Areas(self:ExperimentalAreaAnchors(),radius)
+    if type(EXPERIMENTAL.Areas)~='function' or zone.placed~=true then return {} end
+    local areas=EXPERIMENTAL.Areas({{x=zone.x,z=zone.z,source='zone'}},zone.radius)
+    if type(areas)~='table' or not areas[1] then return {} end
+    areas[1].shape=zone.shape or 'circle'
+    areas[1].radius=zone.radius
+    areas[1].minX=zone.minX; areas[1].maxX=zone.maxX
+    areas[1].minZ=zone.minZ; areas[1].maxZ=zone.maxZ
+    return areas
 end
 
 -- v153: the player's zone. The sim keeps the numbers and a revision, so a stale
@@ -2670,8 +2627,8 @@ function Methods:ExperimentalWavePlan()
     if not plan and reason=='no_squads' and table.getn(forming or {})>0 then
         reason='squads_forming'
     end
-    -- v175: no experimental because there is no area to look in -- no zone and no
-    -- squad with a rally or a trajectory -- is said so, not as "none identified".
+    -- v175: no experimental because there is no zone to look in is said so, not
+    -- as "none identified".
     if not plan and reason=='no_experimental' and table.getn(self:ExperimentalScanAreas())==0 then
         reason='no_area'
     end
@@ -2701,12 +2658,11 @@ function Methods:ScanExperimentals()
     -- SCD's cheap filter first: a rectangle around the shape, before any blueprint
     -- is read. An unplaced zone has no rectangle.
     local bounds=EXPERIMENTAL.Bounds and EXPERIMENTAL.Bounds(zone,EXPERIMENTAL_SCAN_MARGIN) or nil
-    -- v175 (owner, 2026-12-28; TRAJECTORY.md 11 and 11.3): the sweep is the
-    -- player's area and nothing else. The zone when he drew one, otherwise the
-    -- areas around his squads' first trajectory point or rally; with no area at
-    -- all nothing is registered. v160 had kept "identified wherever it stands"
-    -- from v150, and game_28338422 showed where that leads: three cheat-spawned
-    -- Paragons registered at tick 325 with `areas=0`.
+    -- v175 (owner, 2026-12-28; TRAJECTORY.md 11 and 11.3): the sweep is the zone
+    -- the player drew and nothing else; without a zone nothing is registered.
+    -- v160 had kept "identified wherever it stands" from v150, and game_28338422
+    -- showed where that leads: three cheat-spawned Paragons registered at tick
+    -- 325 with `areas=0`, a Fatboy registered 27 outside the zone.
     local areas=self:ExperimentalScanAreas()
     self.experimentals=self.experimentals or {}
     self.experimentalObjects=self.experimentalObjects or {}
