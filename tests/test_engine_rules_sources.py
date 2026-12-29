@@ -92,8 +92,31 @@ class EngineRuleSourcesTests(unittest.TestCase):
             self.assertIn(needle, card)
         row = [line for line in text.splitlines() if line.startswith('| E-46 |')]
         self.assertEqual(len(row), 1)
-        self.assertIn('A-src', row[0], 'E-46: реконструкция движка плюс игровой лог')
+        # game_28342505 (v179) showed the engine's CommandType/Units in the log.
+        self.assertIn('**A**', row[0], 'E-46: реконструкция движка плюс два игровых лога')
+        self.assertIn('game_28342505', row[0])
+        self.assertIn('game_28342505', card)
         self.assertIn('| M-7 |', text, 'правило о порядке объявления локальных констант')
+
+    def test_rule_47_is_tied_to_lua50_the_engine_the_binary_run_the_log_and_the_guard(self):
+        text = RULES.read_text(encoding='utf-8')
+        self.assertIn('| E-47 |', text)
+        card = text.split('### E-47.', 1)
+        self.assertEqual(len(card), 2, 'E-47 должен иметь отдельную карточку')
+        card = card[1].split('### ', 1)[0]
+        for needle in ('game_28342505', 'luaL_setn', 'luaL_getn', 'getsizes', 'lauxlib.c',
+                       'Draiget/scfa-re', 'LuaObjectVm.inl', 'LuaObjectStringLib.inl',
+                       'LuaTableRemove', 'LuaTableLibTests.cpp', 'state.order', 't.groups',
+                       'waveSquads', 'reason=empty', 'tests/fa_lua.py', 'FaLuaRuntime',
+                       'tests/test_v180_audit.py', 'tests/test_v180_regression.py',
+                       'tools/check_fa_table_length.py', 'одна таблица — один механизм'):
+            self.assertIn(needle, card, needle)
+        row = [line for line in text.splitlines() if line.startswith('| E-47 |')]
+        self.assertEqual(len(row), 1)
+        self.assertIn('**A**', row[0], 'E-47: исходники 5.0, реконструкция, стоковый прогон и лог согласны')
+        guard = GUARD.read_text(encoding='utf-8')
+        self.assertIn('def test_no_array_mixes_table_remove_with_growth_by_index', guard)
+        self.assertIn('check_fa_table_length', guard)
 
     def test_research_note_cites_source_lines(self):
         text = re.sub(r'\s+', ' ', RESEARCH.read_text(encoding='utf-8'))

@@ -81,7 +81,8 @@
 | E-43 | Переменные `for` в Lua 5.0 (и в Lua движка) **одни на все итерации**: объявляются до блока тела (`forbody → adjustlocalvars` перед `enterblock`). Замыкание, созданное в теле цикла и вызванное **после** него, видит не «свою» итерацию, а конечное состояние: у `for k,v in ipairs/pairs` — `nil` (`OP_TFORLOOP` пишет в переменные результат последнего вызова итератора), у `for i=1,n` — последнее значение `n` (`OP_FORLOOP` не меняет индекс при выходе). Lua 5.1 (Lupa в тестах) даёт каждой итерации свою переменную, поэтому mock такие обработчики не ловит | `ui.lua:2635` (строки траекторий: `index`=4 у всех четырёх — клик не выбирает вторую траекторию, скрин v172) и `ui.lua:2732` (иконки Move/Attack/Patrol: `definition`); `FAForever/lua-lang` `c331e24` `src/lparser.c:1041–1057`, `src/lvm.c:732–771`, `src/ldo.c:278–293` | запуск `docs/evidence/raw-extract/lua50-for-closures.lua` на стоковой Lua 5.0 (коммит из CI): `nil/nil nil/nil nil/nil`, `3 3 3`; с `local def=definition` в теле — `move/1 attack/2 patrol/3`; разбор — `docs/evidence/version-174-owner-ui-feedback.md` | исходник движка + стоковый прогон + игровой лог `game_28338422` (13/13 `trajectory_point_add` без `waypoint`, `click_failed` нет: в LuaPlus чтение поля у `nil` в обработчике не упало) | **A** |
 | E-44 | `GetUnitsInRect(x0,z0,x1,z1)` на **пустом** прямоугольнике возвращает `nil`, а не `{}`: аннотация `engine/Sim.lua` даёт `Unit[] \| nil`, и все вызовы в `fa` читают `nil` как «юнитов нет» (`if units then … end`). `nil` — ответ, а не отказ; отказ вызова — это ошибка под `pcall` или не-таблица | FAF `engine/Sim.lua:707–711`; `lua/ScenarioFramework.lua:345–348, 367–369, 393–395, 1794–1800, 2317–2318`; `lua/sim/ScenarioUtilities.lua:1992–1993, 2019–2020`; `lua/SimUtils.lua:746–747` | `pickupTarget` (`runtime.lua`, v175): `nil` → `none`, исключение/не-таблица → `unreadable`; `tests/test_v175_audit.py` | `game_28338422`: 13/13 кликов по земле давали `trajectory_pin_unavailable reason=unreadable` (v173/v174 считали `nil` отказом); `game_28335609` — то же | **A-src** (семантика по исходникам `fa` + лог согласуется; прямого замера `{}`-vs-`nil` в игре нет) |
 | E-45 | `ipairs` движка — **одна** C-функция и для старта, и для шага цикла: без второго аргумента возвращает тройку `(ipairs, t, 0)`, а при **любом** втором аргументе (число, таблица — тип не проверяется) работает как шаг и возвращает `(i, t[i])` либо ничего. Поэтому `for … in ipairs(f())`, где `f()` отдаёт несколько значений, передаёт второе значение как «шаг»: `for` получает число или `nil` вместо итератора и падает `loop over expected but got nil` (пустой список) или вызовом числа. Lua 5.1 в тестах лишний аргумент игнорирует и этого не ловит. `ipairs(nil)` — `bad argument #1`; `for … in nil` тоже падает (LuaPlus не прощает) | `runtime.lua:3109` (v175, `ExperimentalSuggest`: `ipairs(self:WaveSquads())`, а `WaveSquads` с v175 возвращает `(list, forming)`); `Draiget/scfa-re` `src/lua/LuaObjectBaseLib.inl` (`luaB_ipairs`), `src/lua/LuaObjectVm.inl` (`kOpTForPrep`: не вызываемое значение → `luaG_typeerror(… "loop over")`); `ThomasMonkman/rts-core-engine` `docs/research/probe-sweep-2026-11/api.md` (L3: `for k,v in nil do` падает) | страж `tools/check_fa_ipairs_arguments.py` (v175 → 5 находок, v176 → 0, самопроверка 19 форм); `tests/test_v176_audit.py`: движковый `ipairs` в harness — v175 падает на той же строке 3109, v176 отдаёт снимок | `game_28340317`: первая `status_failed` на tick 7272 (строка 5566, сразу после `experimental_registered id=83`), далее 45 предупреждений (одно на 100 тиков) и 525 `response=status_unavailable` до конца игры (`PSG-000538`); панель — «Не удалось обновить каталог» | **A-src** (исходники реконструкции движка + игровой лог согласуются; стоковая Lua 5.0 здесь не показатель — её `ipairs` возвращает отдельный итератор) |
-| E-46 | `commandmode.OnCommandIssued(command)` (UI) вызывается движком **только** для приказов, выданных игроком из интерфейса: `UI_OnCommandIssued` строит объект команды и зовёт обработчик из путей `ISSUE_*`/`UserCommandIssue`; сим-приказы (`IssueMove`, `IssueAttack`, автоатака оружия, приказы ИИ) туда не попадают. Объект несёт `CommandType` (строка `UserCommandType`: `'Move'`, `'FormMove'`, `'AggressiveMove'`, `'Attack'`, `'Patrol'`…), `Clear` (`false` при Shift-очереди), `Units` (UserUnit[] самой команды), `Target{Type,Position,EntityId}`, `Blueprint`, `LuaParams`. Поэтому в сим-очереди нельзя отличить клик игрока от приказа движка, а UI-хук — можно; ритм кликов — правило владельца (v179) | `game_28341001` (v177): 227 `control_taken … was=type=10` у авиагруппы 6 без единого `order_hint_submit` рядом (интервалы 0/9 тиков), владелец ганшипам не приказывал; 80 `was=type=35` в тике 13299 ровно после одного `order_hint_submit ids=64` | `Draiget/scfa-re` `src/moho/sim/CWldSessionCommands.cpp` (`UI_OnCommandIssued` ~2477, `BuildUserScriptCommandObject` ~2327, вызовы из `ISSUE_*` ~1034/1135/2088), `src/moho/sim/UserCommandIssue.cpp` ~641/816/830/902; FAF `lua/ui/game/commandmode.lua` (`OnCommandIssued`, `UserCommandType`); v179: `tests/test_v179_audit.py` (хинт несёт `Units/CommandType/Clear/tick`; жест на harness) | 1/1 лог + реконструкция движка | **A-src** (игровое подтверждение полей `CommandType`/`Units` в логе — после первой партии на v179: `order_hint_submit … kind=`) |
+| E-46 | `commandmode.OnCommandIssued(command)` (UI) вызывается движком **только** для приказов, выданных игроком из интерфейса: `UI_OnCommandIssued` строит объект команды и зовёт обработчик из путей `ISSUE_*`/`UserCommandIssue`; сим-приказы (`IssueMove`, `IssueAttack`, автоатака оружия, приказы ИИ) туда не попадают. Объект несёт `CommandType` (строка `UserCommandType`: `'Move'`, `'FormMove'`, `'AggressiveMove'`, `'Attack'`, `'Patrol'`…), `Clear` (`false` при Shift-очереди), `Units` (UserUnit[] самой команды), `Target{Type,Position,EntityId}`, `Blueprint`, `LuaParams`. Поэтому в сим-очереди нельзя отличить клик игрока от приказа движка, а UI-хук — можно; ритм кликов — правило владельца (v179) | `game_28341001` (v177): 227 `control_taken … was=type=10` у авиагруппы 6 без единого `order_hint_submit` рядом (интервалы 0/9 тиков), владелец ганшипам не приказывал; 80 `was=type=35` в тике 13299 ровно после одного `order_hint_submit ids=64` | `Draiget/scfa-re` `src/moho/sim/CWldSessionCommands.cpp` (`UI_OnCommandIssued` ~2477, `BuildUserScriptCommandObject` ~2327, вызовы из `ISSUE_*` ~1034/1135/2088), `src/moho/sim/UserCommandIssue.cpp` ~641/816/830/902; FAF `lua/ui/game/commandmode.lua` (`OnCommandIssued`, `UserCommandType`); v179: `tests/test_v179_audit.py` (хинт несёт `Units/CommandType/Clear/tick`; жест на harness) | 2/2 лога + реконструкция движка | **A** (поля `CommandType`/`Units` подтверждены в `game_28342505`: 633 `order_hint_submit … kind=Move/Patrol/Guard/BuildMobile/…`, 10 `player_order`) |
+| E-47 | `table.getn` движка — это `luaL_getn` Lua 5.0: сначала поле `n`, потом **weak-таблица размеров** реестра, и только потом счёт до первого `nil`. `table.insert`, `table.remove` и `table.setn` записывают длину в эту таблицу (`luaL_setn`), и с этого момента прямое `t[table.getn(t)+1]=v` её **не двигает**: новый слот невидим для `getn`, `ipairs`, `table.concat`, `table.sort`, а следующее такое присваивание пишет в тот же слот. Lua 5.1 (Lupa в тестах) считает границу и ничего такого не показывает. `table.sort` длину не записывает | `trajectory.lua:634` (v141…v179, `trajectory_delete`: `table.remove(state.order, …)`, потом `state.order[size+1]=id` в `trajectory_create` — список пуст, тумблер отвечает `empty`), `trajectory.lua:731` (`t.groups` после снятия группы), `runtime.lua:7527` (окно кликов v179 замерзает после четвёртого клика), `runtime.lua:5189` (`g.waveSquads` после одного освобождения). Lua 5.0 `lauxlib.c:266–310` (`luaL_setn`/`luaL_getn`, `getsizes`), `ltablib.c` (`tinsert`/`tremove` зовут `luaL_setn`); `Draiget/scfa-re` `src/lua/LuaObjectVm.inl:95–175` (те же три источника длины), `src/lua/LuaObjectStringLib.inl:1177–1238` (`LuaTableInsert`, `LuaTableRemove`), `src/lua/LuaObjectTableMathLib.inl:198–199`, `tests/lua/LuaTableLibTests.cpp:3–5` | стоковая Lua 5.0 (`tests/test_v180_audit.py: StockLua50Tests`): v179 → `listed 0`, `toggle trajectory_invalid:empty`, `assigned false`; v180 → `listed 4`, `assigned true`; shim `tests/fa_lua.py` (`FaLuaRuntime`) совпадает с бинарником на 12 пробах и на обоих overlay; цепочка регрессии v180 (`tests/test_v180_regression.py`) идёт под shim; страж `tools/check_fa_table_length.py` (v179 → 4 таблицы, v180 → 0, самопроверка 13 форм) в `tests/test_lua50_compatibility.py` и `tests/test_v180_package.py` | `game_28342505` (v179): `trajectory_delete id=1` на строке 9016, затем четыре `trajectory_create` → `trajectory_ok` (9091/9240/9459/9618) и два `trajectory_toggle` → `trajectory_invalid reason=empty` (9399/9415), `tracks=0`; владелец: «траектория пропала» | **A** (исходники 5.0 + реконструкция движка + стоковый прогон + игровой лог) |
 
 ## 2. Карточки: как применять
 
@@ -461,9 +462,71 @@ from February 2024**. This is not to be confused with Lua++». `AGENTS.md:27`:
 - **Применять:** признак «это игрок» берётся из UI-хука, а не из сим-очереди. v179
   передаёт в хинте `ids` самой команды (`command.Units`, до 256), `kind=CommandType`,
   `clear`, `tick`, и сим считает клики Move/FormMove по юниту: три за 15 тиков — приказ
-  игрока (правило владельца), одиночная чужая очередь — движок. В игре поля
-  `CommandType`/`Units` ещё не наблюдались: первая партия на v179 должна показать
-  `order_hint_submit … kind=Move`; `kind=nil` означает, что движок объект не заполнил.
+  игрока (правило владельца), одиночная чужая очередь — движок. Игровое подтверждение —
+  `game_28342505` (v179): 633 `order_hint_submit … kind=` с полями движка (`Move` 87,
+  `BuildMobile` 64, `None` 61, `Guard` 36, `AggressiveMove` 30, `Patrol` 26, `Repair`,
+  `Stop`, `Nuke`, `BuildFactory`, `Attack` 13, `Upgrade`, `FormAggressiveMove` 9,
+  `Reclaim`, `Script`, `DestroySelf`; `ids=1…12`), 10 `player_order … clicks=3 window=15
+  kind=Move`, 33 `player_click`; `kind=nil` (движок объект не заполнил) не встретился ни
+  разу. Автоатака движка по-прежнему видна как `control_taken … was=type=10 … clicks=0`
+  (131 строка, все у army=1); один attack-move игрока army=8 по 74 удержанным юнитам —
+  `was=type=35 … clicks=0` ×74 в тике 29047 (по правилу v179 attack-move в жест не
+  входит; вопрос владельцу — `TODO.md`, v180).
+
+### E-47. `table.getn` движка помнит длину, записанную `table.insert`/`table.remove`: рост по индексу после них невидим
+
+- **Замечено:** `game_28342505` (v179, первая партия владельца на v179). Army=1:
+  `trajectory_delete id=1` (строка 9016), затем четыре `trajectory_create`, и на каждый
+  — `trajectory_ok` (9091, 9240, 9459, 9618); два `trajectory_toggle value=true` —
+  `trajectory_invalid reason=empty` (9399, 9415); в снимке `tracks=0`. Владелец: «список
+  пуст, хотя уведомления отвечали "создано"; траектория пропала». У army=8 траектория
+  «вроде работала, но нестабильно» — назначение группы после снятия другой невидимо
+  для `Assigned`, группа идёт своим маршрутом.
+- **Почему:** в Lua 5.0 (и в LuaPlus движка) `table.getn(t)` — `luaL_getn`: поле `n`,
+  иначе weak-таблица размеров из реестра (`getsizes`), иначе счёт до первого `nil`.
+  `table.insert`/`table.remove`/`table.setn` вызывают `luaL_setn`, которая **записывает**
+  длину в эту таблицу. После одного `table.remove(state.order, i)` длина `state.order`
+  зафиксирована как `N-1`; `state.order[size(state.order)+1]=id` пишет в слот `N`, но
+  `getn` по-прежнему отвечает `N-1`, `Snapshot` обходит `1..N-1`, тумблер видит пустой
+  список, а следующий `create` пишет **в тот же** слот `N`. Та же пара «библиотека +
+  индекс» на одной таблице: `t.groups` (unassign через `table.remove`, assign по индексу),
+  окно кликов v179 (`clicks[size+1]=at`, потом `table.remove(clicks,1)` — после четвёртого
+  клика окно замерзает на первых трёх, жест «3 за 15 тиков» не распознаётся),
+  `g.waveSquads` (рост по индексу, освобождение через `table.remove` — после одного
+  `no_leader`/`wave_off` следующий удержанный отряд не считается и не освобождается).
+  `table.sort` длину **не** записывает, `table.concat`/`ipairs`/`unpack` читают `getn`.
+  Источники: Lua 5.0 `lauxlib.c:266–310` (`luaL_setn`, `luaL_getn`, `getsizes`),
+  `ltablib.c` (`tinsert`, `tremove`); реконструкция движка `Draiget/scfa-re`
+  `src/lua/LuaObjectVm.inl:95–175` (`luaL_setn`/`luaL_getn` с теми же тремя источниками),
+  `src/lua/LuaObjectStringLib.inl:1177–1238` (`LuaTableInsert`: `luaL_getn` →
+  `luaL_setn(n+1)`; `LuaTableRemove`: `luaL_getn` → `luaL_setn(n-1)` → сдвиг → `t[n]=nil`),
+  `src/lua/LuaObjectTableMathLib.inl:198–199` (регистрация `insert`/`remove`),
+  `tests/lua/LuaTableLibTests.cpp:3–5` («Lengths follow 5.0's luaL_getn: the `n` field,
+  then the weak sizes table, then a count from 1 up to the first nil»).
+- **Почему тесты не поймали:** Lua 5.1 (Lupa) считает границу массива каждый раз
+  (`lua_objlen`), weak-таблицы размеров у неё нет. Код v141…v179 проходил все 527 тестов
+  цепочки и на стоковой 5.0 падал на первой же последовательности «удалить → создать».
+- **Проверено:** стоковая Lua 5.0 (сборка из `lua/lua` v5.0, `LUA50=/tmp/lua50/lua`) —
+  `tests/test_v180_audit.py: StockLua50Tests`: v179 отвечает `listed 0`,
+  `toggle trajectory_invalid:empty`, `assigned false`; v180 — `listed 4`, `assigned true`.
+  Shim `tests/fa_lua.py` (`FA_TABLE_LENGTH_SHIM`, `FaLuaRuntime`) повторяет 5.0 в Lupa и
+  совпадает с бинарником на 12 пробах (`remove+assign 0 2`, `again 0 3 nil`, `sort 2 1 3 0`,
+  `concat a`…) и на обоих overlay; цепочка регрессии v180 (`tests/test_v180_regression.py`,
+  529 тестов) идёт целиком под shim (`engine_length_semantics()`), и отдельный тест
+  проверяет, что ни один модуль цепочки не остался на простом `LuaRuntime`. Страж
+  `tools/check_fa_table_length.py` (токенизатор `check_lua50_for_closures`, области
+  видимости локалей, `--self-test` — 13 форм): v179 → 4 таблицы (`runtime.lua:5131`
+  `g.waveSquads`, `runtime.lua:7526` `clicks`, `trajectory.lua:187` `state.order`,
+  `trajectory.lua:719` `t.groups`), v180 → 0, `mods/current` (v82) → 0; входит в
+  `tests/test_lua50_compatibility.py` (новейший overlay) и `tests/test_v180_package.py`
+  (каждый `.lua` архива).
+- **Применять:** **одна таблица — один механизм.** Либо только `table.insert`/
+  `table.remove` (тогда и рост — через `table.insert`), либо только присваивание по индексу
+  и **пересборка** вместо удаления (`local kept={} … kept[size(kept)+1]=x … list=kept`).
+  Удаление из середины списка, который растёт по индексу, — только пересборкой
+  (`Without()` в `trajectory.lua`). `t[size(t)]=nil` после `table.remove` тоже не двигает
+  записанную длину — не смешивать. `table.sort` безопасен в любой схеме. Новые места
+  ловит страж; при разборе логов v180+ «создано, но списка нет» больше не должно быть.
 
 ### E-19/E-20. Цена диагностики
 - лог без бюджета — источник лага (41 МБ, 94154 ошибки);

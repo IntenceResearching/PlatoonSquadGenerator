@@ -286,6 +286,30 @@ class Lua50CompatibilityTests(unittest.TestCase):
                          [('runtime.lua', 3109), ('runtime.lua', 3241), ('runtime.lua', 3335),
                           ('runtime.lua', 7934), ('ui.lua', 2679)])
 
+    def test_no_array_mixes_table_remove_with_growth_by_index(self):
+        # ENGINE-RULES E-47: the game's `table.getn` is Lua 5.0's `luaL_getn`.
+        # Once `table.insert`/`table.remove`/`table.setn` recorded a length in
+        # the weak sizes table, a direct `t[table.getn(t)+1]=v` no longer moves
+        # it -- the new slot is invisible to every `getn` reader. Lua 5.1 in the
+        # harness counts the border, so only a static scan (or the shim in
+        # tests/fa_lua.py) sees it. v141..v179 deleted a trajectory with
+        # table.remove and created the next one by index: after one deletion
+        # the list stayed empty (game_28342505).
+        scanner = table_length_scanner()
+        findings = scanner.scan_path(shipping_source() / 'lua')
+        offenders = ['%s:%d: %s' % (label(Path(file)), line, detail)
+                     for file, line, detail in findings]
+        self.assertEqual(offenders, [], 'one array, one mechanism: rebuild instead of table.remove, or table.insert everywhere (E-47)')
+
+    def test_the_table_length_scanner_sees_the_v179_arrays_so_the_guard_is_not_vacuous(self):
+        scanner = table_length_scanner()
+        self.assertEqual(scanner.self_test(), [])
+        shipped_v179 = ROOT / 'experiments/rally-179/PlatoonSquadGenerator/lua'
+        findings = scanner.scan_path(shipped_v179)
+        self.assertEqual(sorted((Path(file).name, line) for file, line, _ in findings),
+                         [('runtime.lua', 5131), ('runtime.lua', 7526),
+                          ('trajectory.lua', 187), ('trajectory.lua', 719)])
+
 
 def closure_scanner():
     import sys
@@ -304,6 +328,15 @@ def ipairs_scanner():
     if tools not in sys.path:
         sys.path.insert(0, tools)
     import check_fa_ipairs_arguments as scanner
+    return scanner
+
+
+def table_length_scanner():
+    import sys
+    tools = str(ROOT / 'tools')
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import check_fa_table_length as scanner
     return scanner
 
 
