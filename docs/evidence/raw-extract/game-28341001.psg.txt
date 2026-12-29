@@ -1,0 +1,89 @@
+# game_238023_28341001.log — строки [PSG_*] по волне «Ударного отряда», удержанию, производству групп 1 и 2 и потерям у ралли
+# Формат: <номер строки в исходном логе>: <строка без изменений>. Отобраны строки с
+# experimental_ (кроме experimental_outside и повторов experimental_wave_wait с тем же held=K/N — оставлены первая и последняя каждого значения),
+# experimental_hold*, production_request/production status групп 1 и 2 между удержанием и волной (первая и последняя waiting_squad),
+# member_dropped групп 1 и 2 с тика 4713 по 7233, grid_layout всех групп, ui_init/ready version, Run time.
+# SHA-256 исходного лога: c9186dc79f4d4b58ca8e1e8254722d0808d79908ca860799da0dabd3d8628eaf (22 422 строки).
+2283:info: [PSG_PERF] ui_init win=1 version=177 clock=true
+2285:info: [PSG_PLAYTEST_UI] ready version=177
+2436:info: [PSG_PLAYTEST] bridge=ready version=1
+3847:info: [PSG_PLAYTEST] event=experimental_zone action=experimental_zone_draw shape=rectangle x=779.58142089844 z=280.16754150391 radius=23.397888183594 placed=true take=2 wave=true formation=AttackFormation mark=nil revision=1
+4349:info: [PSG_PLAYTEST] event=experimental_zone action=experimental_take shape=rectangle x=779.58142089844 z=280.16754150391 radius=23.397888183594 placed=true take=3 wave=true formation=AttackFormation mark=nil revision=2
+4394:info: [PSG_PLAYTEST] event=experimental_zone action=experimental_take shape=rectangle x=779.58142089844 z=280.16754150391 radius=23.397888183594 placed=true take=4 wave=true formation=AttackFormation mark=nil revision=3
+4406:info: [PSG_PLAYTEST] event=experimental_zone action=experimental_take shape=rectangle x=779.58142089844 z=280.16754150391 radius=23.397888183594 placed=true take=5 wave=true formation=AttackFormation mark=nil revision=4
+4407:info: [PSG_ASSEMBLY] tick=2460 event=experimental_candidate id=225 bp=uel0401 idle=false queue=busy in_area=true source=zone d=21 areas=1
+4408:info: [PSG_ASSEMBLY] tick=2460 event=experimental_candidate id=228 bp=uel0401 idle=false queue=busy in_area=true source=zone d=23 areas=1
+4409:info: [PSG_PLAYTEST] event=experimental_registered id=225 bp=uel0401 since=2460 source=brain
+4410:info: [PSG_PLAYTEST] event=experimental_registered id=228 bp=uel0401 since=2460 source=brain
+5686:info: [PSG_ASSEMBLY] tick=3165 army=1 runtime=1 group=6 revision=4 batch=1 event=experimental_hold_skipped reason=kind kind=air
+6641:info: [PSG_ASSEMBLY] tick=3597 army=1 runtime=1 group=2 revision=3 batch=1 event=experimental_hold squad=1 kind=land leader=amph mixed=false units=20 held_squads=1 take=5
+7793:info: [PSG_ASSEMBLY] tick=4155 army=1 runtime=1 group=7 revision=4 batch=1 event=experimental_hold_skipped reason=kind kind=air
+8415:info: [PSG_ASSEMBLY] tick=4461 army=1 runtime=1 group=5 revision=4 batch=1 event=experimental_hold_skipped reason=kind kind=air
+8651:info: [PSG_ASSEMBLY] tick=4560 army=1 runtime=1 group=2 revision=3 batch=1 event=experimental_hold squad=2 kind=land leader=amph mixed=false units=20 held_squads=2 take=5
+8945:info: [PSG_ASSEMBLY] tick=4713 army=1 runtime=1 group=1 revision=3 batch=1 event=experimental_hold squad=3 kind=land leader=amph mixed=false units=20 held_squads=1 take=5
+9928:info: [PSG_ASSEMBLY] tick=5280 army=1 runtime=1 group=1 revision=3 batch=1 event=experimental_hold squad=4 kind=land leader=amph mixed=false units=20 held_squads=2 take=5
+12812:info: [PSG_PLAYTEST] event=experimental_zone action=experimental_take shape=rectangle x=779.58142089844 z=280.16754150391 radius=23.397888183594 placed=true take=4 wave=true formation=AttackFormation mark=nil revision=5
+12814:info: [PSG_ASSEMBLY] tick=7233 event=experimental_wave_plan leaders=2 squads=4 units=67 steps=6 formation=AttackFormation kind=amph mixed=false
+12815:info: [PSG_ASSEMBLY] tick=7233 event=experimental_wave_issued leaders=2 squads=4 units=67 steps=6 formation=AttackFormation kind=amph mixed=false
+13228:info: [PSG_PLAYTEST] event=experimental_lost id=228 bp=uel0401 since=2460
+14005:info: [PSG_PLAYTEST] event=experimental_lost id=225 bp=uel0401 since=2460
+14065:info: [PSG_ASSEMBLY] tick=7683 army=1 runtime=1 group=6 revision=4 batch=5 event=experimental_hold_skipped reason=no_experimental kind=air
+14424:info: [PSG_ASSEMBLY] tick=7917 army=1 runtime=1 group=1 revision=3 batch=3 event=experimental_hold_skipped reason=no_experimental kind=land
+14486:info: [PSG_ASSEMBLY] tick=7953 army=1 runtime=1 group=7 revision=4 batch=4 event=experimental_hold_skipped reason=no_experimental kind=air
+14622:info: [PSG_ASSEMBLY] tick=8043 army=1 runtime=1 group=2 revision=3 batch=3 event=experimental_hold_skipped reason=no_experimental kind=land
+16031:info: [PSG_ASSEMBLY] tick=8853 army=1 runtime=1 group=5 revision=4 batch=4 event=experimental_hold_skipped reason=no_experimental kind=air
+21821:info: [PSG_ASSEMBLY] tick=13803 event=experimental_candidate id=228 bp=uel0401 idle=false queue=busy in_area=true source=zone d=14 areas=1
+21822:info: [PSG_PLAYTEST] event=experimental_registered id=228 bp=uel0401 since=13803 source=brain
+21906:info: [PSG_ASSEMBLY] tick=13911 event=experimental_candidate id=225 bp=uel0401 idle=false queue=busy in_area=true source=zone d=23 areas=1
+21907:info: [PSG_PLAYTEST] event=experimental_registered id=225 bp=uel0401 since=13911 source=brain
+22015:info: [PSG_ASSEMBLY] tick=14055 army=1 runtime=1 group=5 revision=4 batch=8 event=experimental_hold_skipped reason=kind kind=air
+2619:info: [PSG_ASSEMBLY] tick=510 event=experimental_wave_wait reason=no_area
+4431:info: [PSG_ASSEMBLY] tick=2463 event=experimental_wave_wait reason=squads_forming held=0/5 kind=amph squads=1:1/20,2:4/20,3:7/20,4:2/20,5:2/20,6:7/20,7:2/30
+6574:info: [PSG_ASSEMBLY] tick=3579 event=experimental_wave_wait reason=squads_forming held=0/5 kind=amph squads=1:1/20,2:19/20,3:17/20,4:7/20,5:12/20,6:4/20,7:16/30
+6657:info: [PSG_ASSEMBLY] tick=3606 event=experimental_wave_wait reason=squads_forming held=1/5 kind=amph squads=1:1/20,3:17/20,4:7/20,5:13/20,6:1/20,7:16/30
+8602:info: [PSG_ASSEMBLY] tick=4542 event=experimental_wave_wait reason=squads_forming held=1/5 kind=amph squads=1:14/20,2:16/20,6:2/10,7:8/20
+8663:info: [PSG_ASSEMBLY] tick=4569 event=experimental_wave_wait reason=squads_forming held=2/5 kind=amph squads=1:14/20,6:2/10,7:10/20
+8937:info: [PSG_ASSEMBLY] tick=4713 event=experimental_wave_wait reason=squads_forming held=2/5 kind=amph squads=1:18/20,6:4/10,7:18/20
+8949:info: [PSG_ASSEMBLY] tick=4722 event=experimental_wave_wait reason=squads_forming held=3/5 kind=amph squads=6:4/10,7:18/20
+9890:info: [PSG_ASSEMBLY] tick=5262 event=experimental_wave_wait reason=squads_forming held=3/5 kind=amph squads=1:19/20,5:7/10,6:9/10,7:13/20
+9953:info: [PSG_ASSEMBLY] tick=5289 event=experimental_wave_wait reason=squads_forming held=4/5 kind=amph squads=5:7/10,7:14/20
+12709:info: [PSG_ASSEMBLY] tick=7197 event=experimental_wave_wait reason=squads_forming held=4/5 kind=amph squads=1:3/20,5:13/20,6:12/20,7:23/30
+12912:info: [PSG_ASSEMBLY] tick=7269 event=experimental_wave_wait reason=squads_forming held=0/4 kind=amph squads=1:3/20,5:15/20,6:9/20,7:26/30
+14023:info: [PSG_ASSEMBLY] tick=7665 event=experimental_wave_wait reason=no_experimental
+22173:info: [PSG_ASSEMBLY] tick=14217 event=experimental_wave_wait reason=squads_forming held=0/4 kind=amph squads=6:5/10,7:16/30
+2889:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=delk002 count=10 plan=1 repeat=1
+2935:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=delk002 count=20 plan=1 repeat=1
+5479:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=uel0201 count=10 plan=1 repeat=1
+6741:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=uel0202 count=20 plan=2 repeat=1
+8117:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=delk002 count=9 plan=1 repeat=1
+8979:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=uel0103 count=20 plan=2 repeat=1
+11821:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=delk002 count=2 plan=1 repeat=1
+12010:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=delk002 count=1 plan=1 repeat=1
+12834:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=delk002 count=17 plan=1 repeat=1
+12837:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=delk002 count=10 plan=1 repeat=1
+14012:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=uel0201 count=10 plan=1 repeat=1
+14435:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=uel0103 count=20 plan=2 repeat=1
+14634:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=uel0202 count=20 plan=2 repeat=1
+15372:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=delk002 count=20 plan=1 repeat=1
+15637:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=delk002 count=10 plan=1 repeat=1
+16250:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=uel0201 count=10 plan=1 repeat=1
+16821:info: [PSG_PLAYTEST] group=2 event=production_request blueprint=uel0202 count=20 plan=2 repeat=1
+16899:info: [PSG_PLAYTEST] group=1 event=production_request blueprint=uel0103 count=20 plan=2 repeat=1
+6708:info: [PSG_PLAYTEST] group=2 production status=waiting_squad blocked=nil issued={} handleless={} waiting=false sent=0 planRepeat=1
+22155:info: [PSG_PLAYTEST] group=2 production status=waiting_squad blocked=nil issued={} handleless={} waiting=false sent=5 planRepeat=1
+10036:info: [PSG_PLAYTEST] group=1 production status=waiting_squad blocked=nil issued={} handleless={} waiting=false sent=0 planRepeat=1
+22135:info: [PSG_PLAYTEST] group=1 production status=waiting_squad blocked=nil issued={} handleless={} waiting=false sent=5 planRepeat=1
+11411:info: [PSG_ASSEMBLY] tick=6423 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=3 units=<dead>,<dead>,<dead>
+11538:info: [PSG_ASSEMBLY] tick=6522 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=2 units=<dead>,<dead>
+11582:info: [PSG_ASSEMBLY] tick=6549 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=3 units=<dead>,<dead>,<dead>
+11657:info: [PSG_ASSEMBLY] tick=6621 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=2 units=<dead>,<dead>
+11816:info: [PSG_ASSEMBLY] tick=6720 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=3 units=<dead>,<dead>,<dead>
+11886:info: [PSG_ASSEMBLY] tick=6756 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=1 units=<dead>
+11937:info: [PSG_ASSEMBLY] tick=6783 army=1 runtime=1 group=1 revision=3 batch=1 event=member_dropped reason=keep_pass count=1 units=<dead>
+3089:info: [PSG_ASSEMBLY] tick=1662 army=1 runtime=1 group=3 revision=3 batch=1 event=grid_layout x=777.80865478516 z=315.72985839844 surface=5x4@3.0 slots=20 outside=0 no_cell=0 structures=56
+3138:info: [PSG_ASSEMBLY] tick=1716 army=1 runtime=1 group=2 revision=3 batch=1 event=grid_layout x=767.47674560547 z=325.9951171875 surface=5x4@3.0 slots=20 outside=2 no_cell=0 structures=40
+3209:info: [PSG_ASSEMBLY] tick=1761 army=1 runtime=1 group=1 revision=3 batch=1 event=grid_layout x=752.44946289063 z=340.97445678711 surface=5x4@3.0 slots=20 outside=0 no_cell=0 structures=15
+3396:info: [PSG_ASSEMBLY] tick=1941 army=1 runtime=1 group=6 revision=4 batch=1 event=grid_layout x=792.96130371094 z=322.22137451172 air=5x4@5.0 slots=20 outside=2 no_cell=0 structures=56
+3496:info: [PSG_ASSEMBLY] tick=2031 army=1 runtime=1 group=5 revision=4 batch=1 event=grid_layout x=792.87390136719 z=322.47064208984 air=5x4@4.0 slots=20 outside=20 no_cell=0 structures=56
+3629:info: [PSG_ASSEMBLY] tick=2103 army=1 runtime=1 group=4 revision=3 batch=1 event=grid_layout x=780.47821044922 z=295.84271240234 surface=5x4@3.0 slots=20 outside=0 no_cell=0 structures=81
+3785:info: [PSG_ASSEMBLY] tick=2193 army=1 runtime=1 group=7 revision=4 batch=1 event=grid_layout x=793.55548095703 z=323.13949584961 air=6x5@5.0 slots=30 outside=30 no_cell=0 structures=88
