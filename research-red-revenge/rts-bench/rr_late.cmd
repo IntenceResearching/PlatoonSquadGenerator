@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title RR LATE TEST v5 - rts-core-engine 0.5.8, vanilla map, no mods
+title RR LATE TEST v6 - rts-core-engine 0.5.8, vanilla map, no mods
 cd /d "%~dp0"
 
 rem =====================================================================
@@ -9,12 +9,12 @@ rem that contains rts-core-engine.exe. On every run it regenerates
 rem rr_rig.lua next to itself (base64 embedded below), so no stale rig
 rem can ever be used. Rig source: research-red-revenge/rts-bench/rr_rig.lua
 rem
-rem Vanilla vault Red Revenge, Hard, headless, no mods. The rig keeps the
-rem idle player alive, loads the mission phase functions via dofile,
-rem forces MissionNumber and calls Part2start -> Part3start ->
-rem Part4start, because NIS cinematics park forever headless and the
-rem mission would otherwise never leave Part 1.
-rem 20000 ticks total, backend almost all of it Part 4.
+rem Vanilla vault Red Revenge, Hard, headless, no mods. Per the engine
+rem 0.5.8 sources: --script runs in shared globals after BeginSession,
+rem but the mission script itself runs inside ScenarioInfo.Env, so the
+rem rig takes Part2start -> Part3start -> Part4start from there, forces
+rem MissionNumber on the shared ScenarioInfo, and the intros spawn
+rem their bases before any cinematic wait. 20000 ticks, backend Part 4.
 rem =====================================================================
 
 set TICKS=20000
@@ -25,8 +25,8 @@ set B64=%~dp0rr_rig.b64
 set MAP=/maps/faf_coop_operation_red_revenge.v0002/faf_coop_operation_red_revenge_scenario.lua
 
 echo ============================================================
-echo *** RR LATE TEST v5 - build 2026-12-29 ***
-echo If rr_run.log says v4 or v3 started, an OLD cmd copy was launched.
+echo *** RR LATE TEST v6 - build 2026-12-29 ***
+echo If rr_run.log says v5, v4 or v3 started, an OLD cmd was launched.
 echo This .cmd folder: %~dp0
 echo ============================================================
 echo.
@@ -40,7 +40,7 @@ if not defined EXE (
     echo ERROR: rts-core-engine.exe NOT FOUND.
     echo Searched: %~dp0 and all its subfolders.
     echo.
-    echo Fix: copy THIS rr_late_v5.cmd INTO the folder that contains
+    echo Fix: copy THIS rr_late_v6.cmd INTO the folder that contains
     echo rts-core-engine.exe, then run it again from there.
     echo.
     pause
@@ -49,71 +49,73 @@ if not defined EXE (
 echo Engine exe found: %EXE%
 
 rem --- regenerate rr_rig.lua from embedded base64: pure base64 lines only
->"%B64%" echo LS0gcnJfcmlnLmx1YSB2NTogZmFzdC1mb3J3YXJkIHJpZyBmb3IgdGhlIFJlZCBSZXZlbmdlIGxhdGUtbWlzc2lvbiBsb2FkIHRlc3QuCi0tIExvYWRlZCBi
->>"%B64%" echo eSB0aGUgZW5naW5lIHZpYSAtLXNjcmlwdCAoc2ltLCBhZnRlciBCZWdpblNlc3Npb24pLgotLQotLSBGaW5kaW5ncyBmcm9tIHRoZSAyMDI2LTEyLTI5IHJ1
->>"%B64%" echo bnMgb24gcnRzLWNvcmUtZW5naW5lIDAuNS44IGhlYWRsZXNzOgotLSAgICogSW50cm9QMSBwYXJrcyBpbnNpZGUgQ2luZW1hdGljcy5FbnRlck5JU01vZGUo
->>"%B64%" echo KTogaGVhZGxlc3MgaGFzIG5vIFVJCi0tICAgICB0byByZWxlYXNlIHRoZSBOSVMsIHNvIE1pc3Npb25QMS9vYmplY3RpdmVzIGFyZSBuZXZlciBjcmVhdGVk
->>"%B64%" echo IGFuZAotLSAgICAgdGhlIG1pc3Npb24gbmV2ZXIgbGVhdmVzIFBhcnQgMSBvbiBpdHMgb3duLgotLSAgICogUmVhZGluZyBhIG1pc3NpbmcgZ2xvYmFsICh0
->>"%B64%" echo eXBlKFBhcnQyc3RhcnQpKSByYWlzZXMgImFjY2VzcyB0bwotLSAgICAgbm9uZXhpc3RlbnQgZ2xvYmFsIHZhcmlhYmxlIiBpbiB0aGlzIGVuZ2luZSAoc3Ry
->>"%B64%" echo aWN0IF9HIG1ldGF0YWJsZSwKLS0gICAgIC9sdWEvc3lzdGVtL2NvbmZpZy5sdWE6NTgpLiBQcm9iZSB3aXRoIHJhd2dldCBvbmx5LgotLSAgICogTWlzc2lv
->>"%B64%" echo bi1zY3JpcHQgZ2xvYmFscyBhcmUgbm90IGluIHRoZSByaWcgZW52LCBhbmQgcmlnIGVudiBoYXMgaXRzCi0tICAgICBvd24gcHJlLXNlc3Npb24gU2NlbmFy
->>"%B64%" echo aW9JbmZvOiBhdCBjaHVuayBsb2FkIHJhd2dldChfRywnU2NlbmFyaW9JbmZvJykKLS0gICAgIHJldHVybnMgYSBzdGFsZSB0YWJsZSB3aG9zZSBNaXNzaW9u
->>"%B64%" echo TnVtYmVyIHN0YXlzIG5pbCBmb3JldmVyLCB3aGlsZQotLSAgICAgdGhlIHJlYWwgU2NlbmFyaW9JbmZvIChNaXNzaW9uTnVtYmVyIHNldCBieSBPblBvcHVs
->>"%B64%" echo YXRlKSBpcyBzd2FwcGVkCi0tICAgICBpbnRvIF9HIGxhdGVyLiB2NCBjYWNoZWQgdGhlIHN0YWxlIHRhYmxlLCBzbyBldmVyeSBpbnRybyBndWFyZAotLSAg
->>"%B64%" echo ICAgKE1pc3Npb25OdW1iZXIgfj0gZXhwZWN0ZWQpIGZhaWxlZCBhbmQgaW50cm9zIHJldHVybmVkIGluc3RhbnRseToKLS0gICAgIGNhbGxzIG9rPXRydWUs
->>"%B64%" echo IHplcm8gYmFzZXMgc3Bhd25lZCAocnVuLTcgZW50aXR5IGN1cnZlID0gUGFydCAxKS4KLS0gICAqIGltcG9ydCgpIG9mIHRoZSBtaXNzaW9uIHNjcmlwdCBs
->>"%B64%" echo b2FkcyBpdCBpbiB0aGUgc2NlbmFyaW8gZW52IChvcgotLSAgICAgcmV0dXJucyB0aGUgY2FjaGUpIC0gdXNlbGVzcyBoZXJlLiBkb2ZpbGUoKSByZS1leGVj
->>"%B64%" echo dXRlcyBpdHMgdG9wCi0tICAgICBsZXZlbCBpbiB0aGUgcmlnIGVudiBhbmQgdGhlIHBoYXNlIGZ1bmN0aW9ucyBhcHBlYXIgaW4gcmlnIF9HLgotLSB2NSB0
->>"%B64%" echo aGVyZWZvcmU6IGZyZXNoIHJhd2dldChfRywnU2NlbmFyaW9JbmZvJykgb24gZXZlcnkgcG9sbCwgZG9maWxlCi0tIG9uY2UgYXQgdGljayAxMDAwIGlmIHN0
->>"%B64%" echo aWxsIG1pc3NpbmcsIGZvcmNlIE1pc3Npb25OdW1iZXIgdG8gdGhlCi0tIGV4cGVjdGVkIHZhbHVlIG9uIHRoZSBmcmVzaCB0YWJsZSByaWdodCBiZWZvcmUg
->>"%B64%" echo ZWFjaCBwaGFzZSBjYWxsCi0tIChiZWx0IGFuZCBicmFjZXMgZm9yIHRoZSBpbnRybyBndWFyZHMpLCBzdHViIE0zUDEgaW5hY3RpdmUsIHBvbGwKLS0gYm9k
->>"%B64%" echo eSBwY2FsbC13cmFwcGVkIHNvIG5vIHNpbmdsZSBlcnJvciBjYW4ga2lsbCB0aGUgcmlnIHRocmVhZC4KLS0gS25vd24gbG9zczogaWYgRGlhbG9ndWUvTklT
->>"%B64%" echo IHBhcmtzIGluc2lkZSBJbnRyb1AyL1AzLCB0aGVpciBiYXNlCi0tIHNwYXducyAoYWZ0ZXIgRGlhbG9ndWUpIGFuZCBjb2RlIGFmdGVyIE5JUyBibG9ja3Mg
->>"%B64%" echo KFA0SW50YXR0YWNrcwotLSB3YXZlcywgQ2hlYXRJbmNvbWUgcmVmcmVzaGVzKSBzdGF5IHVucmVhY2hhYmxlLiBJbnRyb1A0IHNwYXducyBpdHMKLS0gYmFz
->>"%B64%" echo ZXMgYmVmb3JlIGl0cyBEaWFsb2d1ZSwgc28gdGhlIFBhcnQgNCBsb2FkIG1lYXN1cmVkIGlzIHJlYWwuCgpsb2NhbCBTQ1JJUFRfUEFUSCA9ICcvbWFwcy9m
->>"%B64%" echo YWZfY29vcF9vcGVyYXRpb25fcmVkX3JldmVuZ2UudjAwMDIvZmFmX2Nvb3Bfb3BlcmF0aW9uX3JlZF9yZXZlbmdlX3NjcmlwdC5sdWEnCgpsb2NhbCBmdW5j
->>"%B64%" echo dGlvbiBHZXRTSSgpCiAgICByZXR1cm4gcmF3Z2V0KF9HLCAnU2NlbmFyaW9JbmZvJykKZW5kCgpsb2NhbCBmdW5jdGlvbiBQbGF5ZXJCcmFpbigpCiAgICBm
->>"%B64%" echo b3IgXywgYnJhaW4gaW4gQXJteUJyYWlucyBkbwogICAgICAgIGlmIGJyYWluLkh1bWFuIHRoZW4KICAgICAgICAgICAgcmV0dXJuIGJyYWluCiAgICAgICAg
->>"%B64%" echo ZW5kCiAgICBlbmQKICAgIHJldHVybiBuaWwKZW5kCgpsb2NhbCBmdW5jdGlvbiBQcm90ZWN0UGxheWVyKCkKICAgIGxvY2FsIGJyYWluID0gUGxheWVyQnJh
->>"%B64%" echo aW4oKQogICAgaWYgbm90IGJyYWluIHRoZW4KICAgICAgICByZXR1cm4KICAgIGVuZAogICAgZm9yIF8sIHUgaW4gaXBhaXJzKGJyYWluOkdldExpc3RPZlVu
->>"%B64%" echo aXRzKGNhdGVnb3JpZXMuQ09NTUFORCwgZmFsc2UpIG9yIHt9KSBkbwogICAgICAgIHUuQ2FuQmVLaWxsZWQgPSBmYWxzZQogICAgICAgIHUuQ2FuVGFrZURh
->>"%B64%" echo bWFnZSA9IGZhbHNlCiAgICBlbmQKZW5kCgpsb2NhbCBmdW5jdGlvbiBQcm9iZShuYW1lKQogICAgcmV0dXJuIHJhd2dldChfRywgbmFtZSkKZW5kCgpsb2Nh
->>"%B64%" echo bCBmdW5jdGlvbiBQcm9iZUxvZyh0YWcpCiAgICBMT0coJ3JyX3JpZzogJywgdGFnLAogICAgICAgICcgUGFydDJzdGFydD0nLCB0eXBlKFByb2JlKCdQYXJ0
->>"%B64%" echo MnN0YXJ0JykpLAogICAgICAgICcgUGFydDNzdGFydD0nLCB0eXBlKFByb2JlKCdQYXJ0M3N0YXJ0JykpLAogICAgICAgICcgUGFydDRzdGFydD0nLCB0eXBl
->>"%B64%" echo KFByb2JlKCdQYXJ0NHN0YXJ0JykpLAogICAgICAgICcgSW50cm9QND0nLCB0eXBlKFByb2JlKCdJbnRyb1A0JykpKQplbmQKCmxvY2FsIGZ1bmN0aW9uIENh
->>"%B64%" echo bGxQaGFzZShuYW1lLCBleHBlY3RNTikKICAgIGxvY2FsIGZuID0gUHJvYmUobmFtZSkKICAgIGlmIHR5cGUoZm4pIH49ICdmdW5jdGlvbicgdGhlbgogICAg
->>"%B64%" echo ICAgIExPRygncnJfcmlnOiAnLCBuYW1lLCAnIG5vdCBhdmFpbGFibGUgeWV0ICh0eXBlPScsIHR5cGUoZm4pLCAnKScpCiAgICAgICAgcmV0dXJuIGZhbHNl
->>"%B64%" echo CiAgICBlbmQKICAgIGxvY2FsIHNpID0gR2V0U0koKQogICAgaWYgc2kgdGhlbgogICAgICAgIGlmIG5hbWUgPT0gJ1BhcnQyc3RhcnQnIGFuZCBub3Qgc2ku
->>"%B64%" echo TTNQMSB0aGVuCiAgICAgICAgICAgIHNpLk0zUDEgPSB7QWN0aXZlID0gZmFsc2V9CiAgICAgICAgICAgIExPRygncnJfcmlnOiBzdHViYmVkIFNjZW5hcmlv
->>"%B64%" echo SW5mby5NM1AxIG9uIGZyZXNoIHRhYmxlJykKICAgICAgICBlbmQKICAgICAgICBpZiBzaS5NaXNzaW9uTnVtYmVyIH49IGV4cGVjdE1OIHRoZW4KICAgICAg
->>"%B64%" echo ICAgICAgTE9HKCdycl9yaWc6IGZvcmNpbmcgTWlzc2lvbk51bWJlciAnLCB0b3N0cmluZyhzaS5NaXNzaW9uTnVtYmVyKSwgJyAtPiAnLCBleHBlY3RNTiwg
->>"%B64%" echo JyBiZWZvcmUgJywgbmFtZSkKICAgICAgICAgICAgc2kuTWlzc2lvbk51bWJlciA9IGV4cGVjdE1OCiAgICAgICAgZW5kCiAgICBlbHNlCiAgICAgICAgTE9H
->>"%B64%" echo KCdycl9yaWc6IFdBUk5JTkcgU2NlbmFyaW9JbmZvIG1pc3NpbmcgYmVmb3JlICcsIG5hbWUpCiAgICBlbmQKICAgIGxvY2FsIG9rLCBlcnIgPSBwY2FsbChm
->>"%B64%" echo bikKICAgIExPRygncnJfcmlnOiBjYWxsZWQgJywgbmFtZSwgJyBvaz0nLCBvaywgJyBlcnI9JywgdG9zdHJpbmcoZXJyKSkKICAgIHJldHVybiBvawplbmQK
->>"%B64%" echo CkZvcmtUaHJlYWQoZnVuY3Rpb24oKQogICAgV2FpdFRpY2tzKDEwKQogICAgTE9HKCdycl9yaWc6IHY1IHN0YXJ0ZWQgYXQgdGljayAnLCBHZXRHYW1lVGlj
->>"%B64%" echo aygpKQogICAgUHJvYmVMb2coJ2luaXRpYWwgcHJvYmUnKQoKICAgIGxvY2FsIHN0YWdlID0gMCAtLSAwOiBuZWVkIFBhcnQyc3RhcnQsIDE6IFBhcnQzc3Rh
->>"%B64%" echo cnQsIDI6IFBhcnQ0c3RhcnQsIDM6IGRvbmUKICAgIGxvY2FsIG5leHRDYWxsVGljayA9IDAKICAgIGxvY2FsIHRyaWVkRG9maWxlID0gZmFsc2UKICAgIGxv
->>"%B64%" echo Y2FsIHBhcnQ0TG9nZ2VkID0gZmFsc2UKICAgIGxvY2FsIGxhc3RQcm9iZUxvZyA9IC0xMDAwMDAKCiAgICB3aGlsZSB0cnVlIGRvCiAgICAgICAgbG9jYWwg
->>"%B64%" echo b2ssIGVyciA9IHBjYWxsKGZ1bmN0aW9uKCkKICAgICAgICAgICAgbG9jYWwgdGljayA9IEdldEdhbWVUaWNrKCkKICAgICAgICAgICAgUHJvdGVjdFBsYXll
->>"%B64%" echo cigpCgogICAgICAgICAgICBsb2NhbCBzaSA9IEdldFNJKCkKICAgICAgICAgICAgbG9jYWwgbW4gPSAtMQogICAgICAgICAgICBpZiBzaSB0aGVuCiAgICAg
->>"%B64%" echo ICAgICAgICAgICBtbiA9IHNpLk1pc3Npb25OdW1iZXIgb3IgLTEKICAgICAgICAgICAgZW5kCgogICAgICAgICAgICBpZiBzdGFnZSA8IDMgYW5kIHRpY2sg
->>"%B64%" echo Pj0gbmV4dENhbGxUaWNrIHRoZW4KICAgICAgICAgICAgICAgIGxvY2FsIG5hbWVzID0geydQYXJ0MnN0YXJ0JywgJ1BhcnQzc3RhcnQnLCAnUGFydDRzdGFy
->>"%B64%" echo dCd9CiAgICAgICAgICAgICAgICBsb2NhbCBleHBlY3QgPSB7MSwgMiwgM30KICAgICAgICAgICAgICAgIGlmIENhbGxQaGFzZShuYW1lc1tzdGFnZSArIDFd
->>"%B64%" echo LCBleHBlY3Rbc3RhZ2UgKyAxXSkgdGhlbgogICAgICAgICAgICAgICAgICAgIHN0YWdlID0gc3RhZ2UgKyAxCiAgICAgICAgICAgICAgICAgICAgbmV4dENh
->>"%B64%" echo bGxUaWNrID0gdGljayArIDgwMAogICAgICAgICAgICAgICAgZWxzZWlmIG5vdCB0cmllZERvZmlsZSBhbmQgdGljayA+PSAxMDAwIHRoZW4KICAgICAgICAg
->>"%B64%" echo ICAgICAgICAgICB0cmllZERvZmlsZSA9IHRydWUKICAgICAgICAgICAgICAgICAgICBsb2NhbCBkZiA9IFByb2JlKCdkb2ZpbGUnKQogICAgICAgICAgICAg
->>"%B64%" echo ICAgICAgIGlmIHR5cGUoZGYpID09ICdmdW5jdGlvbicgdGhlbgogICAgICAgICAgICAgICAgICAgICAgICBsb2NhbCBkb2ssIGRlcnIgPSBwY2FsbChkZiwg
->>"%B64%" echo U0NSSVBUX1BBVEgpCiAgICAgICAgICAgICAgICAgICAgICAgIExPRygncnJfcmlnOiBkb2ZpbGUgZmFsbGJhY2sgb2s9JywgZG9rLCAnIGVycj0nLCB0b3N0
->>"%B64%" echo cmluZyhkZXJyKSkKICAgICAgICAgICAgICAgICAgICBlbHNlCiAgICAgICAgICAgICAgICAgICAgICAgIExPRygncnJfcmlnOiBkb2ZpbGUgaXMgbm90IGEg
->>"%B64%" echo ZnVuY3Rpb24gKHR5cGU9JywgdHlwZShkZiksICcpJykKICAgICAgICAgICAgICAgICAgICBlbmQKICAgICAgICAgICAgICAgICAgICBQcm9iZUxvZygnYWZ0
->>"%B64%" echo ZXIgZG9maWxlJykKICAgICAgICAgICAgICAgIGVuZAogICAgICAgICAgICBlbmQKCiAgICAgICAgICAgIGlmIG1uID09IDQgYW5kIG5vdCBwYXJ0NExvZ2dl
->>"%B64%" echo ZCB0aGVuCiAgICAgICAgICAgICAgICBwYXJ0NExvZ2dlZCA9IHRydWUKICAgICAgICAgICAgICAgIExPRygncnJfcmlnOiBQYXJ0IDQgKGxhc3QgZXhwYW5z
->>"%B64%" echo aW9uKSByZWFjaGVkIGF0IHRpY2sgJywgdGljaykKICAgICAgICAgICAgZW5kCgogICAgICAgICAgICBpZiB0aWNrIC0gbGFzdFByb2JlTG9nID49IDEwMDAg
->>"%B64%" echo dGhlbgogICAgICAgICAgICAgICAgbGFzdFByb2JlTG9nID0gdGljawogICAgICAgICAgICAgICAgTE9HKCdycl9yaWc6IHRpY2sgJywgdGljaywgJyBzdGFn
->>"%B64%" echo ZT0nLCBzdGFnZSwgJyBNaXNzaW9uTnVtYmVyPScsIG1uKQogICAgICAgICAgICAgICAgaWYgc3RhZ2UgPCAzIHRoZW4KICAgICAgICAgICAgICAgICAgICBQ
->>"%B64%" echo cm9iZUxvZygncHJvYmUnKQogICAgICAgICAgICAgICAgZW5kCiAgICAgICAgICAgIGVuZAogICAgICAgIGVuZCkKICAgICAgICBpZiBub3Qgb2sgdGhlbgog
->>"%B64%" echo ICAgICAgICAgICBMT0coJ3JyX3JpZzogcG9sbCBlcnJvcjogJywgdG9zdHJpbmcoZXJyKSkKICAgICAgICBlbmQKICAgICAgICBXYWl0VGlja3MoMTAwKQog
->>"%B64%" echo ICAgZW5kCmVuZCkK
+>"%B64%" echo LS0gcnJfcmlnLmx1YSB2NjogZmFzdC1mb3J3YXJkIHJpZyBmb3IgdGhlIFJlZCBSZXZlbmdlIGxhdGUtbWlzc2lvbiBsb2FkIHRlc3QuCi0tIExvYWRlZCBi
+>>"%B64%" echo eSB0aGUgZW5naW5lIHZpYSAtLXNjcmlwdCAoc2ltLCBhZnRlciBCZWdpblNlc3Npb24pLgotLQotLSBEZXNpZ24gaXMgdGFrZW4gZnJvbSB0aGUgcnRzLWNv
+>>"%B64%" echo cmUtZW5naW5lIDAuNS44IHNvdXJjZXMsIG5vdCBndWVzc2VkOgotLSAgICogT25lIEx1YSBzdGF0ZS4gLS1zY3JpcHQgZXhlY3MgaW4gdGhlIHNoYXJlZCBn
+>>"%B64%" echo bG9iYWxzIGFmdGVyCi0tICAgIEJlZ2luU2Vzc2lvbiAoZW5naW5lL3Nlc3Npb24ucnMgc2V0dXAoKSBvcmRlcikuCi0tICAgKiBTZXR1cFNlc3Npb24gKEZB
+>>"%B64%" echo RiAvbHVhL3NpbUluaXQubHVhKSBydW5zCi0tICAgIGRvc2NyaXB0KFNjZW5hcmlvSW5mby5zY3JpcHQsIFNjZW5hcmlvSW5mby5FbnYpOiB0aGUgbWlzc2lv
+>>"%B64%" echo biBzY3JpcHQKLS0gICAgZXhlY3V0ZXMgaW5zaWRlIHRoZSBTY2VuYXJpb0luZm8uRW52IG1vZHVsZSB0YWJsZSwgc28gUGFydDJzdGFydCAvCi0tICAgIFBh
+>>"%B64%" echo cnQzc3RhcnQgLyBQYXJ0NHN0YXJ0IGxpdmUgaW4gRW52LCBOT1QgaW4gX0cgKHY0IHByb2JlczogbmlsKS4KLS0gICAgQmVnaW5TZXNzaW9uIGl0c2VsZiBj
+>>"%B64%" echo YWxscyBTY2VuYXJpb0luZm8uRW52Lk9uUG9wdWxhdGUvT25TdGFydC4KLS0gICAqIEVudiBmYWxscyBiYWNrIHRvIF9HLCBzbyBFbnYgZnVuY3Rpb25zIHJl
+>>"%B64%" echo YWQgdGhlIHNhbWUgc2hhcmVkCi0tICAgIFNjZW5hcmlvSW5mbyB0YWJsZSB0aGUgcmlnIHNlZXMgdmlhIHJhd2dldChfRywgJ1NjZW5hcmlvSW5mbycpLgot
+>>"%B64%" echo LSAgICogVGhlIHY0IGZhaWx1cmUgbW9kZSBpcyBhdm9pZGVkOiBuZXZlciBjYWNoZSBTY2VuYXJpb0luZm8gYWNyb3NzCi0tICAgIHBvbGxzICh2NCBjYWNo
+>>"%B64%" echo ZWQgYSBwcmUtSW50cm9QMSB0YWJsZSwgTWlzc2lvbk51bWJlciBzdGF5ZWQgbmlsLAotLSAgICBpbnRybyBndWFyZHMgZXhpdGVkIGluc3RhbnRseSwgemVy
+>>"%B64%" echo byBiYXNlcyBzcGF3bmVkKS4KLS0gICAqIFNjZW5hcmlvRnJhbWV3b3JrLkRpYWxvZ3VlIGlzIG5vbi1ibG9ja2luZyAocXVldWUgKyBmb3JrKSwgYW5kCi0t
+>>"%B64%" echo ICAgIENpbmVtYXRpY3MuRW50ZXJOSVNNb2RlIHJldHVybnMgaW1tZWRpYXRlbHkuIEluIEludHJvUDIgYW5kCi0tICAgIEludHJvUDQgdGhlIGJhc2Ugc3Bh
+>>"%B64%" echo d25zIHNpdCBCRUZPUkUgdGhlIGNhbWVyYS9OSVMgd2FpdHMsIHNvIHRoZQotLSAgICBQYXJ0IDQgZW50aXR5IGxvYWQgc3Bhd25zIHJlZ2FyZGxlc3Mgb2Yg
+>>"%B64%" echo YW55IGxhdGVyIGNpbmVtYXRpYyBwYXJrLgotLSAgICBJbnRyb1AxIGlzIGJ5cGFzc2VkIGVudGlyZWx5IChpdCBuZXZlciByZWFjaGVzIE1pc3Npb25QMSBo
+>>"%B64%" echo ZWFkbGVzcykuCi0tIHY2OiBmcmVzaCBTY2VuYXJpb0luZm8gZXZlcnkgcG9sbCwgcGhhc2UgZnVuY3Rpb25zIGZyb20gU0kuRW52LAotLSBNM1AxIHN0dWIg
+>>"%B64%" echo KyBmb3JjZWQgTWlzc2lvbk51bWJlciBvbiB0aGUgZnJlc2ggdGFibGUgYmVmb3JlIGVhY2ggY2FsbAotLSAoaW50cm8gZ3VhcmRzIHJlcXVpcmUgMS8yLzMp
+>>"%B64%" echo LCBkb2ZpbGUgZmFsbGJhY2sgb25seSBpZiBFbnYgaXMgbWlzc2luZy4KLS0gS25vd24gbG9zczogUDRJbnRhdHRhY2tzIHdhdmVzIGFuZCBDaGVhdEluY29t
+>>"%B64%" echo ZSByZWZyZXNoZXMgc2l0IGFmdGVyCi0tIHRoZSBOSVMgd2FpdHMgaW5zaWRlIHRoZSBpbnRyb3MgYW5kIG1heSBzdGF5IHVucmVhY2hhYmxlOyBiYXNlcyBh
+>>"%B64%" echo bmQKLS0gcHJvZHVjdGlvbiBzcGF3biByZWdhcmRsZXNzLCBzbyB0aGUgbG9hZCBpcyByZWFsLCBzbGlnaHRseSBsb3cuCgpsb2NhbCBTQ1JJUFRfUEFUSCA9
+>>"%B64%" echo ICcvbWFwcy9mYWZfY29vcF9vcGVyYXRpb25fcmVkX3JldmVuZ2UudjAwMDIvZmFmX2Nvb3Bfb3BlcmF0aW9uX3JlZF9yZXZlbmdlX3NjcmlwdC5sdWEnCgps
+>>"%B64%" echo b2NhbCBmdW5jdGlvbiBHZXRTSSgpCiAgICByZXR1cm4gcmF3Z2V0KF9HLCAnU2NlbmFyaW9JbmZvJykKZW5kCgpsb2NhbCBmdW5jdGlvbiBHZXRFbnYoKQog
+>>"%B64%" echo ICAgbG9jYWwgc2kgPSBHZXRTSSgpCiAgICBpZiBzaSB0aGVuCiAgICAgICAgcmV0dXJuIHNpLkVudgogICAgZW5kCiAgICByZXR1cm4gbmlsCmVuZAoKbG9j
+>>"%B64%" echo YWwgZnVuY3Rpb24gUGxheWVyQnJhaW4oKQogICAgZm9yIF8sIGJyYWluIGluIEFybXlCcmFpbnMgZG8KICAgICAgICBpZiBicmFpbi5IdW1hbiB0aGVuCiAg
+>>"%B64%" echo ICAgICAgICAgIHJldHVybiBicmFpbgogICAgICAgIGVuZAogICAgZW5kCiAgICByZXR1cm4gbmlsCmVuZAoKbG9jYWwgZnVuY3Rpb24gUHJvdGVjdFBsYXll
+>>"%B64%" echo cigpCiAgICBsb2NhbCBicmFpbiA9IFBsYXllckJyYWluKCkKICAgIGlmIG5vdCBicmFpbiB0aGVuCiAgICAgICAgcmV0dXJuCiAgICBlbmQKICAgIGZvciBf
+>>"%B64%" echo LCB1IGluIGlwYWlycyhicmFpbjpHZXRMaXN0T2ZVbml0cyhjYXRlZ29yaWVzLkNPTU1BTkQsIGZhbHNlKSBvciB7fSkgZG8KICAgICAgICB1LkNhbkJlS2ls
+>>"%B64%" echo bGVkID0gZmFsc2UKICAgICAgICB1LkNhblRha2VEYW1hZ2UgPSBmYWxzZQogICAgZW5kCmVuZAoKbG9jYWwgZnVuY3Rpb24gUGhhc2VGbihuYW1lKQogICAg
+>>"%B64%" echo bG9jYWwgZW52ID0gR2V0RW52KCkKICAgIGlmIGVudiB0aGVuCiAgICAgICAgbG9jYWwgZm4gPSByYXdnZXQoZW52LCBuYW1lKQogICAgICAgIGlmIGZuIH49
+>>"%B64%" echo IG5pbCB0aGVuCiAgICAgICAgICAgIHJldHVybiBmbgogICAgICAgIGVuZAogICAgZW5kCiAgICByZXR1cm4gcmF3Z2V0KF9HLCBuYW1lKQplbmQKCmxvY2Fs
+>>"%B64%" echo IGZ1bmN0aW9uIFByb2JlTG9nKHRhZykKICAgIGxvY2FsIHNpID0gR2V0U0koKQogICAgbG9jYWwgbW4gPSAtMQogICAgaWYgc2kgdGhlbgogICAgICAgIG1u
+>>"%B64%" echo ID0gc2kuTWlzc2lvbk51bWJlciBvciAtMQogICAgZW5kCiAgICBMT0coJ3JyX3JpZzogJywgdGFnLAogICAgICAgICcgRW52PScsIHR5cGUoR2V0RW52KCkp
+>>"%B64%" echo LAogICAgICAgICcgUGFydDJzdGFydD0nLCB0eXBlKFBoYXNlRm4oJ1BhcnQyc3RhcnQnKSksCiAgICAgICAgJyBQYXJ0M3N0YXJ0PScsIHR5cGUoUGhhc2VG
+>>"%B64%" echo bignUGFydDNzdGFydCcpKSwKICAgICAgICAnIFBhcnQ0c3RhcnQ9JywgdHlwZShQaGFzZUZuKCdQYXJ0NHN0YXJ0JykpLAogICAgICAgICcgTWlzc2lvbk51
+>>"%B64%" echo bWJlcj0nLCBtbikKZW5kCgpsb2NhbCBmdW5jdGlvbiBDYWxsUGhhc2UobmFtZSwgZXhwZWN0TU4pCiAgICBsb2NhbCBmbiA9IFBoYXNlRm4obmFtZSkKICAg
+>>"%B64%" echo IGlmIHR5cGUoZm4pIH49ICdmdW5jdGlvbicgdGhlbgogICAgICAgIExPRygncnJfcmlnOiAnLCBuYW1lLCAnIG5vdCBhdmFpbGFibGUgeWV0ICh0eXBlPScs
+>>"%B64%" echo IHR5cGUoZm4pLCAnKScpCiAgICAgICAgcmV0dXJuIGZhbHNlCiAgICBlbmQKICAgIGxvY2FsIHNpID0gR2V0U0koKQogICAgaWYgc2kgdGhlbgogICAgICAg
+>>"%B64%" echo IGlmIG5hbWUgPT0gJ1BhcnQyc3RhcnQnIGFuZCBub3Qgc2kuTTNQMSB0aGVuCiAgICAgICAgICAgIHNpLk0zUDEgPSB7QWN0aXZlID0gZmFsc2V9CiAgICAg
+>>"%B64%" echo ICAgICAgIExPRygncnJfcmlnOiBzdHViYmVkIFNjZW5hcmlvSW5mby5NM1AxJykKICAgICAgICBlbmQKICAgICAgICBpZiBzaS5NaXNzaW9uTnVtYmVyIH49
+>>"%B64%" echo IGV4cGVjdE1OIHRoZW4KICAgICAgICAgICAgTE9HKCdycl9yaWc6IGZvcmNpbmcgTWlzc2lvbk51bWJlciAnLCB0b3N0cmluZyhzaS5NaXNzaW9uTnVtYmVy
+>>"%B64%" echo KSwgJyAtPiAnLCBleHBlY3RNTiwgJyBiZWZvcmUgJywgbmFtZSkKICAgICAgICAgICAgc2kuTWlzc2lvbk51bWJlciA9IGV4cGVjdE1OCiAgICAgICAgZW5k
+>>"%B64%" echo CiAgICBlbHNlCiAgICAgICAgTE9HKCdycl9yaWc6IFdBUk5JTkcgU2NlbmFyaW9JbmZvIG1pc3NpbmcgYmVmb3JlICcsIG5hbWUpCiAgICBlbmQKICAgIGxv
+>>"%B64%" echo Y2FsIG9rLCBlcnIgPSBwY2FsbChmbikKICAgIExPRygncnJfcmlnOiBjYWxsZWQgJywgbmFtZSwgJyBvaz0nLCBvaywgJyBlcnI9JywgdG9zdHJpbmcoZXJy
+>>"%B64%" echo KSkKICAgIHJldHVybiBvawplbmQKCkZvcmtUaHJlYWQoZnVuY3Rpb24oKQogICAgV2FpdFRpY2tzKDEwKQogICAgTE9HKCdycl9yaWc6IHY2IHN0YXJ0ZWQg
+>>"%B64%" echo YXQgdGljayAnLCBHZXRHYW1lVGljaygpKQogICAgUHJvYmVMb2coJ2luaXRpYWwgcHJvYmUnKQoKICAgIGxvY2FsIHN0YWdlID0gMCAtLSAwOiBuZWVkIFBh
+>>"%B64%" echo cnQyc3RhcnQsIDE6IFBhcnQzc3RhcnQsIDI6IFBhcnQ0c3RhcnQsIDM6IGRvbmUKICAgIGxvY2FsIG5leHRDYWxsVGljayA9IDAKICAgIGxvY2FsIHRyaWVk
+>>"%B64%" echo RG9maWxlID0gZmFsc2UKICAgIGxvY2FsIHBhcnQ0TG9nZ2VkID0gZmFsc2UKICAgIGxvY2FsIGxhc3RQcm9iZUxvZyA9IC0xMDAwMDAKCiAgICB3aGlsZSB0
+>>"%B64%" echo cnVlIGRvCiAgICAgICAgbG9jYWwgb2ssIGVyciA9IHBjYWxsKGZ1bmN0aW9uKCkKICAgICAgICAgICAgbG9jYWwgdGljayA9IEdldEdhbWVUaWNrKCkKICAg
+>>"%B64%" echo ICAgICAgICAgUHJvdGVjdFBsYXllcigpCgogICAgICAgICAgICBsb2NhbCBzaSA9IEdldFNJKCkKICAgICAgICAgICAgbG9jYWwgbW4gPSAtMQogICAgICAg
+>>"%B64%" echo ICAgICBpZiBzaSB0aGVuCiAgICAgICAgICAgICAgICBtbiA9IHNpLk1pc3Npb25OdW1iZXIgb3IgLTEKICAgICAgICAgICAgZW5kCgogICAgICAgICAgICBp
+>>"%B64%" echo ZiBzdGFnZSA8IDMgYW5kIHRpY2sgPj0gbmV4dENhbGxUaWNrIHRoZW4KICAgICAgICAgICAgICAgIGxvY2FsIG5hbWVzID0geydQYXJ0MnN0YXJ0JywgJ1Bh
+>>"%B64%" echo cnQzc3RhcnQnLCAnUGFydDRzdGFydCd9CiAgICAgICAgICAgICAgICBsb2NhbCBleHBlY3QgPSB7MSwgMiwgM30KICAgICAgICAgICAgICAgIGlmIENhbGxQ
+>>"%B64%" echo aGFzZShuYW1lc1tzdGFnZSArIDFdLCBleHBlY3Rbc3RhZ2UgKyAxXSkgdGhlbgogICAgICAgICAgICAgICAgICAgIHN0YWdlID0gc3RhZ2UgKyAxCiAgICAg
+>>"%B64%" echo ICAgICAgICAgICAgICAgbmV4dENhbGxUaWNrID0gdGljayArIDgwMAogICAgICAgICAgICAgICAgZWxzZWlmIG5vdCB0cmllZERvZmlsZSBhbmQgdGljayA+
+>>"%B64%" echo PSAxMDAwIHRoZW4KICAgICAgICAgICAgICAgICAgICB0cmllZERvZmlsZSA9IHRydWUKICAgICAgICAgICAgICAgICAgICBsb2NhbCBkZiA9IHJhd2dldChf
+>>"%B64%" echo RywgJ2RvZmlsZScpCiAgICAgICAgICAgICAgICAgICAgaWYgdHlwZShkZikgPT0gJ2Z1bmN0aW9uJyB0aGVuCiAgICAgICAgICAgICAgICAgICAgICAgIGxv
+>>"%B64%" echo Y2FsIGRvaywgZGVyciA9IHBjYWxsKGRmLCBTQ1JJUFRfUEFUSCkKICAgICAgICAgICAgICAgICAgICAgICAgTE9HKCdycl9yaWc6IGRvZmlsZSBmYWxsYmFj
+>>"%B64%" echo ayBvaz0nLCBkb2ssICcgZXJyPScsIHRvc3RyaW5nKGRlcnIpKQogICAgICAgICAgICAgICAgICAgIGVsc2UKICAgICAgICAgICAgICAgICAgICAgICAgTE9H
+>>"%B64%" echo KCdycl9yaWc6IGRvZmlsZSBpcyBub3QgYSBmdW5jdGlvbiAodHlwZT0nLCB0eXBlKGRmKSwgJyknKQogICAgICAgICAgICAgICAgICAgIGVuZAogICAgICAg
+>>"%B64%" echo ICAgICAgICAgICAgIFByb2JlTG9nKCdhZnRlciBkb2ZpbGUnKQogICAgICAgICAgICAgICAgZW5kCiAgICAgICAgICAgIGVuZAoKICAgICAgICAgICAgaWYg
+>>"%B64%" echo bW4gPT0gNCBhbmQgbm90IHBhcnQ0TG9nZ2VkIHRoZW4KICAgICAgICAgICAgICAgIHBhcnQ0TG9nZ2VkID0gdHJ1ZQogICAgICAgICAgICAgICAgTE9HKCdy
+>>"%B64%" echo cl9yaWc6IFBhcnQgNCAobGFzdCBleHBhbnNpb24pIHJlYWNoZWQgYXQgdGljayAnLCB0aWNrKQogICAgICAgICAgICBlbmQKCiAgICAgICAgICAgIGlmIHRp
+>>"%B64%" echo Y2sgLSBsYXN0UHJvYmVMb2cgPj0gMTAwMCB0aGVuCiAgICAgICAgICAgICAgICBsYXN0UHJvYmVMb2cgPSB0aWNrCiAgICAgICAgICAgICAgICBMT0coJ3Jy
+>>"%B64%" echo X3JpZzogdGljayAnLCB0aWNrLCAnIHN0YWdlPScsIHN0YWdlLCAnIE1pc3Npb25OdW1iZXI9JywgbW4pCiAgICAgICAgICAgICAgICBpZiBzdGFnZSA8IDMg
+>>"%B64%" echo dGhlbgogICAgICAgICAgICAgICAgICAgIFByb2JlTG9nKCdwcm9iZScpCiAgICAgICAgICAgICAgICBlbmQKICAgICAgICAgICAgZW5kCiAgICAgICAgZW5k
+>>"%B64%" echo KQogICAgICAgIGlmIG5vdCBvayB0aGVuCiAgICAgICAgICAgIExPRygncnJfcmlnOiBwb2xsIGVycm9yOiAnLCB0b3N0cmluZyhlcnIpKQogICAgICAgIGVu
+>>"%B64%" echo ZAogICAgICAgIFdhaXRUaWNrcygxMDApCiAgICBlbmQKZW5kKQo=
 
 powershell -NoProfile -Command "[IO.File]::WriteAllBytes('%RIG%', [Convert]::FromBase64String((Get-Content '%B64%' -Raw)))"
 del "%B64%" >nul 2>&1
@@ -124,15 +126,15 @@ if not exist "%RIG%" (
     pause
     exit /b 1
 )
-findstr /c:"rr_rig: v5 started" "%RIG%" >nul
+findstr /c:"rr_rig: v6 started" "%RIG%" >nul
 if errorlevel 1 (
-    echo ERROR: generated rr_rig.lua is broken - v5 marker not found.
+    echo ERROR: generated rr_rig.lua is broken - v6 marker not found.
     echo Send a screenshot of this window.
     pause
     exit /b 1
 )
-for %%F in ("%RIG%") do echo Rig OK: %%~zF bytes, v5 marker found.
-findstr /c:"rr_rig: v5 started" "%RIG%"
+for %%F in ("%RIG%") do echo Rig OK: %%~zF bytes, v6 marker found.
+findstr /c:"rr_rig: v6 started" "%RIG%"
 echo.
 
 echo Map       : %MAP%
@@ -148,6 +150,6 @@ echo.
 echo === tail: rig progress + stage lines ===
 powershell -NoProfile -Command "Get-Content '%~dp0rr_run.log' -Tail 600 | Select-String 'stage ms/tick|rr_rig' | Select-Object -Last 16"
 echo.
-echo Send back rr_run.log. Best markers: forcing MissionNumber,
-echo called Part4start ok= true, Part 4 reached, stage lines after it.
+echo Send back rr_run.log. Best markers: Env= table, called Part4start
+echo ok= true, Part 4 reached, then the stage ms/tick lines after it.
 pause
