@@ -36,6 +36,12 @@ if not exist "%RIG%" (
     pause
     exit /b 1
 )
+findstr /c:"rr_rig: v3 started" "%RIG%" >nul || (
+    echo WARNING: rr_rig.lua next to this .cmd is an OLD version - no v3 marker found.
+    echo Replace rr_rig.lua with the current one from the repo, same folder as this .cmd.
+    pause
+    exit /b 1
+)
 
 echo Engine : %EXE%
 echo Map    : %MAP%
