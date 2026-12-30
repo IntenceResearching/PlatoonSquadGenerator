@@ -27,6 +27,25 @@ mock-тест не заменяет проверку в FAF. Полный раз
 - [ ] До отчёта правило прежнее: всё новое в `Create` — на `S`; диагностика
   `python3 tools/check_lua51_upvalues.py <ui.lua>`.
 
+### v188 — Stop по помощнику — приказ с первого раза (код в `experiments/rally-188`; в игре не проверялось)
+
+Ответ владельца 2026-12-30 на вопрос из лога `game_238023_28347049.log` (три Stop по
+заводам-помощникам, тики 2883/2937/3027 → три `helper_reassist`): **да, явный Stop — приказ с
+первого раза**, как attack-move. UI-хук уже несёт Stop с id завода (E-46, `kind=Stop`); сим
+(`runtime.lua` `PlayerStops`) ставит на запись помощника метку `playerStop`, а
+`succession.lua` (`HelperLeft`, `CheckJoining`) при потере Assist в течение 150 тиков после
+неё отпускает помощника (`helper_stopped` → `helper_released reason=player_order`) вместо
+возврата Assist; голая потеря Assist по-прежнему возвращается (v181). Только сим: `ui.lua`,
+`localization.lua` байт в байт v187; манифест v186. Тесты: `tests/test_v188_audit.py` (14:
+diff, Lua 5.0, upvalue, шесть случаев сима), `test_v188_package.py` (21), `test_v188_render.py`
+(случаи v187 на оверлее v188), `test_v188_regression.py` (вся цепочка, `REPLACED={}`). Архив
+`releases/PlatoonSquadGenerator-188.zip`.
+
+- [ ] **[в игре не проверялось]** Выделить помощника, нажать S: в логе `helper_stop_seen`,
+  затем `helper_stopped` и `helper_released reason=player_order`, без `helper_reassist` и
+  `assist_ordered`; завод остаётся свободным. Клик ралли по выделению с помощником —
+  по-прежнему `helper_reassist`.
+
 ### v187 — отметки на странице шаблонов (код в `experiments/rally-187`; в игре не проверялось)
 
 Решения владельца 2026-12-30 (после v186, по логу `game_238023_28347049.log`; evidence
