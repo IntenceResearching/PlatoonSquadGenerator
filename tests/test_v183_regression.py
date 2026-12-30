@@ -53,7 +53,9 @@ class ChainPointsAtV183(unittest.TestCase):
         self.assertEqual(previous.MOD182, MOD183)
         # Inside the v182 wrapper the v181 pin and the audit default follow.
         self.assertEqual(v181.MOD181, MOD183)
-        self.assertIn('PSGComposition183', v181.COMPOSITION_ALIAS)
+        # Derived from the pin, not a literal: a later level that redirects
+        # MOD183 -- v184 does -- moves the alias with it.
+        self.assertIn(previous.composition_name(MOD183), v181.COMPOSITION_ALIAS)
         self.assertEqual(previous.audit.MOD181, MOD183)
         self.assertEqual(previous.audit.boot_model.__defaults__, (MOD183,))
 
