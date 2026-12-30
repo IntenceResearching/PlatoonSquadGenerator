@@ -22,6 +22,16 @@ ROOT = previous.ROOT
 MOD182 = ROOT / 'experiments/rally-182/PlatoonSquadGenerator'
 
 
+def composition_name(mod):
+    """The global composition.lua registers under for an overlay path.
+
+    ``experiments/rally-182/PlatoonSquadGenerator`` -> ``PSGComposition182``.
+    Derived from the pin (not a literal) so that a later level that redirects
+    ``MOD182`` -- v183 does -- moves the alias with it.
+    """
+    return 'PSGComposition' + mod.parent.name.split('-')[-1]
+
+
 class OnV182(unittest.TestSuite):
     """The v181 chain, with its overlay reference redirected to v182."""
 
@@ -29,7 +39,7 @@ class OnV182(unittest.TestSuite):
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(previous, 'MOD181', MOD182))
             stack.enter_context(patch.object(previous, 'COMPOSITION_ALIAS',
-                                             previous.COMPOSITION_ALIAS.replace('PSGComposition181', 'PSGComposition182')))
+                                             previous.COMPOSITION_ALIAS.replace('PSGComposition181', composition_name(MOD182))))
             # The owner's rules of v181 (test_v181_audit) are re-run on v182 as well;
             # its model boots through a default argument, so the default is re-pointed too.
             stack.enter_context(patch.object(audit, 'MOD181', MOD182))
@@ -43,7 +53,7 @@ class ChainPointsAtV182(unittest.TestCase):
 
     def test_the_v181_pin_is_redirected(self):
         self.assertEqual(previous.MOD181, MOD182)
-        self.assertIn('PSGComposition182', previous.COMPOSITION_ALIAS)
+        self.assertIn(composition_name(MOD182), previous.COMPOSITION_ALIAS)
         self.assertEqual(audit.MOD181, MOD182)
         self.assertEqual(audit.boot_model.__defaults__, (MOD182,))
 
