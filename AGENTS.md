@@ -199,6 +199,7 @@ conflicts = {}
 Сверено 2026-12-22. Правила FAF меняются: перед публикацией перечитать первые два.
 
 - [Vault Rules](https://wiki.faforever.com/en/Development/Vault/Rules) и [Guidelines](https://wiki.faforever.com/en/Development/Vault/Guidelines).
+  Локальные снимки (2026-12-30) и остальные ссылки Balthazar по моддингу — `FAF-helpers.md` в корне и `docs/external/`.
 - [`lua/MODS.LUA`](https://github.com/FAForever/fa/blob/develop/lua/MODS.LUA) — описание всех полей от FAF.
 - `FAForever/fa` @ `f643861`: `lua/ui/lobby/ModsManager.lua`, `lua/system/utils.links.lua` — что видит игрок.
 - `FAForever/faf-java-api` @ `5ffdaa6`: `ModService.java`, `validateModInfo` и `processUploadedMod` — что проверяет сервер.

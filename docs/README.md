@@ -3,6 +3,10 @@
 > Актуальный контекст для продолжения работы: `docs/handoff/NEXT-AGENT-v170.md`
 > (v160–v170; в игре не запускалось ничего из v139…v170).
 
+- **[FAF-helpers](../FAF-helpers.md)** и **[external/](external/README.md)** — ссылки Balthazar по моддингу FAF
+  (Vault Rules, учебник Balthazar, страницы вики с тегом modding, `FAForever/fa` — hooking/load order и
+  типизированный `engine/`, LUADOC/LUAGLOBALS, gist HardlySoftly, spooky-db, Blender/иконки, AI-гайды) с локальными
+  снимками, снятыми 2026-12-30; в каждой папке `SOURCE.md` с коммитом и лицензией.
 - **[ENGINE-RULES](ENGINE-RULES.md)** — первичный документ: закономерности FAF/LuaPlus с источником,
   проверкой, числом совпадений и достоверностью. Читать до любых правок Lua и выводов по логам.
 - **v182 → v183: весь отряд заказывается сразу** (без отдельного документа; разбор — `TODO.md`, раздел v183) —
