@@ -23,6 +23,29 @@ jobs:
           mv "$RUNNER_TEMP/lua-762c7370376dbd13cd8aeb4d8c8da0bb153269c3" "$RUNNER_TEMP/lua50"
           make -C "$RUNNER_TEMP/lua50" lua OPTIMIZE=-O2 ARFLAGS=rcs -j2
           echo "LUA50=$RUNNER_TEMP/lua50/lua" >> "$GITHUB_ENV"
+      # [DESYNC-FIX Z12] Sim paths of the shipped build: the newest overlay's
+      # sim modules and sim hooks plus the v82 baseline file the archive takes
+      # unchanged (probe.lua). UI modules (ui.lua, map_markers.lua, …) are not
+      # Sim code. The allowlist carries one justified line per false positive.
+      - name: Desync pattern gate
+        run: >
+          python3 tools/nondet_scan.py
+          experiments/rally-189/PlatoonSquadGenerator/lua/runtime.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/service.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/succession.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/composition.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/experimental.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/heavy.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/sacu.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/trajectory.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/chain_diagnostics.lua
+          experiments/rally-189/PlatoonSquadGenerator/lua/perf.lua
+          experiments/rally-189/PlatoonSquadGenerator/hook/lua/SimCallbacks.lua
+          experiments/rally-189/PlatoonSquadGenerator/hook/lua/SimSync.lua
+          experiments/rally-189/PlatoonSquadGenerator/hook/lua/sim
+          mods/current/PlatoonSquadGenerator/lua/probe.lua
+          --allowlist tools/nondet_allowlist.txt --fail-on=all --strict-allowlist
+          --out "$RUNNER_TEMP/nondet"
       - name: Run mock tests and verify packaged files
         # `full` is every module once against the current code (~2.5 min alone,
         # ~50 s in four processes). The historical `test_v<NNN>_regression`

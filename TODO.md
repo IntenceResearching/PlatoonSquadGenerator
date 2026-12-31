@@ -27,6 +27,41 @@ mock-тест не заменяет проверку в FAF. Полный раз
 - [ ] До отчёта правило прежнее: всё новое в `Create` — на `S`; диагностика
   `python3 tools/check_lua51_upvalues.py <ui.lua>`.
 
+### v189 — порядок движка не решает: выбор копии мода, усыновление, пин (код в `experiments/rally-189`; в игре не проверялось)
+
+Пакет DESYNC-FIX по `PROMPT-CODE-CHANGES.md` (зоны PSG — Z0, Z8, Z9, Z12; отчёт по всем трём
+репозиториям — `docs/desync-patches/REPORT.md`). **Z0:** все 14 мест, где мод ищет себя в
+`__active_mods` (8 в `runtime.lua`, 2 в `service.lua`, 1 в `ui.lua`, `SimCallbacks.lua`,
+`UserSync.lua`, `gamemain.lua`), берут **старшую числовую версию** полным проходом вместо первого
+совпадения с `break`: порядок массива у клиентов различается, и при двух включённых копиях
+клиенты импортировали модули из разных папок. Sim-хук и UI-хук при N>1 пишут одну строку
+`[PSG_PLAYTEST] N copies of the mod are enabled; using <uid> vN - remove the old mod folder`.
+**Z8:** `AdoptPresentUnits` сначала только читает претендентов, потом усыновляет по возрастанию
+EntityId (≤`STAGE_MAX_BATCH`), юнит без читаемого EntityId не усыновляется; `pickupTarget` при
+равных расстояниях берёт меньший EntityId; остальные `GetUnitsInRect` получили замки
+`[DESYNC-FIX Z8][ИНВАРИАНТ]`. **Z9:** замки на `pairs(__blueprints)`→`table.sort` (`runtime.lua`,
+`composition.lua`) и на сортировку заводов по числу EntityId. **Z12:** `tools/nondet_scan.py` +
+`tools/nondet_allowlist.txt` (13 обоснованных строк), шаг CI `Desync pattern gate` по sim-путям
+оверлея + `probe.lua`; `.gitignore` → `out/`. Манифест v186; `UserSync.lua` впервые в оверлее.
+Тесты: `tests/test_v189_audit.py` (34: резолвер в обоих порядках, численная версия, T9 —
+усыновление/пин/каталог при перевёрнутой выдаче движка, Lua 5.0, upvalue), `test_v189_package.py`,
+`test_v189_render.py` (случаи v188 на оверлее v189), `test_v189_regression.py` (вся цепочка,
+`REPLACED` — одна запись v188 про байтовое сравнение `ui.lua`), `tests/test_nondet_scan.py` (T10).
+Архив `releases/PlatoonSquadGenerator-189.zip`.
+
+- [ ] **[в игре не проверялось]** Две копии мода в `mods/` (v188 + v189), три клиента: у всех в
+  `game.log` одна строка `copies of the mod are enabled; using platoon_squad_generator_189`,
+  панель и сим — от v189 у каждого; после удаления старой папки строки нет.
+- [ ] **[в игре не проверялось]** Усыновление: 8 танков в стадии, дефицит 5 — в логе пять
+  `bind_adopted unit=<id>` по возрастанию id, одинаковые у всех клиентов партии.
+- [ ] **[Z10 — сознательно не сделано]** `before`/`after` в `mod_info.lua` добавлять только для
+  проверенной некоммутативной пары модов: в двух логах блок `Active game mods for blueprint
+  loading` с разной относительной позицией PSG **и** разный результат; цикл ограничений в FAF 3841
+  отбрасывает весь порядок (`Inconsistent mod order lists`). Пока ни одной такой пары нет.
+- [ ] Проверка десинка по §9 ТЗ: 2 клиента, 15+ минут, набор партии 28320264; в логах нет
+  `Inconsistent mod order lists`, `copies of the mod` — только при искусственном дубликате;
+  затем `python3 tools/desync_scan.py <лог1> <лог2>` из клона SCD.
+
 ### v188 — Stop по помощнику — приказ с первого раза (код в `experiments/rally-188`; в игре не проверялось)
 
 Ответ владельца 2026-12-30 на вопрос из лога `game_238023_28347049.log` (три Stop по

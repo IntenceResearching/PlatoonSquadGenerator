@@ -20,3 +20,11 @@ Z0 → Z12 → Z1/Z2 → Z4 → Z3 → Z11 для SCD; Z0 → Z12 → Z5 → Z6 
   и шаг из `.github/workflows/nondet-gate.yml`.
 
 Тесты используют `lupa` (`pip install lupa==2.8`).
+
+## Часть PSG — не патч, а сама ветка
+
+Зоны PSG (Z0, Z8, Z9, Z12) лежат в этом репозитории: оверлей
+`experiments/rally-189/PlatoonSquadGenerator/` (v189), сканер `tools/nondet_scan.py` с
+`tools/nondet_allowlist.txt`, шаг `Desync pattern gate` в `.github/workflows/checks.yml`,
+тесты `tests/test_v189_*.py` и `tests/test_nondet_scan.py`. Отчёт о выполнении по всем
+трём репозиториям (формат §8 ТЗ) — [REPORT.md](REPORT.md).
