@@ -1,0 +1,1535 @@
+From 32d2ad76fea8331864670ec62898b4486673c35f Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:00:15 +0000
+Subject: [PATCH 1/4] =?UTF-8?q?[DESYNC-FIX=20Z0]=20=D0=94=D0=B5=D1=82?=
+ =?UTF-8?q?=D0=B5=D1=80=D0=BC=D0=B8=D0=BD=D0=B8=D1=80=D0=BE=D0=B2=D0=B0?=
+ =?UTF-8?q?=D0=BD=D0=BD=D1=8B=D0=B9=20=D1=80=D0=B5=D0=B7=D0=BE=D0=BB=D0=B2?=
+ =?UTF-8?q?=20=D1=81=D0=BE=D0=B1=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD=D0=BE?=
+ =?UTF-8?q?=D0=B9=20=D0=BA=D0=BE=D0=BF=D0=B8=D0=B8=20=D0=BC=D0=BE=D0=B4?=
+ =?UTF-8?q?=D0=B0=20=D0=BF=D0=BE=20=D1=81=D1=82=D0=B0=D1=80=D1=88=D0=B5?=
+ =?UTF-8?q?=D0=B9=20=D0=B2=D0=B5=D1=80=D1=81=D0=B8=D0=B8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+20 мест в 17 файлах находили мод обходом pairs(__active_mods) по префиксу
+uid с break — массив идёт в порядке загрузки модов, который у клиентов
+различается, и при двух включённых копиях (campaign_ai_overhaul_49 + _50)
+клиенты могли импортировать модули из разных копий. Теперь в каждом файле
+байт-идентичный локальный хелпер ResolveSelfMod(prefix, logTag): полный
+проход без break, выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост
+uid), при равенстве — больший uid строкой; location ищется локально до
+import, как и требует порядок загрузки (REPORT.md §4.1). Одна WARN
+"Coop AI: N copies of the mod are enabled; using <uid> vN" на игру — только
+из хука мозга; остальные места молчат.
+
+hook/lua/aibrains/campaign-ai.lua: assert(CoopDiag, …) заменён на WARN и
+ранний return из чанка — падение сим-чанка хука молча лишало игру всей
+остальной логики; теперь остаётся стоковый мозг кампании.
+
+Тесты coop-ai-audit/tests: новый test_desync_fix_z0.py — T1 (пары _49/_50,
+_9/_50, _99/_126 и version-строки в обоих порядках → новая копия, ровно одна
+WARN; более длинный префикс не считается копией), T2 (ноль копий → WARN и
+стоковый мозг, без import), байт-идентичность хелпера в 17 файлах, отсутствие
+pairs(__active_mods) в моде. Существующие тесты, резавшие функции
+BaseManager.lua по маркерам, получают хелпер тем же чанком
+(resolve_helper); маркеры импорта обновлены (test_diagnostics,
+test_air_unit_trace, test_production_trace).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ .../hook/lua/AI/AttackManager.lua             |  54 +++++-
+ .../AI/OpAI/AirAttacks_EditorFunctions.lua    |  50 +++++-
+ .../hook/lua/AI/OpAI/BaseManager.lua          |  81 ++++++---
+ .../lua/AI/OpAI/BaseManagerPlatoonThreads.lua |  54 +++++-
+ .../OpAI/BasicLandAttack_EditorFunctions.lua  |  50 +++++-
+ .../hook/lua/AI/OpAI/GenerateNaval.lua        |  50 +++++-
+ .../AI/OpAI/LandAssault_EditorFunctions.lua   |  50 +++++-
+ .../AI/OpAI/NavalAttacks_EditorFunctions.lua  |  50 +++++-
+ .../OpAI/lightairattack_EditorFunctions.lua   |  50 +++++-
+ .../hook/lua/SimObjectives.lua                |  52 +++++-
+ .../hook/lua/aibrains/campaign-ai.lua         |  68 ++++++--
+ .../lua/editor/BaseManagerBuildConditions.lua |  52 +++++-
+ .../hook/lua/sim/units/FactoryUnit.lua        |  50 +++++-
+ .../hook/lua/sim/units/StructureUnit.lua      |  50 +++++-
+ .../lua/CoopAttackPressure.lua                |  55 +++++-
+ .../lua/CoopBonusFactoryEngineers.lua         |  65 ++++++--
+ .../lua/CoopStructureAutoUpgrade.lua          |  52 +++++-
+ coop-ai-audit/tests/test_air_unit_trace.py    |   5 +-
+ coop-ai-audit/tests/test_desync_fix_z0.py     | 156 ++++++++++++++++++
+ coop-ai-audit/tests/test_diagnostics.py       |   8 +-
+ .../tests/test_engineer_staff_policy.py       |   9 +-
+ .../tests/test_mission_objective_upgrade.py   |   9 +-
+ coop-ai-audit/tests/test_production_trace.py  |   5 +-
+ .../tests/test_structure_auto_upgrade.py      |   9 +-
+ 24 files changed, 1018 insertions(+), 116 deletions(-)
+ create mode 100644 coop-ai-audit/tests/test_desync_fix_z0.py
+
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/AttackManager.lua b/Campaign_AI_Overhaul/hook/lua/AI/AttackManager.lua
+index e262a0d..8ca22b7 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/AttackManager.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/AttackManager.lua
+@@ -2,13 +2,55 @@
+ local CoopLife
+ local CoopDiag
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopLife = import(mod.location .. '/lua/CoopAttackLifecycle.lua')
+-        CoopDiag = import(mod.location .. '/lua/CoopAIDiagnostics.lua')
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopLife = import(SelfMod.location .. '/lua/CoopAttackLifecycle.lua')
++    CoopDiag = import(SelfMod.location .. '/lua/CoopAIDiagnostics.lua')
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ assert(CoopDiag, 'Coop AI diagnostics: active mod campaign_ai_overhaul not found')
+ local Utilities = import("/lua/utilities.lua")
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/AirAttacks_EditorFunctions.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/AirAttacks_EditorFunctions.lua
+index fd07564..5ae0353 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/AirAttacks_EditorFunctions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/AirAttacks_EditorFunctions.lua
+@@ -6,11 +6,53 @@
+ -----------------------------------------------------------------------------------------------
+ local ScenarioFramework = import("/lua/scenarioframework.lua")
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ 
+ --- Some context information:
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManager.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManager.lua
+index c30b3c0..e749b15 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManager.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManager.lua
+@@ -15,6 +15,51 @@
+ local BaseManagerTemplate = BaseManager
+ local Factions = import('/lua/factions.lua').Factions
+ 
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++
+ -- Bonus factory assistants are ordered as one engineer per eligible factory, so
+ -- a single PBM order staffs every idle factory instead of trickling one unit per
+ -- cycle. That is the stock PBM "one per factory" mode: a negative minimum makes
+@@ -117,13 +162,11 @@ BaseManager = Class(BaseManagerTemplate) {
+         -- Honor explicit Disabled and legacy positive bonus presets. Objective
+         -- migration is handled independently for all standard structure upgrades.
+         do
+-            for _, mod in pairs(__active_mods or {}) do
+-                if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-                    pcall(function()
+-                        import(mod.location .. '/lua/CAIOResolve.lua').Apply()
+-                    end)
+-                    break
+-                end
++            local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++            if selfMod then
++                pcall(function()
++                    import(selfMod.location .. '/lua/CAIOResolve.lua').Apply()
++                end)
+             end
+         end
+         local options = ScenarioInfo and ScenarioInfo.Options or {}
+@@ -194,13 +237,11 @@ BaseManager = Class(BaseManagerTemplate) {
+         -- Independent of PBM templates and bonus engineer production. The
+         -- manager-owned thread is disposed with its normal Trash bag.
+         if not self.CoopStructureAutoUpgradeThread then
+-            for _, mod in pairs(__active_mods or {}) do
+-                if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-                    local upgrades = import(mod.location .. '/lua/CoopStructureAutoUpgrade.lua')
+-                    self.CoopStructureAutoPolicy = upgrades
+-                    self.CoopStructureAutoUpgradeThread = self:ForkThread(upgrades.Worker)
+-                    break
+-                end
++            local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++            if selfMod then
++                local upgrades = import(selfMod.location .. '/lua/CoopStructureAutoUpgrade.lua')
++                self.CoopStructureAutoPolicy = upgrades
++                self.CoopStructureAutoUpgradeThread = self:ForkThread(upgrades.Worker)
+             end
+         end
+     end,
+@@ -209,13 +250,11 @@ BaseManager = Class(BaseManagerTemplate) {
+     -- higher scenario quotas, stock accounting and the ordinary unit cap.
+     SetTotalEngineerCount = function(self, num)
+         do
+-            for _, mod in pairs(__active_mods or {}) do
+-                if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-                    pcall(function()
+-                        import(mod.location .. '/lua/CAIOResolve.lua').Apply()
+-                    end)
+-                    break
+-                end
++            local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++            if selfMod then
++                pcall(function()
++                    import(selfMod.location .. '/lua/CAIOResolve.lua').Apply()
++                end)
+             end
+         end
+         local options = ScenarioInfo and ScenarioInfo.Options
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua
+index 571f78c..8e095b5 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua
+@@ -2,13 +2,55 @@
+ local CoopDiag
+ local CoopAssist
+ local CoopBonusFactoryEngineers
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopAssist = import(mod.location .. '/lua/CoopAssistDiagnostics.lua')
+-        CoopDiag = import(mod.location .. '/lua/CoopAIDiagnostics.lua')
+-        CoopBonusFactoryEngineers = import(mod.location .. '/lua/CoopBonusFactoryEngineers.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopAssist = import(SelfMod.location .. '/lua/CoopAssistDiagnostics.lua')
++    CoopDiag = import(SelfMod.location .. '/lua/CoopAIDiagnostics.lua')
++    CoopBonusFactoryEngineers = import(SelfMod.location .. '/lua/CoopBonusFactoryEngineers.lua')
+ end
+ assert(CoopDiag, 'Coop AI diagnostics: active mod campaign_ai_overhaul not found')
+ assert(CoopBonusFactoryEngineers, 'Coop bonus factory engineers module not found')
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BasicLandAttack_EditorFunctions.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BasicLandAttack_EditorFunctions.lua
+index 01aefee..ce966ee 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BasicLandAttack_EditorFunctions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BasicLandAttack_EditorFunctions.lua
+@@ -6,11 +6,53 @@
+ -----------------------------------------------------------------------------------------------
+ local ScenarioFramework = import("/lua/scenarioframework.lua")
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ 
+ --- Some context information:
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/GenerateNaval.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/GenerateNaval.lua
+index ab75cd8..f1ecf83 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/GenerateNaval.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/GenerateNaval.lua
+@@ -5,11 +5,53 @@
+ -- stay stock.
+ local ScenarioFramework = import('/lua/scenarioframework.lua')
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ 
+ ---@param aiBrain AIBrain
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/LandAssault_EditorFunctions.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/LandAssault_EditorFunctions.lua
+index 4f21368..d74ba86 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/LandAssault_EditorFunctions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/LandAssault_EditorFunctions.lua
+@@ -7,11 +7,53 @@
+ local ScenarioFramework = import("/lua/scenarioframework.lua")
+ local ScenarioPlatoonAI = import("/lua/scenarioplatoonai.lua")
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ 
+ --- Some context information:
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/NavalAttacks_EditorFunctions.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/NavalAttacks_EditorFunctions.lua
+index 94ed934..0d1b409 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/NavalAttacks_EditorFunctions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/NavalAttacks_EditorFunctions.lua
+@@ -5,11 +5,53 @@
+ ----------------------------------------------------------------------------------------------------
+ local ScenarioFramework = import("/lua/scenarioframework.lua")
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ 
+ --- Some context information:
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/lightairattack_EditorFunctions.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/lightairattack_EditorFunctions.lua
+index 1d8a5cc..d64e220 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/lightairattack_EditorFunctions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/lightairattack_EditorFunctions.lua
+@@ -6,11 +6,53 @@
+ ---------------------------------------------------------------------------------------------------
+ local ScenarioFramework = import("/lua/scenarioframework.lua")
+ local CoopPressure
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopPressure = import(mod.location .. '/lua/CoopAttackPressure.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')
+ end
+ 
+ --- Some context information:
+diff --git a/Campaign_AI_Overhaul/hook/lua/SimObjectives.lua b/Campaign_AI_Overhaul/hook/lua/SimObjectives.lua
+index 1e4e873..3924ba0 100644
+--- a/Campaign_AI_Overhaul/hook/lua/SimObjectives.lua
++++ b/Campaign_AI_Overhaul/hook/lua/SimObjectives.lua
+@@ -2,12 +2,54 @@
+ -- registered structure targets gain logical identity across completed upgrades.
+ local CoopTracking
+ local CoopReplacement
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopTracking = import(mod.location .. '/lua/CoopObjectiveTracking.lua')
+-        CoopReplacement = import(mod.location .. '/lua/CoopUnitReplacement.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopTracking = import(SelfMod.location .. '/lua/CoopObjectiveTracking.lua')
++    CoopReplacement = import(SelfMod.location .. '/lua/CoopUnitReplacement.lua')
+ end
+ assert(CoopTracking and CoopReplacement, 'Coop objective tracking modules not found')
+ CoopTracking.SetReplacementRegistry(CoopReplacement)
+diff --git a/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua b/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua
+index 12cf20d..6573147 100644
+--- a/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua
++++ b/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua
+@@ -13,18 +13,66 @@ local CoopAssist
+ local CoopCensus
+ local CoopAirTrace
+ local CoopProd
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopLife = import(mod.location .. '/lua/CoopAttackLifecycle.lua')
+-        CoopAssist = import(mod.location .. '/lua/CoopAssistDiagnostics.lua')
+-        CoopCensus = import(mod.location .. '/lua/CoopEngineerCensus.lua')
+-        CoopDiag = import(mod.location .. '/lua/CoopAIDiagnostics.lua')
+-        CoopAirTrace = import(mod.location .. '/lua/CoopAirUnitTrace.lua')
+-        CoopProd = import(mod.location .. '/lua/CoopProductionTrace.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++-- The brain hook is the one place that reports duplicate copies (one WARN per game).
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', 'Coop AI')
++if SelfMod then
++    CoopLife = import(SelfMod.location .. '/lua/CoopAttackLifecycle.lua')
++    CoopAssist = import(SelfMod.location .. '/lua/CoopAssistDiagnostics.lua')
++    CoopCensus = import(SelfMod.location .. '/lua/CoopEngineerCensus.lua')
++    CoopDiag = import(SelfMod.location .. '/lua/CoopAIDiagnostics.lua')
++    CoopAirTrace = import(SelfMod.location .. '/lua/CoopAirUnitTrace.lua')
++    CoopProd = import(SelfMod.location .. '/lua/CoopProductionTrace.lua')
++end
++-- [DESYNC-FIX Z0] почему: assert здесь ронял весь сим-чанк хука и молча лишал игру
++-- остальной логики; WARN и выход из чанка оставляют стоковый мозг. См. REPORT.md §4.1.
++if not CoopDiag then
++    WARN('Coop AI diagnostics: active mod campaign_ai_overhaul not found; stock campaign AI brain is kept')
++    return
+ end
+-assert(CoopDiag, 'Coop AI diagnostics: active mod campaign_ai_overhaul not found')
+ local CampaignAIBrain = AIBrain
+ 
+ --- A hook of the default FAF campaign AI brain with some modifications.
+diff --git a/Campaign_AI_Overhaul/hook/lua/editor/BaseManagerBuildConditions.lua b/Campaign_AI_Overhaul/hook/lua/editor/BaseManagerBuildConditions.lua
+index a3f7f9d..fb6bb4a 100644
+--- a/Campaign_AI_Overhaul/hook/lua/editor/BaseManagerBuildConditions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/editor/BaseManagerBuildConditions.lua
+@@ -9,12 +9,54 @@
+ local AIUtils = import("/lua/ai/aiutilities.lua")
+ local CoopStaff
+ local CoopBonusFactoryEngineers
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopStaff = import(mod.location .. '/lua/CoopEngineerStaffPolicy.lua')
+-        CoopBonusFactoryEngineers = import(mod.location .. '/lua/CoopBonusFactoryEngineers.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
+     end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopStaff = import(SelfMod.location .. '/lua/CoopEngineerStaffPolicy.lua')
++    CoopBonusFactoryEngineers = import(SelfMod.location .. '/lua/CoopBonusFactoryEngineers.lua')
+ end
+ 
+ --- Upvalue scope for performace
+diff --git a/Campaign_AI_Overhaul/hook/lua/sim/units/FactoryUnit.lua b/Campaign_AI_Overhaul/hook/lua/sim/units/FactoryUnit.lua
+index 30dd3be..8fbfa78 100644
+--- a/Campaign_AI_Overhaul/hook/lua/sim/units/FactoryUnit.lua
++++ b/Campaign_AI_Overhaul/hook/lua/sim/units/FactoryUnit.lua
+@@ -1,11 +1,53 @@
+ -- Bridge the actual upgrade state: faction overrides may omit `order` when
+ -- delegating, so Unit.OnStopBuild is not an order oracle. No faction-specific code.
+ local CoopReplacement
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopReplacement = import(mod.location .. '/lua/CoopUnitReplacement.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopReplacement = import(SelfMod.location .. '/lua/CoopUnitReplacement.lua')
+ end
+ assert(CoopReplacement, 'Coop unit replacement module not found')
+ local Template = FactoryUnit
+diff --git a/Campaign_AI_Overhaul/hook/lua/sim/units/StructureUnit.lua b/Campaign_AI_Overhaul/hook/lua/sim/units/StructureUnit.lua
+index e298538..6ba8dd5 100644
+--- a/Campaign_AI_Overhaul/hook/lua/sim/units/StructureUnit.lua
++++ b/Campaign_AI_Overhaul/hook/lua/sim/units/StructureUnit.lua
+@@ -1,11 +1,53 @@
+ -- Bridge the actual upgrade state: faction overrides may omit `order` when
+ -- delegating, so Unit.OnStopBuild is not an order oracle. No faction-specific code.
+ local CoopReplacement
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        CoopReplacement = import(mod.location .. '/lua/CoopUnitReplacement.lua')
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    CoopReplacement = import(SelfMod.location .. '/lua/CoopUnitReplacement.lua')
+ end
+ assert(CoopReplacement, 'Coop unit replacement module not found')
+ local Template = StructureUnit
+diff --git a/Campaign_AI_Overhaul/lua/CoopAttackPressure.lua b/Campaign_AI_Overhaul/lua/CoopAttackPressure.lua
+index b04eaa1..cc0efab 100644
+--- a/Campaign_AI_Overhaul/lua/CoopAttackPressure.lua
++++ b/Campaign_AI_Overhaul/lua/CoopAttackPressure.lua
+@@ -6,15 +6,58 @@ local MAX_MEMBERS = 128
+ local active = {}
+ 
+ local CAIOResolve
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++
+ local function ResolveModule()
+     if CAIOResolve ~= nil then return CAIOResolve or nil end
+     CAIOResolve = false
+-    for _, mod in pairs(__active_mods or {}) do
+-        if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-            local ok, module = pcall(import, mod.location .. '/lua/CAIOResolve.lua')
+-            if ok and type(module) == 'table' then CAIOResolve = module end
+-            break
+-        end
++    local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++    if selfMod then
++        local ok, module = pcall(import, selfMod.location .. '/lua/CAIOResolve.lua')
++        if ok and type(module) == 'table' then CAIOResolve = module end
+     end
+     return CAIOResolve or nil
+ end
+diff --git a/Campaign_AI_Overhaul/lua/CoopBonusFactoryEngineers.lua b/Campaign_AI_Overhaul/lua/CoopBonusFactoryEngineers.lua
+index cde51d5..316c1d9 100644
+--- a/Campaign_AI_Overhaul/lua/CoopBonusFactoryEngineers.lua
++++ b/Campaign_AI_Overhaul/lua/CoopBonusFactoryEngineers.lua
+@@ -5,15 +5,58 @@ local TriggerFile = import('/lua/scenariotriggers.lua')
+ local UpgradeTemplates = import('/lua/upgradetemplates.lua')
+ 
+ local CAIOResolve
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++
+ local function ResolveModule()
+     if CAIOResolve ~= nil then return CAIOResolve or nil end
+     CAIOResolve = false
+-    for _, mod in pairs(__active_mods or {}) do
+-        if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-            local ok, module = pcall(import, mod.location .. '/lua/CAIOResolve.lua')
+-            if ok and type(module) == 'table' then CAIOResolve = module end
+-            break
+-        end
++    local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++    if selfMod then
++        local ok, module = pcall(import, selfMod.location .. '/lua/CAIOResolve.lua')
++        if ok and type(module) == 'table' then CAIOResolve = module end
+     end
+     return CAIOResolve or nil
+ end
+@@ -41,12 +84,10 @@ local StructureUpgrades
+ local function CanonicalUpgradeModule()
+     if StructureUpgrades ~= nil then return StructureUpgrades or nil end
+     StructureUpgrades = false
+-    for _, mod in pairs(__active_mods or {}) do
+-        if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-            local ok, module = pcall(import, mod.location .. '/lua/CoopStructureAutoUpgrade.lua')
+-            if ok and type(module) == 'table' then StructureUpgrades = module end
+-            break
+-        end
++    local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++    if selfMod then
++        local ok, module = pcall(import, selfMod.location .. '/lua/CoopStructureAutoUpgrade.lua')
++        if ok and type(module) == 'table' then StructureUpgrades = module end
+     end
+     return StructureUpgrades or nil
+ end
+diff --git a/Campaign_AI_Overhaul/lua/CoopStructureAutoUpgrade.lua b/Campaign_AI_Overhaul/lua/CoopStructureAutoUpgrade.lua
+index 0dade38..a2c7c97 100644
+--- a/Campaign_AI_Overhaul/lua/CoopStructureAutoUpgrade.lua
++++ b/Campaign_AI_Overhaul/lua/CoopStructureAutoUpgrade.lua
+@@ -2,12 +2,54 @@
+ -- Exact maintained-template name proofs; no radius/world/blueprint scans or PBM IDs.
+ local Replacement
+ local CAIOResolve
+-for _, mod in pairs(__active_mods or {}) do
+-    if tostring(mod.uid):sub(1, 20) == 'campaign_ai_overhaul' then
+-        Replacement = import(mod.location .. '/lua/CoopUnitReplacement.lua')
+-        pcall(function() CAIOResolve = import(mod.location .. '/lua/CAIOResolve.lua') end)
+-        break
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
+     end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++if SelfMod then
++    Replacement = import(SelfMod.location .. '/lua/CoopUnitReplacement.lua')
++    pcall(function() CAIOResolve = import(SelfMod.location .. '/lua/CAIOResolve.lua') end)
+ end
+ assert(Replacement, 'Coop replacement registry not found')
+ 
+diff --git a/coop-ai-audit/tests/test_air_unit_trace.py b/coop-ai-audit/tests/test_air_unit_trace.py
+index b6c516f..ab18f62 100644
+--- a/coop-ai-audit/tests/test_air_unit_trace.py
++++ b/coop-ai-audit/tests/test_air_unit_trace.py
+@@ -196,9 +196,10 @@ class AirTraceHooksTests(unittest.TestCase):
+ 
+     def test_module_is_imported_through_the_prefix_rule(self):
+         self.assertIn("local CoopAirTrace", self.text)
+-        self.assertIn("CoopAirTrace = import(mod.location .. '/lua/CoopAirUnitTrace.lua')",
++        self.assertIn("CoopAirTrace = import(SelfMod.location .. '/lua/CoopAirUnitTrace.lua')",
+                       self.text)
+-        self.assertIn("sub(1, 20) == 'campaign_ai_overhaul'", self.text)
++        # [DESYNC-FIX Z0] version-aware lookup instead of the first prefix match.
++        self.assertIn("ResolveSelfMod('campaign_ai_overhaul', 'Coop AI')", self.text)
+ 
+     def test_hooked_at_order_formed_and_beat_only(self):
+         self.assertEqual(self.text.count('CoopAirTrace.OnOrder('), 1)
+diff --git a/coop-ai-audit/tests/test_desync_fix_z0.py b/coop-ai-audit/tests/test_desync_fix_z0.py
+new file mode 100644
+index 0000000..b028c0e
+--- /dev/null
++++ b/coop-ai-audit/tests/test_desync_fix_z0.py
+@@ -0,0 +1,156 @@
++"""[DESYNC-FIX Z0] the mod finds its own copy by the highest numeric version (T1/T2).
++
++`__active_mods` is an array in the order the engine loaded the mods, and that
++order differs between clients. With two enabled copies of the mod
++(`campaign_ai_overhaul_49` + `_50`), "first prefix match + break" could import
++the modules of different copies on different clients. Every lookup now walks the
++whole array, picks the highest numeric version (the `version` field, else the
++uid tail) and breaks ties by the greater uid string - the same result whatever
++the order (REPORT.md §4.1).
++
++T1: pairs _49/_50, _9/_50 and _99/_126 in both orders resolve to the newer copy;
++exactly one WARN names the duplicate. T2: no copy -> the brain hook warns and
++keeps the stock brain instead of failing the sim chunk with assert.
++"""
++import re
++import unittest
++from pathlib import Path
++
++from lupa import LuaRuntime
++
++ROOT = Path(__file__).resolve().parents[2]
++MOD = ROOT / 'Campaign_AI_Overhaul'
++BRAIN_HOOK = MOD / 'hook/lua/aibrains/campaign-ai.lua'
++
++# Every file that used to carry its own `pairs(__active_mods)` loop.
++RESOLVING_FILES = [
++    'hook/lua/aibrains/campaign-ai.lua',
++    'hook/lua/AI/AttackManager.lua',
++    'hook/lua/AI/OpAI/AirAttacks_EditorFunctions.lua',
++    'hook/lua/AI/OpAI/BasicLandAttack_EditorFunctions.lua',
++    'hook/lua/AI/OpAI/LandAssault_EditorFunctions.lua',
++    'hook/lua/AI/OpAI/NavalAttacks_EditorFunctions.lua',
++    'hook/lua/AI/OpAI/lightairattack_EditorFunctions.lua',
++    'hook/lua/AI/OpAI/BaseManager.lua',
++    'hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua',
++    'hook/lua/AI/OpAI/GenerateNaval.lua',
++    'hook/lua/sim/units/FactoryUnit.lua',
++    'hook/lua/sim/units/StructureUnit.lua',
++    'hook/lua/SimObjectives.lua',
++    'hook/lua/editor/BaseManagerBuildConditions.lua',
++    'lua/CoopAttackPressure.lua',
++    'lua/CoopBonusFactoryEngineers.lua',
++    'lua/CoopStructureAutoUpgrade.lua',
++]
++
++
++def helper_text(source):
++    start = source.index('local function ResolveSelfMod(')
++    end = source.index('\nend\n', start) + len('\nend\n')
++    return source[start:end]
++
++
++def brain_block():
++    """The resolution block of the brain hook: helper, lookup, imports, fallback."""
++    text = BRAIN_HOOK.read_text()
++    start = text.index('local CoopLife\n')
++    end = text.index("    return\nend\n", start) + len("    return\nend\n")
++    return text[start:end]
++
++
++def run_brain_block(mods):
++    lua = LuaRuntime()
++    entries = ', '.join(
++        "{uid='%s', location='%s'%s}" % (uid, location, '' if version is None else ', version=%r' % version)
++        for uid, location, version in mods
++    )
++    lua.execute('''
++        __active_mods = {%s}
++        importedPaths = {}
++        warnings = {}
++        import = function(path) importedPaths[path] = true; return {} end
++        WARN = function(message) table.insert(warnings, message) end
++        table.getn = table.getn or function(t) return #t end
++    ''' % entries)
++    lua.execute(brain_block())
++    return lua.globals()
++
++
++class ResolveSelfModTests(unittest.TestCase):
++    def test_no_lookup_walks_active_mods_by_first_match(self):
++        offenders = []
++        for path in MOD.rglob('*.lua'):
++            # a few stock headers are not UTF-8 (latin-1 copyright sign)
++            text = path.read_bytes().decode('utf-8', errors='replace')
++            if re.search(r'pairs\s*\(\s*__active_mods', text):
++                offenders.append(path.relative_to(MOD).as_posix())
++        self.assertEqual(offenders, [])
++
++    def test_the_helper_is_byte_identical_in_every_resolving_file(self):
++        copies = {}
++        for relative in RESOLVING_FILES:
++            text = (MOD / relative).read_text(encoding='utf-8')
++            self.assertEqual(text.count('local function ResolveSelfMod('), 1, relative)
++            copies[relative] = helper_text(text)
++        self.assertEqual(len(set(copies.values())), 1, 'one helper text in all files')
++
++    def test_only_the_brain_hook_reports_duplicates(self):
++        for relative in RESOLVING_FILES:
++            text = (MOD / relative).read_text(encoding='utf-8')
++            tagged = text.count("ResolveSelfMod('campaign_ai_overhaul', 'Coop AI')")
++            silent = text.count("ResolveSelfMod('campaign_ai_overhaul', nil)")
++            if relative == 'hook/lua/aibrains/campaign-ai.lua':
++                self.assertEqual((tagged, silent), (1, 0), relative)
++            else:
++                self.assertEqual(tagged, 0, relative)
++                self.assertGreaterEqual(silent, 1, relative)
++
++    def test_t1_the_newer_copy_wins_in_both_orders_with_one_warning(self):
++        pairs = [
++            (('campaign_ai_overhaul_49', '/mods/cao49', 49), ('campaign_ai_overhaul_50', '/mods/cao50', 50)),
++            (('campaign_ai_overhaul_9', '/mods/cao9', None), ('campaign_ai_overhaul_50', '/mods/cao50', None)),
++            (('campaign_ai_overhaul_99', '/mods/cao99', None), ('campaign_ai_overhaul_126', '/mods/cao126', None)),
++            (('campaign_ai_overhaul_50', '/mods/cao50', '50'), ('campaign_ai_overhaul_51', '/mods/cao51', '51')),
++        ]
++        unrelated = ('unrelated_mod_7', '/mods/other', 7)
++        for old, new in pairs:
++            for order in ([old, new, unrelated], [unrelated, new, old]):
++                with self.subTest(pair=(old[0], new[0]), order=[m[0] for m in order]):
++                    g = run_brain_block(order)
++                    imported = sorted(g.importedPaths.keys())
++                    self.assertEqual(imported, [
++                        new[1] + '/lua/CoopAIDiagnostics.lua',
++                        new[1] + '/lua/CoopAirUnitTrace.lua',
++                        new[1] + '/lua/CoopAssistDiagnostics.lua',
++                        new[1] + '/lua/CoopAttackLifecycle.lua',
++                        new[1] + '/lua/CoopEngineerCensus.lua',
++                        new[1] + '/lua/CoopProductionTrace.lua',
++                    ])
++                    warnings = list(g.warnings.values())
++                    self.assertEqual(len(warnings), 1, warnings)
++                    self.assertTrue(warnings[0].startswith('Coop AI: 2 copies of the mod are enabled; using ' + new[0]), warnings[0])
++
++    def test_t1_a_longer_prefix_is_not_a_copy_and_a_single_copy_is_silent(self):
++        g = run_brain_block([('campaign_ai_overhauled_99', '/mods/extra', 99),
++                             ('campaign_ai_overhaul_50', '/mods/cao50', 50)])
++        self.assertIn('/mods/cao50/lua/CoopAIDiagnostics.lua', g.importedPaths)
++        self.assertNotIn('/mods/extra/lua/CoopAIDiagnostics.lua', g.importedPaths)
++        self.assertEqual(len(list(g.warnings.values())), 0)
++
++    def test_t2_without_a_copy_the_hook_warns_and_keeps_the_stock_brain(self):
++        g = run_brain_block([('unrelated_mod_7', '/mods/other', 7)])
++        self.assertEqual(list(g.importedPaths.keys()), [])
++        warnings = list(g.warnings.values())
++        self.assertEqual(len(warnings), 1, warnings)
++        self.assertIn('active mod campaign_ai_overhaul not found; stock campaign AI brain is kept', warnings[0])
++        self.assertNotIn('assert(CoopDiag', BRAIN_HOOK.read_text())
++
++    def test_in_function_lookups_resolve_at_call_time_without_pairs(self):
++        """BaseManager's three call-time lookups use the file-level helper."""
++        text = (MOD / 'hook/lua/AI/OpAI/BaseManager.lua').read_text(encoding='utf-8')
++        self.assertEqual(text.count("local selfMod = ResolveSelfMod('campaign_ai_overhaul', nil)"), 3)
++        self.assertNotIn('break', helper_text(text))
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/coop-ai-audit/tests/test_diagnostics.py b/coop-ai-audit/tests/test_diagnostics.py
+index eb0b9f8..5a2bb86 100644
+--- a/coop-ai-audit/tests/test_diagnostics.py
++++ b/coop-ai-audit/tests/test_diagnostics.py
+@@ -121,7 +121,13 @@ class DiagnosticsTests(unittest.TestCase):
+                     lua = LuaRuntime()
+                     text = (MOD / name).read_text()
+                     start = text.index('local CoopDiag\n')
+-                    marker = "assert(CoopDiag, 'Coop AI diagnostics: active mod campaign_ai_overhaul not found')"
++                    # [DESYNC-FIX Z0] the block ends with the import of the last module.
++                    if name == 'aibrains/campaign-ai.lua':
++                        marker = "CoopProd = import(SelfMod.location .. '/lua/CoopProductionTrace.lua')\nend\n"
++                    elif name == 'AI/AttackManager.lua':
++                        marker = "CoopPressure = import(SelfMod.location .. '/lua/CoopAttackPressure.lua')\nend\n"
++                    else:
++                        marker = "CoopBonusFactoryEngineers = import(SelfMod.location .. '/lua/CoopBonusFactoryEngineers.lua')\nend\n"
+                     end = text.index(marker) + len(marker)
+                     lua.execute("__active_mods={{uid='unrelated',location='/mods/other'},"
+                                 "{uid='campaign_ai_overhaul',location='/mods/" + folder + "'}}; "
+diff --git a/coop-ai-audit/tests/test_engineer_staff_policy.py b/coop-ai-audit/tests/test_engineer_staff_policy.py
+index f6880eb..a31cb95 100644
+--- a/coop-ai-audit/tests/test_engineer_staff_policy.py
++++ b/coop-ai-audit/tests/test_engineer_staff_policy.py
+@@ -6,6 +6,13 @@ from test_source_probes import ROOT, MOD, adapt_loops
+ POLICY = (ROOT / 'Coop_AI_Mod/lua/CoopEngineerStaffPolicy.lua').read_text()
+ 
+ 
++
++def resolve_helper(source):
++    """[DESYNC-FIX Z0] the file-level ResolveSelfMod local, for sliced functions."""
++    start = source.index('local function ResolveSelfMod(')
++    end = source.index('\nend\n', start) + len('\nend\n')
++    return source[start:end]
++
+ class EngineerStaffPolicyTests(unittest.TestCase):
+     def runtime(self):
+         lua = LuaRuntime()
+@@ -104,7 +111,7 @@ class EngineerStaffPolicyTests(unittest.TestCase):
+         src=(MOD/'AI/OpAI/BaseManager.lua').read_text()
+         start=src.index('    SetTotalEngineerCount = function(self, num)')
+         end=src.index('\n    end,',start)+len('\n    end')
+-        snippet=src[start:end].replace('    SetTotalEngineerCount = function(self, num)','function TestSet(self, num)',1)
++        snippet=resolve_helper(src)+src[start:end].replace('    SetTotalEngineerCount = function(self, num)','function TestSet(self, num)',1)
+         l.execute(snippet)
+         l.execute('TestSet(manager,1)');self.assertEqual(l.eval('manager.EngineerQuantity'),1)
+         l.execute('ScenarioInfo.Options.CoopEngineerMinimum=3; TestSet(manager,1)')
+diff --git a/coop-ai-audit/tests/test_mission_objective_upgrade.py b/coop-ai-audit/tests/test_mission_objective_upgrade.py
+index 5c13c1c..45ebb24 100644
+--- a/coop-ai-audit/tests/test_mission_objective_upgrade.py
++++ b/coop-ai-audit/tests/test_mission_objective_upgrade.py
+@@ -27,6 +27,13 @@ def adapt(source):
+                   else m[1] + 'pairs(' + m[2] + ')' + m[3], source)
+ 
+ 
++
++def resolve_helper(source):
++    """[DESYNC-FIX Z0] the file-level ResolveSelfMod local, for sliced functions."""
++    start = source.index('local function ResolveSelfMod(')
++    end = source.index('\nend\n', start) + len('\nend\n')
++    return source[start:end]
++
+ def runtime():
+     lua = LuaRuntime()
+     lua.execute('''
+@@ -99,7 +106,7 @@ def runtime():
+     lua.execute(adapt(top))
+     start = BM.index('    CoopBonusUpgradeFactory = function(')
+     end = BM.index('\n    end,', start) + len('\n    end')
+-    lua.execute(BM[start:end].replace('CoopBonusUpgradeFactory =', 'BonusWrapper =', 1))
++    lua.execute(resolve_helper(BM) + BM[start:end].replace('CoopBonusUpgradeFactory =', 'BonusWrapper =', 1))
+     lua.execute('manager.CoopBonusUpgradeFactory=BonusWrapper')
+     lua.globals().bonus = lua.execute(BONUS)
+     for name, item in FIXTURE['snippets'].items():
+diff --git a/coop-ai-audit/tests/test_production_trace.py b/coop-ai-audit/tests/test_production_trace.py
+index babfde6..80abdac 100644
+--- a/coop-ai-audit/tests/test_production_trace.py
++++ b/coop-ai-audit/tests/test_production_trace.py
+@@ -294,8 +294,9 @@ class ProductionTraceHookTests(unittest.TestCase):
+     def test_hooked_at_order_and_snapshot_only(self):
+         self.assertEqual(self.text.count('CoopProd.OnOrder('), 1)
+         self.assertEqual(self.text.count('CoopProd.Snapshot('), 1)
+-        self.assertIn("CoopProd = import(mod.location .. '/lua/CoopProductionTrace.lua')", self.text)
+-        self.assertIn("sub(1, 20) == 'campaign_ai_overhaul'", self.text)
++        self.assertIn("CoopProd = import(SelfMod.location .. '/lua/CoopProductionTrace.lua')", self.text)
++        # [DESYNC-FIX Z0] version-aware lookup instead of the first prefix match.
++        self.assertIn("ResolveSelfMod('campaign_ai_overhaul', 'Coop AI')", self.text)
+ 
+     def test_lobby_option_disabled_by_default(self):
+         text = OPTIONS.read_text()
+diff --git a/coop-ai-audit/tests/test_structure_auto_upgrade.py b/coop-ai-audit/tests/test_structure_auto_upgrade.py
+index 1bbe271..d471568 100644
+--- a/coop-ai-audit/tests/test_structure_auto_upgrade.py
++++ b/coop-ai-audit/tests/test_structure_auto_upgrade.py
+@@ -86,6 +86,13 @@ def runtime(live=False):
+     return lua
+ 
+ 
++
++def resolve_helper(source):
++    """[DESYNC-FIX Z0] the file-level ResolveSelfMod local, for sliced functions."""
++    start = source.index('local function ResolveSelfMod(')
++    end = source.index('\nend\n', start) + len('\nend\n')
++    return source[start:end]
++
+ class StructureAutoUpgradeTests(unittest.TestCase):
+     def run_lua(self, code):
+         lua = runtime()
+@@ -301,7 +308,7 @@ class StructureAutoUpgradeTests(unittest.TestCase):
+             manager.ForkThread=function(self,fn) assert(fn==upgrades.Worker); starts=starts+1; return {} end
+             import=function(p) assert(p=='/mods/test/lua/CoopStructureAutoUpgrade.lua'); return upgrades end
+         ''')
+-        lua.execute(source[a:b])
++        lua.execute(resolve_helper(source)+source[a:b])
+         lua.execute("Initialize(manager,brain,'B',{},100,{},false); Initialize(manager,brain,'B',{},100,{},false); assert(starts==1)")
+ 
+     def test_lobby_default_and_standard_lua50_syntax(self):
+-- 
+2.39.5
+

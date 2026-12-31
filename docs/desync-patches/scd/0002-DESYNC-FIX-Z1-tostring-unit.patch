@@ -1,0 +1,326 @@
+From 5a02ec2794c12341ccbd97056013bdfafd95f27d Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:39:56 +0000
+Subject: [PATCH 2/7] =?UTF-8?q?[DESYNC-FIX=20Z1]=20=D0=9A=D0=BE=D0=BC?=
+ =?UTF-8?q?=D0=BF=D0=B0=D1=80=D0=B0=D1=82=D0=BE=D1=80=D1=8B=20=D1=81=D0=BE?=
+ =?UTF-8?q?=D1=80=D1=82=D0=B8=D1=80=D0=BE=D0=B2=D0=BE=D0=BA=20=D0=B1=D0=B5?=
+ =?UTF-8?q?=D0=B7=20tostring(unit)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Пять компараторов table.sort (AutoRecruitForDomain, Park.Shields, Park.Ranks,
+CollectJobCandidates, ScanStructuresForDomain) заканчивались
+tostring(<юнит|Bp>) — значением, зависящим от процесса. Теперь цепочка ключей:
+EntityId → позиция (x, затем z; заданная раньше отсутствующей, симметрично) →
+false в обе стороны (записи взаимозаменяемы). Для vanishedList сравниваются
+сами значения rec.Bp (строка BlueprintId) и rec.EntityId (число снимка).
+Попадание в ветку равных EntityId считается (RosterWatch.SortTies, зеркало в
+GetJobsMetrics().SortTies) и один раз за игру пишется bounded WARN с tick=
+(REPORT.md §4.2, §8 шаг 7): по коду ветка для живых юнитов недостижима.
+Хелпер живёт в RosterWatch: главный чанк на пределе 200 локалов Lua 5.0.
+
+Тест: tests/test_desync_fix_z1_comparators.py — T3 (разные EntityId в двух
+порядках, полностью равные ключи → одинаковые снимки + счётчик, антисимметрия
+и nil-позиции, отсутствие tostring в компараторах).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ lua/sim/domain_visual_prototype.lua     |  78 ++++++++++++-
+ tests/test_desync_fix_z1_comparators.py | 145 ++++++++++++++++++++++++
+ 2 files changed, 218 insertions(+), 5 deletions(-)
+ create mode 100644 tests/test_desync_fix_z1_comparators.py
+
+diff --git a/lua/sim/domain_visual_prototype.lua b/lua/sim/domain_visual_prototype.lua
+index 7a6055f..ddd84dc 100644
+--- a/lua/sim/domain_visual_prototype.lua
++++ b/lua/sim/domain_visual_prototype.lua
+@@ -723,6 +723,48 @@ local RosterWatch = {
+ 
+ local ReportScanError = false     -- defined with JobsMetrics; forward declared
+ 
++--- [DESYNC-FIX Z1] почему: tostring(<юнит>) — значение, зависящее от процесса, и не
++--- может быть ключом порядка в lockstep-симе; после EntityId порядок добивается
++--- позицией, при полной неразличимости — false в обе стороны. См. REPORT.md §4.2.
++--- По коду ветка недостижима для живых юнитов (EntityId уникален, списки строятся
++--- по одному разу на юнит); счётчик и bounded WARN с tick= проверяют это в игре
++--- (REPORT.md §8 шаг 7). Живёт в RosterWatch: главный чанк на пределе 200 локалов.
++RosterWatch.SortTies = 0
++RosterWatch.SortTieLogs = 0
++RosterWatch.SortTieLogLimit = 3
++
++RosterWatch.NoteSortTie = function(context)
++    RosterWatch.SortTies = RosterWatch.SortTies + 1
++    if RosterWatch.SortTieLogs < RosterWatch.SortTieLogLimit then
++        RosterWatch.SortTieLogs = RosterWatch.SortTieLogs + 1
++        local tick = RosterWatch.ReadTick()
++        WARN("Supreme Commander Domain E4: sort tie in " .. tostring(context)
++            .. " tick=" .. tostring(tick or "unavailable")
++            .. " (two entries share an EntityId; order falls back to position)")
++    end
++end
++
++--- Full order for two sort entries that share an EntityId: by position x, then
++--- z; a given position sorts before a missing one (symmetric: cmp(a, nil) is
++--- true, cmp(nil, a) is false); fully equal entries return false both ways and
++--- are interchangeable for every caller (same unit identity, same position).
++RosterWatch.TieByPosition = function(context, positionA, positionB)
++    RosterWatch.NoteSortTie(context)
++    if positionA and positionB then
++        if positionA[1] ~= positionB[1] then
++            return positionA[1] < positionB[1]
++        end
++        if positionA[3] ~= positionB[3] then
++            return positionA[3] < positionB[3]
++        end
++        return false
++    end
++    if positionA then
++        return true
++    end
++    return false
++end
++
+ --- Reads a global without going through the strict-globals metatable.
+ --- game_28259025 (v32) ended with 111 "access to nonexistent global variable
+ --- GameTick" reports: after the match closed, every plain read of the vanished
+@@ -2151,7 +2193,9 @@ local function AutoRecruitForDomain(domain)
+             return idA < idB
+         end
+ 
+-        return tostring(a.Unit) < tostring(b.Unit)
++        -- [DESYNC-FIX Z1] почему: tostring(unit) процессо-зависим; равные EntityId
++        -- добиваются позицией кандидата, иначе false (см. RosterWatch.TieByPosition).
++        return RosterWatch.TieByPosition("auto-recruit", a.Position, b.Position)
+     end)
+ 
+     local recruited = 0
+@@ -3077,7 +3121,9 @@ function Park.Shields(domain)
+             if idA ~= idB then
+                 return idA < idB
+             end
+-            return tostring(a.Unit) < tostring(b.Unit)
++            -- [DESYNC-FIX Z1] почему: tostring(unit) процессо-зависим; равные
++            -- EntityId добиваются позицией записи, иначе false (взаимозаменяемы).
++            return RosterWatch.TieByPosition("park shields", a.Pos, b.Pos)
+         end)
+     end
+ 
+@@ -3123,7 +3169,9 @@ function Park.Ranks(domain)
+         if idA ~= idB then
+             return idA < idB
+         end
+-        return tostring(a) < tostring(b)
++        -- [DESYNC-FIX Z1] почему: tostring(unit) процессо-зависим; равные EntityId
++        -- добиваются позицией юнита (pcall: чтение позиции может отказать), иначе false.
++        return RosterWatch.TieByPosition("park ranks", ReadUnitPosition(a), ReadUnitPosition(b))
+     end)
+ 
+     local ranks = { Order = order, Count = table.getn(order), Raw = raw }
+@@ -5469,6 +5517,7 @@ local function CollectJobCandidates(domain, job)
+                     table.insert(eligible, {
+                         Unit = unit,
+                         Dist = dist,
++                        Pos = pos or false,   -- [DESYNC-FIX Z1] tie-break key after EntityId
+                         MemberTier = GetCandidateMemberTier(domain, unit),
+                         UpgradeHops = upgradeHops or 0,
+                         ResolvedBp = resolvedBp,
+@@ -5495,7 +5544,9 @@ local function CollectJobCandidates(domain, job)
+             return idA < idB
+         end
+ 
+-        return tostring(a.Unit) < tostring(b.Unit)
++        -- [DESYNC-FIX Z1] почему: tostring(unit) процессо-зависим; равные EntityId
++        -- добиваются позицией кандидата (снята при сборе), иначе false.
++        return RosterWatch.TieByPosition("job candidates", a.Pos, b.Pos)
+     end)
+ 
+     return eligible
+@@ -8279,7 +8330,21 @@ local function ScanStructuresForDomain(domain, candidates, builderFocus)
+         if a.Pos[3] ~= b.Pos[3] then
+             return a.Pos[3] < b.Pos[3]
+         end
+-        return tostring(a.Bp) < tostring(b.Bp)
++        -- [DESYNC-FIX Z1] почему: rec.Bp — строка BlueprintId (или false), rec.EntityId —
++        -- число снимка (или false): сравниваются сами значения, без tostring; при
++        -- полном равенстве false в обе стороны — записи одной клетки, одного
++        -- blueprint и одного юнита взаимозаменяемы для rebuild-claims.
++        local bpA = a.Bp or ""
++        local bpB = b.Bp or ""
++        if bpA ~= bpB then
++            return bpA < bpB
++        end
++        local idA = a.EntityId or 0
++        local idB = b.EntityId or 0
++        if idA ~= idB then
++            return idA < idB
++        end
++        return false
+     end)
+ 
+     local claims = ScanMemory.RebuildClaims(domain.Owner)
+@@ -9126,6 +9191,9 @@ function ScanMemory.CloseRebuildAt(domain, key)
+ end
+ 
+ function GetJobsMetrics()
++    -- [DESYNC-FIX Z1] read-time mirror of the comparator tie counter (RosterWatch
++    -- is declared long before JobsMetrics, so it cannot write here directly).
++    JobsMetrics.SortTies = RosterWatch.SortTies
+     return JobsMetrics
+ end
+ 
+diff --git a/tests/test_desync_fix_z1_comparators.py b/tests/test_desync_fix_z1_comparators.py
+new file mode 100644
+index 0000000..8f7526f
+--- /dev/null
++++ b/tests/test_desync_fix_z1_comparators.py
+@@ -0,0 +1,145 @@
++"""[DESYNC-FIX Z1] sort comparators without tostring(unit) (T3).
++
++`tostring(<unit>)` is a process-dependent value: it cannot be the last key of a
++`table.sort` in a lockstep simulation (REPORT.md §4.2). The five comparators now
++end with EntityId -> position -> `false` (equal entries are interchangeable), and
++the tie branch is counted and reported once per game with `tick=` so the game
++can confirm what the code says: it is not reached for live units.
++
++T3: distinct EntityIds in two input orders -> one order; a pair with fully equal
++keys -> identical snapshots in both orders and a counted tie; antisymmetry of
++the tie-break (cmp(a, b) == not cmp(b, a) for unequal keys) and no crash on a
++nil position.
++"""
++import unittest
++
++from lupa.lua51 import LuaRuntime
++
++from test_domain_jobs import JOB_MOCKS, MOCKS, SIM_SOURCE
++
++RECT = """
++Create({ Active = true, Polygon = {
++    { 10, 0, 10 }, { 50, 0, 10 }, { 50, 0, 50 }, { 10, 0, 50 },
++} })
++"""
++
++# Test-only handle on the module-local table; the mod itself exports nothing new.
++EXPOSE = "\nfunction GetRosterWatchForTests() return RosterWatch end\n"
++
++
++def runtime():
++    lua = LuaRuntime(unpack_returned_tuples=True)
++    lua.execute(MOCKS)
++    lua.execute(JOB_MOCKS)
++    lua.execute(SIM_SOURCE + EXPOSE)
++    return lua
++
++
++def member_ids(lua, order):
++    """Staff `order` (a Lua table constructor of engineers) and read the parking ranks."""
++    return list(lua.execute(RECT + r"""
++        local engineers = %s
++        ArmyBrains[1].Structures = {}
++        ArmyBrains[1].Engineers = engineers
++        AssignSelected({ Position = { 30, 0, 30 } }, engineers)
++        local members = GetParkingSnapshot().Domains["1"].Members
++        local ids = {}
++        for index = 1, table.getn(members) do ids[index] = members[index].Id end
++        return ids
++    """ % order).values())
++
++
++class ComparatorTests(unittest.TestCase):
++    def test_t3_distinct_entity_ids_give_one_order_whatever_the_input_order(self):
++        first = member_ids(runtime(), """{
++            makeJobEngineer({ 20, 0, 20 }), makeJobEngineer({ 22, 0, 22 }), makeJobEngineer({ 24, 0, 24 })
++        }""")
++        second = member_ids(runtime(), """{
++            makeJobEngineer({ 24, 0, 24 }), makeJobEngineer({ 20, 0, 20 }), makeJobEngineer({ 22, 0, 22 })
++        }""")
++        self.assertEqual(len(first), 3)
++        self.assertEqual(first, sorted(first))
++        self.assertEqual(first, second)
++
++    def test_t3_fully_equal_keys_are_interchangeable_and_the_tie_is_counted(self):
++        snapshots = []
++        for order in ("{ a, b }", "{ b, a }"):
++            lua = runtime()
++            ids = lua.execute(RECT + r"""
++                a = makeJobEngineer({ 20, 0, 20 })
++                b = makeJobEngineer({ 20, 0, 20 })
++                a.EntityId = 0
++                b.EntityId = 0
++                local engineers = %s
++                ArmyBrains[1].Structures = {}
++                ArmyBrains[1].Engineers = engineers
++                AssignSelected({ Position = { 30, 0, 30 } }, engineers)
++                local members = GetParkingSnapshot().Domains["1"].Members
++                local ids = {}
++                for index = 1, table.getn(members) do
++                    ids[index] = tostring(members[index].Id) .. "@" .. tostring(members[index].Spot and members[index].Spot[1])
++                end
++                return ids
++            """ % order)
++            snapshots.append(list(ids.values()))
++            metrics = lua.globals().GetJobsMetrics()
++            self.assertGreater(metrics.SortTies, 0, "the equal-id branch is counted")
++            ties = [line for line in lua.globals().logs.values()
++                    if "sort tie in park ranks tick=" in line]
++            self.assertTrue(1 <= len(ties) <= 3, ties)
++            self.assertTrue(ties[0].startswith("Supreme Commander Domain E4:"), ties[0])
++            self.assertNotIn("0x", ties[0])
++        self.assertEqual(len(snapshots[0]), 2)
++        self.assertEqual(snapshots[0], snapshots[1])
++
++    def test_t3_live_units_never_reach_the_tie_branch(self):
++        lua = runtime()
++        lua.execute(RECT + r"""
++            local engineers = { makeJobEngineer({ 20, 0, 20 }), makeJobEngineer({ 22, 0, 22 }) }
++            ArmyBrains[1].Structures = { makeStructure({ 25, 0, 25 }, { Hp = 40 }) }
++            ArmyBrains[1].Engineers = engineers
++            AssignSelected({ Position = { 30, 0, 30 } }, engineers)
++            for _ = 1, 4 do RosterTick() end
++            GetParkingSnapshot()
++        """)
++        self.assertEqual(lua.globals().GetJobsMetrics().SortTies, 0)
++
++    def test_t3_tie_break_is_antisymmetric_and_survives_nil_positions(self):
++        lua = runtime()
++        result = lua.execute(r"""
++            local watch = GetRosterWatchForTests()
++            local tie = watch.TieByPosition
++            local p1, p2, p3 = { 1, 0, 5 }, { 2, 0, 5 }, { 1, 0, 9 }
++            local pairs_ = {
++                { p1, p2 }, { p1, p3 }, { p2, p3 }, { p1, nil }, { p1, false }, { p3, nil },
++            }
++            for index = 1, table.getn(pairs_) do
++                local a, b = pairs_[index][1], pairs_[index][2]
++                local ab = tie("test", a, b)
++                local ba = tie("test", b, a)
++                assert(ab ~= ba, "antisymmetric for unequal keys: pair " .. index)
++            end
++            assert(tie("test", p1, p2) == true and tie("test", p2, p1) == false, "x first")
++            assert(tie("test", p1, p3) == true and tie("test", p3, p1) == false, "then z")
++            assert(tie("test", p1, nil) == true and tie("test", nil, p1) == false, "given before missing")
++            assert(tie("test", p1, false) == true and tie("test", false, p1) == false, "false counts as missing")
++            assert(tie("test", nil, nil) == false and tie("test", false, nil) == false, "two missing are equal")
++            assert(tie("test", p1, { 1, 0, 5 }) == false and tie("test", { 1, 0, 5 }, p1) == false, "equal both ways")
++            return watch.SortTies
++        """)
++        self.assertGreater(result, 0)
++        ties = [line for line in lua.globals().logs.values() if "sort tie in test tick=" in line]
++        self.assertEqual(len(ties), 3, "bounded to three lines per game")
++
++    def test_no_tostring_is_left_in_a_comparator(self):
++        offenders = []
++        for number, line in enumerate(SIM_SOURCE.splitlines(), start=1):
++            code = line.split("--")[0]
++            if "tostring(" in code and ("<" in code or ">" in code) and "..." not in code:
++                if "tostring(a" in code or "tostring(b" in code:
++                    offenders.append("%d: %s" % (number, line.strip()))
++        self.assertEqual(offenders, [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+

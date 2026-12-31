@@ -1,0 +1,476 @@
+From fd5014bfcedfe815bb83f23427b28210c065c543 Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:01:11 +0000
+Subject: [PATCH 2/4] =?UTF-8?q?[DESYNC-FIX=20Z12]=20=D0=A1=D1=82=D0=B0?=
+ =?UTF-8?q?=D1=82=D0=B8=D1=87=D0=B5=D1=81=D0=BA=D0=B8=D0=B9=20=D0=B3=D0=B5?=
+ =?UTF-8?q?=D0=B9=D1=82=20=D0=BF=D1=80=D0=BE=D1=82=D0=B8=D0=B2=20=D0=BD?=
+ =?UTF-8?q?=D0=B5=D0=B4=D0=B5=D1=82=D0=B5=D1=80=D0=BC=D0=B8=D0=BD=D0=B8?=
+ =?UTF-8?q?=D1=80=D0=BE=D0=B2=D0=B0=D0=BD=D0=BD=D1=8B=D1=85=20=D0=BA=D0=BE?=
+ =?UTF-8?q?=D0=BD=D1=81=D1=82=D1=80=D1=83=D0=BA=D1=86=D0=B8=D0=B9=20=D0=B2?=
+ =?UTF-8?q?=20=D1=81=D0=B8=D0=BC-=D0=BA=D0=BE=D0=B4=D0=B5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+coop-ai-audit/tools/nondet_scan.py — сканер по спецификации (правила
+SORT-TOSTRING, KEY-TOSTRING, RNG-MATH, CLOCK-OS, CLOCK-SYSTEM,
+BRIDGE-UI-IMPORT, ACTIVE-MODS-PAIRS; комментарии Lua отбрасываются до
+сопоставления), пишет out/nondet.json и out/nondet.md, код возврата 1 при
+неразрешённых совпадениях. Тот же файл, что и в соседних репозиториях.
+coop-ai-audit/tools/nondet_allowlist.txt — два обоснованных ложных:
+CoopEngineerCensus.lua tostring(name) < tostring(bestName) (name — строковое
+имя BaseManager) и строка лога в CoopStructureAutoUpgrade.lua.
+.github/workflows/nondet-gate.yml — один шаг CI по сим-путям репозитория
+(lua/, hook/lua/{aibrains,AI,editor,sim} и сим-файлы hook/lua/*.lua);
+UI-хуки (hook/lua/ui, UserSync) не сканируются.
+
+Тест: coop-ai-audit/tests/test_nondet_scan.py — T10 (файл с
+tostring(a) < tostring(b) падает; комментарии не считаются; allowlist
+закрывает только обоснованную строку; сим-пути репозитория проходят).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ .github/workflows/nondet-gate.yml        |  37 ++++
+ coop-ai-audit/tests/test_nondet_scan.py  | 109 ++++++++++
+ coop-ai-audit/tools/nondet_allowlist.txt |   5 +
+ coop-ai-audit/tools/nondet_scan.py       | 255 +++++++++++++++++++++++
+ 4 files changed, 406 insertions(+)
+ create mode 100644 .github/workflows/nondet-gate.yml
+ create mode 100644 coop-ai-audit/tests/test_nondet_scan.py
+ create mode 100644 coop-ai-audit/tools/nondet_allowlist.txt
+ create mode 100755 coop-ai-audit/tools/nondet_scan.py
+
+diff --git a/.github/workflows/nondet-gate.yml b/.github/workflows/nondet-gate.yml
+new file mode 100644
+index 0000000..11f5739
+--- /dev/null
++++ b/.github/workflows/nondet-gate.yml
+@@ -0,0 +1,37 @@
++name: Desync pattern gate
++
++on:
++  push:
++  pull_request:
++
++permissions:
++  contents: read
++
++jobs:
++  nondet-scan:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: '3.11'
++      # [DESYNC-FIX Z12] Sim paths of this repository: the mod's own modules and
++      # every Sim-side hook (brain, AI/OpAI, editor conditions, sim units,
++      # objectives, platoon templates). UI hooks (hook/lua/ui, UserSync) are not
++      # Sim code and are not scanned.
++      - name: Desync pattern gate
++        run: >-
++          python3 coop-ai-audit/tools/nondet_scan.py
++          Campaign_AI_Overhaul/lua
++          Campaign_AI_Overhaul/hook/lua/aibrains
++          Campaign_AI_Overhaul/hook/lua/AI
++          Campaign_AI_Overhaul/hook/lua/editor
++          Campaign_AI_Overhaul/hook/lua/sim
++          Campaign_AI_Overhaul/hook/lua/BuildingTemplates.lua
++          Campaign_AI_Overhaul/hook/lua/ScenarioPlatoonAI.lua
++          Campaign_AI_Overhaul/hook/lua/SimObjectives.lua
++          Campaign_AI_Overhaul/hook/lua/SimPingGroup.lua
++          Campaign_AI_Overhaul/hook/lua/platoon.lua
++          Campaign_AI_Overhaul/hook/lua/platoontemplates.lua
++          --allowlist coop-ai-audit/tools/nondet_allowlist.txt
++          --fail-on=all --strict-allowlist --out "$RUNNER_TEMP/nondet"
+diff --git a/coop-ai-audit/tests/test_nondet_scan.py b/coop-ai-audit/tests/test_nondet_scan.py
+new file mode 100644
+index 0000000..f515398
+--- /dev/null
++++ b/coop-ai-audit/tests/test_nondet_scan.py
+@@ -0,0 +1,109 @@
++"""[DESYNC-FIX Z12] the static gate against non-deterministic Sim patterns (T10).
++
++T10: a file with `tostring(a) < tostring(b)` fails the gate; the same text in a
++comment does not; an allowlist entry covers a justified line and nothing else;
++the repository's own Sim paths pass with the committed allowlist.
++"""
++import json
++import os
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[2]
++SCANNER = ROOT / "coop-ai-audit/tools/nondet_scan.py"
++ALLOWLIST = ROOT / "coop-ai-audit/tools/nondet_allowlist.txt"
++SIM_PATHS = ['Campaign_AI_Overhaul/lua', 'Campaign_AI_Overhaul/hook/lua/aibrains', 'Campaign_AI_Overhaul/hook/lua/AI', 'Campaign_AI_Overhaul/hook/lua/editor', 'Campaign_AI_Overhaul/hook/lua/sim', 'Campaign_AI_Overhaul/hook/lua/BuildingTemplates.lua', 'Campaign_AI_Overhaul/hook/lua/ScenarioPlatoonAI.lua', 'Campaign_AI_Overhaul/hook/lua/SimObjectives.lua', 'Campaign_AI_Overhaul/hook/lua/SimPingGroup.lua', 'Campaign_AI_Overhaul/hook/lua/platoon.lua', 'Campaign_AI_Overhaul/hook/lua/platoontemplates.lua']
++
++sys.path.insert(0, str(SCANNER.parent))
++import nondet_scan  # noqa: E402
++
++
++def run(args, cwd):
++    return subprocess.run([sys.executable, str(SCANNER)] + args, cwd=cwd,
++                          capture_output=True, text=True)
++
++
++class NondetScanTests(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.TemporaryDirectory()
++        self.dir = Path(self.tmp.name)
++
++    def tearDown(self):
++        self.tmp.cleanup()
++
++    def write(self, name, text):
++        path = self.dir / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(text, encoding="utf-8")
++        return path
++
++    def test_t10_a_tostring_comparator_fails_the_gate(self):
++        self.write("sim/bad.lua", "table.sort(list, function(a, b) return tostring(a) < tostring(b) end)\n")
++        result = run(["sim", "--out", "out"], cwd=self.dir)
++        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
++        self.assertIn("SORT-TOSTRING sim/bad.lua:1", result.stdout)
++        report = json.loads((self.dir / "out/nondet.json").read_text())
++        self.assertEqual([f["rule"] for f in report["findings"]], ["SORT-TOSTRING"])
++        self.assertTrue((self.dir / "out/nondet.md").exists())
++
++    def test_every_rule_fires_on_its_pattern_and_not_on_comments(self):
++        samples = {
++            "SORT-TOSTRING": "return tostring(a.Unit) < tostring(b.Unit)",
++            "KEY-TOSTRING": "seen[tostring(unit)] = true",
++            "RNG-MATH": "local r = math.random(1, 3)",
++            "CLOCK-OS": "local t = os.time()",
++            "CLOCK-SYSTEM": "local t = GetSystemTimeSeconds()",
++            "BRIDGE-UI-IMPORT": "local ui = import('/lua/ui/game/gamemain.lua')",
++            "ACTIVE-MODS-PAIRS": "for _, mod in pairs(__active_mods or {}) do end",
++        }
++        code = "\n".join(samples.values()) + "\n"
++        comments = "\n".join("-- " + line for line in samples.values()) + "\n"
++        block = "--[[\n" + "\n".join(samples.values()) + "\n]]\nlocal clean = 1\n"
++        self.write("sim/code.lua", code)
++        self.write("sim/comments.lua", comments + block)
++        findings, _, _ = nondet_scan.scan([str(self.dir / "sim")], [], str(self.dir))
++        self.assertEqual(sorted(f["rule"] for f in findings), sorted(samples))
++        self.assertTrue(all(f["file"] == "sim/code.lua" for f in findings), findings)
++
++    def test_an_allowlist_entry_covers_only_the_justified_line(self):
++        self.write("sim/keys.lua", "cache[tostring(key)] = 1\nseen[tostring(unit)] = 2\n")
++        allow = self.write("allow.txt",
++                           "KEY-TOSTRING | sim/keys.lua | cache[tostring(key)] | key is a string\n")
++        result = run(["sim", "--allowlist", str(allow), "--out", "out"], cwd=self.dir)
++        self.assertEqual(result.returncode, 1, result.stdout)
++        self.assertIn("sim/keys.lua:1 (allowed)", result.stdout)
++        self.assertIn("KEY-TOSTRING sim/keys.lua:2:", result.stdout)
++        self.assertNotIn("sim/keys.lua:2 (allowed)", result.stdout)
++
++    def test_unused_allowlist_entries_are_reported_and_fail_only_in_strict_mode(self):
++        self.write("sim/ok.lua", "local a = 1\n")
++        allow = self.write("allow.txt", "KEY-TOSTRING | sim/ok.lua | gone[tostring(x)] | stale\n")
++        relaxed = run(["sim", "--allowlist", str(allow), "--out", "out"], cwd=self.dir)
++        self.assertEqual(relaxed.returncode, 0, relaxed.stdout)
++        self.assertIn("UNUSED-ALLOWLIST", relaxed.stdout)
++        strict = run(["sim", "--allowlist", str(allow), "--strict-allowlist", "--out", "out"], cwd=self.dir)
++        self.assertEqual(strict.returncode, 1, strict.stdout)
++
++    def test_fail_on_selects_the_failing_rules(self):
++        self.write("sim/clock.lua", "local t = os.clock()\n")
++        self.assertEqual(run(["sim", "--fail-on=none", "--out", "out"], cwd=self.dir).returncode, 0)
++        self.assertEqual(run(["sim", "--fail-on=SORT-TOSTRING", "--out", "out"], cwd=self.dir).returncode, 0)
++        self.assertEqual(run(["sim", "--fail-on=CLOCK-OS", "--out", "out"], cwd=self.dir).returncode, 1)
++        self.assertEqual(run(["sim", "--fail-on=NO-SUCH-RULE", "--out", "out"], cwd=self.dir).returncode, 2)
++
++    def test_a_missing_path_is_a_configuration_error_unless_ignored(self):
++        self.assertEqual(run(["nowhere", "--out", "out"], cwd=self.dir).returncode, 2)
++        self.assertEqual(run(["nowhere", "--ignore-missing", "--out", "out"], cwd=self.dir).returncode, 0)
++
++    def test_the_repository_sim_paths_pass_with_the_committed_allowlist(self):
++        result = run(SIM_PATHS + ["--allowlist", str(ALLOWLIST), "--fail-on=all",
++                                  "--strict-allowlist", "--out", os.path.join(self.tmp.name, "out")],
++                     cwd=ROOT)
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/coop-ai-audit/tools/nondet_allowlist.txt b/coop-ai-audit/tools/nondet_allowlist.txt
+new file mode 100644
+index 0000000..90c2400
+--- /dev/null
++++ b/coop-ai-audit/tools/nondet_allowlist.txt
+@@ -0,0 +1,5 @@
++# Allowlist of coop-ai-audit/tools/nondet_scan.py (Z12). One finding per line:
++#   RULE | relative/path.lua | substring of the code line | why this is not a defect
++# Only justified false positives belong here; a pending fix is not a justification.
++SORT-TOSTRING | Campaign_AI_Overhaul/lua/CoopEngineerCensus.lua | tostring(name) < tostring(bestName) | name is the BaseManager name string (key of brain.BaseManagers); tostring of a string is the identity, the comparison is a stable string tie-break (REPORT.md §4.10)
++SORT-TOSTRING | Campaign_AI_Overhaul/lua/CoopStructureAutoUpgrade.lua | ' upgrading=' .. tostring((scan.upgrading or 0) > 0) | log text: tostring of a boolean built from a comparison, not a comparator (REPORT.md §4.10)
+diff --git a/coop-ai-audit/tools/nondet_scan.py b/coop-ai-audit/tools/nondet_scan.py
+new file mode 100755
+index 0000000..a88efc9
+--- /dev/null
++++ b/coop-ai-audit/tools/nondet_scan.py
+@@ -0,0 +1,255 @@
++#!/usr/bin/env python3
++"""Static gate for non-deterministic patterns in the Sim layer of FAF mods (Z12).
++
++Lockstep simulation breaks when a Sim module depends on something that differs
++between clients: the address of an object (``tostring(unit)`` in a comparator or
++as a table key), an unsynchronised random source, wall-clock time, UI state, or
++"the first match" of a scan over ``__active_mods`` (whose order differs between
++clients, REPORT.md §3-§4). The scanner applies one regular expression per rule to
++every code line (Lua comments are stripped first) of the paths it is given and
++fails when a finding is not covered by the allowlist.
++
++Usage::
++
++    python3 nondet_scan.py <sim path>... --allowlist tools/nondet_allowlist.txt --fail-on=all
++
++Allowlist format (one finding per line, ``|``-separated, ``#`` comments)::
++
++    RULE | relative/path.lua | substring of the code line | why this is not a defect
++
++An entry covers a finding when the rule and the path match and the substring
++occurs in the stripped code line. Line numbers are deliberately not part of the
++key, so an unrelated edit above the line does not invalidate the entry; unused
++entries are reported (and fail the gate when ``--strict-allowlist`` is given).
++
++Outputs ``<out>/nondet.json`` (rule, file, line, text, allowed, justification)
++and ``<out>/nondet.md``. Exit status: 0 clean, 1 findings not allowed under
++``--fail-on``, 2 usage error (unknown rule, missing path without
++``--ignore-missing``, unreadable allowlist entry).
++"""
++import argparse
++import json
++import os
++import re
++import sys
++
++RULES = (
++    ("SORT-TOSTRING", r"tostring\s*\([^)]*\)\s*[<>]",
++     "tostring as a comparison operand (sort comparators)"),
++    ("KEY-TOSTRING", r"\[\s*tostring\s*\(",
++     "tostring as a table key"),
++    ("RNG-MATH", r"math\.random\s*\(|randomseed",
++     "unsynchronised random source"),
++    ("CLOCK-OS", r"\bos\.(time|clock|date)\s*\(",
++     "wall clock"),
++    ("CLOCK-SYSTEM", r"GetSystemTimeSeconds|GetRealTimeSeconds|GetFrameTimeSeconds",
++     "engine wall clock"),
++    ("BRIDGE-UI-IMPORT", r"import\s*\(\s*['\"]/lua/ui/",
++     "UI import inside a Sim path"),
++    ("ACTIVE-MODS-PAIRS", r"pairs\s*\(\s*__active_mods",
++     "self lookup by first match over __active_mods"),
++)
++RULE_NAMES = tuple(name for name, _, _ in RULES)
++COMPILED = tuple((name, re.compile(pattern), what) for name, pattern, what in RULES)
++
++
++def strip_comments(lines):
++    """Yield (number, code) with Lua comments removed.
++
++    Handles ``--`` line comments, ``--[[ ... ]]`` / ``--[==[ ... ]==]`` block
++    comments and keeps ``--`` that sits inside a quoted string. Strings are
++    tracked only within a line, which is what the mods use.
++    """
++    block_close = None
++    for number, raw in enumerate(lines, start=1):
++        line = raw.rstrip("\n")
++        out = []
++        index = 0
++        quote = None
++        length = len(line)
++        while index < length:
++            if block_close is not None:
++                close = line.find(block_close, index)
++                if close < 0:
++                    index = length
++                    break
++                index = close + len(block_close)
++                block_close = None
++                continue
++            char = line[index]
++            if quote:
++                out.append(char)
++                if char == "\\" and index + 1 < length:
++                    out.append(line[index + 1])
++                    index += 2
++                    continue
++                if char == quote:
++                    quote = None
++                index += 1
++                continue
++            if char in ("'", '"'):
++                quote = char
++                out.append(char)
++                index += 1
++                continue
++            if line.startswith("--", index):
++                match = re.match(r"--\[(=*)\[", line[index:])
++                if match:
++                    block_close = "]" + match.group(1) + "]"
++                    index += match.end()
++                    continue
++                break
++            out.append(char)
++            index += 1
++        yield number, "".join(out)
++
++
++def usage_error(message):
++    print("nondet_scan: " + message, file=sys.stderr)
++    sys.exit(2)
++
++
++def iter_files(paths, ignore_missing):
++    missing = []
++    files = []
++    for path in paths:
++        if os.path.isdir(path):
++            for root, _, names in os.walk(path):
++                for name in sorted(names):
++                    if name.lower().endswith(".lua"):
++                        files.append(os.path.join(root, name))
++        elif os.path.isfile(path):
++            files.append(path)
++        else:
++            missing.append(path)
++    if missing and not ignore_missing:
++        usage_error("missing path(s): %s" % ", ".join(missing))
++    return sorted(set(files)), missing
++
++
++def load_allowlist(path):
++    entries = []
++    if not path:
++        return entries
++    with open(path, encoding="utf-8") as handle:
++        for number, raw in enumerate(handle, start=1):
++            line = raw.strip()
++            if not line or line.startswith("#"):
++                continue
++            parts = [part.strip() for part in line.split("|")]
++            if len(parts) < 4 or parts[0] not in RULE_NAMES or not parts[2] or not parts[3]:
++                usage_error("bad allowlist line %d: %s" % (number, line))
++            entries.append({"rule": parts[0], "path": parts[1].replace("\\", "/"),
++                            "fragment": parts[2], "why": "|".join(parts[3:]),
++                            "line": number, "used": 0})
++    return entries
++
++
++def relative(path, root):
++    try:
++        rel = os.path.relpath(path, root)
++    except ValueError:
++        rel = path
++    return rel.replace("\\", "/")
++
++
++def scan(paths, allowlist, root, ignore_missing=False):
++    files, missing = iter_files(paths, ignore_missing)
++    findings = []
++    for path in files:
++        rel = relative(path, root)
++        with open(path, encoding="utf-8", errors="replace") as handle:
++            lines = handle.readlines()
++        for number, code in strip_comments(lines):
++            if not code.strip():
++                continue
++            for name, regex, _ in COMPILED:
++                if not regex.search(code):
++                    continue
++                allowed = None
++                for entry in allowlist:
++                    if entry["rule"] == name and entry["path"] == rel and entry["fragment"] in code:
++                        entry["used"] += 1
++                        allowed = entry
++                        break
++                findings.append({
++                    "rule": name, "file": rel, "line": number,
++                    "text": lines[number - 1].rstrip("\n").strip(),
++                    "allowed": allowed is not None,
++                    "justification": allowed["why"] if allowed else "",
++                })
++    return findings, files, missing
++
++
++def render_markdown(findings, files, missing, unused):
++    out = ["# Non-determinism scan", "",
++           "files scanned: %d; findings: %d (allowed: %d, open: %d)" % (
++               len(files), len(findings), sum(1 for f in findings if f["allowed"]),
++               sum(1 for f in findings if not f["allowed"])), ""]
++    if missing:
++        out += ["missing paths: " + ", ".join(missing), ""]
++    out += ["| rule | file:line | allowed | text |", "| --- | --- | --- | --- |"]
++    for finding in findings:
++        out.append("| %s | %s:%d | %s | `%s` |" % (
++            finding["rule"], finding["file"], finding["line"],
++            "yes" if finding["allowed"] else "**no**",
++            finding["text"].replace("|", "\\|")))
++    if unused:
++        out += ["", "unused allowlist entries:"]
++        out += ["- line %d: %s | %s | %s" % (e["line"], e["rule"], e["path"], e["fragment"])
++                for e in unused]
++    return "\n".join(out) + "\n"
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
++    parser.add_argument("paths", nargs="+", help="Sim files or directories to scan")
++    parser.add_argument("--allowlist", default=None, help="allowlist file (see module doc)")
++    parser.add_argument("--fail-on", default="all",
++                        help="'all', 'none' or a comma-separated list of rules that fail the gate")
++    parser.add_argument("--out", default="out", help="directory for nondet.json / nondet.md")
++    parser.add_argument("--root", default=os.getcwd(), help="paths in the report are relative to this")
++    parser.add_argument("--ignore-missing", action="store_true", help="missing paths are reported, not fatal")
++    parser.add_argument("--strict-allowlist", action="store_true", help="unused allowlist entries fail the gate")
++    parser.add_argument("--quiet", action="store_true")
++    args = parser.parse_args(argv)
++
++    if args.fail_on == "all":
++        failing = set(RULE_NAMES)
++    elif args.fail_on == "none":
++        failing = set()
++    else:
++        failing = set(part.strip() for part in args.fail_on.split(",") if part.strip())
++        unknown = failing - set(RULE_NAMES)
++        if unknown:
++            usage_error("unknown rule(s) in --fail-on: %s" % ", ".join(sorted(unknown)))
++
++    allowlist = load_allowlist(args.allowlist)
++    root = os.path.abspath(args.root)
++    findings, files, missing = scan(args.paths, allowlist, root, args.ignore_missing)
++    unused = [entry for entry in allowlist if entry["used"] == 0]
++
++    os.makedirs(args.out, exist_ok=True)
++    with open(os.path.join(args.out, "nondet.json"), "w", encoding="utf-8") as handle:
++        json.dump({"files": len(files), "missing": missing, "findings": findings,
++                   "unused_allowlist": [{k: e[k] for k in ("rule", "path", "fragment", "line")} for e in unused]},
++                  handle, ensure_ascii=False, indent=2)
++    with open(os.path.join(args.out, "nondet.md"), "w", encoding="utf-8") as handle:
++        handle.write(render_markdown(findings, files, missing, unused))
++
++    open_findings = [f for f in findings if not f["allowed"] and f["rule"] in failing]
++    if not args.quiet:
++        for finding in findings:
++            print("%s %s:%d%s: %s" % (finding["rule"], finding["file"], finding["line"],
++                                       " (allowed)" if finding["allowed"] else "", finding["text"]))
++        for entry in unused:
++            print("UNUSED-ALLOWLIST line %d: %s | %s | %s" % (entry["line"], entry["rule"], entry["path"], entry["fragment"]))
++        print("nondet_scan: %d file(s), %d finding(s), %d open under --fail-on=%s" % (
++            len(files), len(findings), len(open_findings), args.fail_on))
++    if open_findings or (args.strict_allowlist and unused):
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+-- 
+2.39.5
+

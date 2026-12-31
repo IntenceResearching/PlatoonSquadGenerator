@@ -1,0 +1,221 @@
+From 2e6f1e7898bb1a1d06c3d6ed6cdba1c2fc1db321 Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:47:19 +0000
+Subject: [PATCH 6/7] =?UTF-8?q?[DESYNC-FIX=20Z3]=20PositionKey:=20=D1=86?=
+ =?UTF-8?q?=D0=B5=D0=BB=D1=8B=D0=B5=20=D0=BF=D0=BE=D0=BB=D1=83=D0=BC=D0=B5?=
+ =?UTF-8?q?=D1=82=D1=80=D1=8B=20=D0=B8=20=D0=B8=D0=B7=D0=BC=D0=B5=D1=80?=
+ =?UTF-8?q?=D0=B5=D0=BD=D0=B8=D0=B5=20=D0=B3=D1=80=D0=B0=D0=BD=D0=B8=D1=86?=
+ =?UTF-8?q?=D1=8B=20=D0=BE=D0=BA=D1=80=D1=83=D0=B3=D0=BB=D0=B5=D0=BD=D0=B8?=
+ =?UTF-8?q?=D1=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Формат ключа позиции: floor(2v + 0.5) по каждой оси вместо строки "%d"/"%d.5"
+из той же величины — классы эквивалентности не меняются (гигиена, не
+доказанный фикс; REPORT.md §4.6). Граница округления лежит у x.25/x.75,
+в 0.25 м от любого снапнутого движком центра постройки (x.0/x.5); встречаются
+ли сырые координаты в полосе ±1e-6 от границы — не установлено, поэтому
+HalfGridKey считает такие координаты (JobsMetrics.KeyBoundaryHits) и до
+ScanNoticeLogLimit раз пишет сырое значение с tick= в лог.
+Потребители ключей (36 вызовов PositionKey) ключ не парсят; UI ключей не
+получает. Тест test_domain_jobs.py: ожидание "rebuild:25:25" → "rebuild:50:50".
+
+Тест: tests/test_desync_fix_z3_position_key.py — T5 (749.4999999/749.5/
+749.5000001 → один ключ без "."; граница у x.25; разбиение совпадает со
+старым форматом на плотной сетке; счётчик срабатывает только у границы,
+лог ограничен).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ lua/sim/domain_visual_prototype.lua      | 35 ++++++---
+ tests/test_desync_fix_z3_position_key.py | 95 ++++++++++++++++++++++++
+ tests/test_domain_jobs.py                |  5 +-
+ 3 files changed, 124 insertions(+), 11 deletions(-)
+ create mode 100644 tests/test_desync_fix_z3_position_key.py
+
+diff --git a/lua/sim/domain_visual_prototype.lua b/lua/sim/domain_visual_prototype.lua
+index 6f0930f..97747e9 100644
+--- a/lua/sim/domain_visual_prototype.lua
++++ b/lua/sim/domain_visual_prototype.lua
+@@ -2911,6 +2911,8 @@ local JobsMetrics = {
+     FactoryQueuesRestored = 0, -- E6: queues reissued after a rebuild
+     FactoryOrdersRestored = 0, -- E6: production orders reissued in total
+     Errors = 0,          -- v19: contained scan failures (see ReportScanError)
++    KeyBoundaryHits = 0, -- [DESYNC-FIX Z3] coordinates within 1e-6 of a key rounding boundary
++    KeyBoundaryLogs = 0,
+     ErrorLogs = 0,
+     UnfinishedVanished = 0,
+ }
+@@ -2964,19 +2966,34 @@ end
+ 
+ -- Forged Alliance snaps structure centres to half-integers (0.5 m grid: odd
+ -- skirts such as 1x1 walls land on x.5, even skirts such as 2x2 turrets land
+--- on x.0). Preserving 0.5 m resolution keeps integer coordinates formatted as
+--- "%d" while preventing 1x1 walls at 749.5 from colliding with 750.0.
+-local function HalfGridCoordString(value)
+-    local twice = math.floor(value * 2 + 0.5)
+-    local half = math.floor(twice / 2)
+-    if half * 2 == twice then
+-        return string.format("%d", half)
++-- on x.0). The key keeps that 0.5 m resolution: 1x1 walls at 749.5 must never
++-- collide with 750.0.
++-- [DESYNC-FIX Z3] формат: целые полуметры (floor(2v + 0.5)) вместо строки "%d"/"%d.5"
++-- из той же величины; классы эквивалентности не меняются. См. REPORT.md §4.6.
++-- Измерение до того, как считать это фиксом: координата в полосе ±1e-6 от границы
++-- округления (x.25/x.75) считается в JobsMetrics.KeyBoundaryHits и до
++-- ScanNoticeLogLimit раз пишется в лог с сырым значением. Снапнутые движком
++-- позиции (x.0/x.5) отстоят от границы на 0.25 м и сюда не попадают.
++local function HalfGridKey(value)
++    local shifted = value * 2 + 0.5
++    local key = math.floor(shifted)
++    local offset = shifted - key   -- in [0, 1): 0 means exactly on the boundary
++    if offset < 0.000002 or offset > 0.999998 then
++        JobsMetrics.KeyBoundaryHits = JobsMetrics.KeyBoundaryHits + 1
++        if JobsMetrics.KeyBoundaryLogs < ScanNoticeLogLimit then
++            JobsMetrics.KeyBoundaryLogs = JobsMetrics.KeyBoundaryLogs + 1
++            local tick = RosterWatch.ReadTick()
++            LOG(string.format(
++                "Supreme Commander Domain E4: position key from a raw coordinate %.7f at a rounding boundary (key %d) tick=%s",
++                value, key, tostring(tick or "unavailable")
++            ))
++        end
+     end
+-    return string.format("%d.5", half)
++    return key
+ end
+ 
+ local function PositionKey(position)
+-    return HalfGridCoordString(position[1]) .. ":" .. HalfGridCoordString(position[3])
++    return HalfGridKey(position[1]) .. ":" .. HalfGridKey(position[3])
+ end
+ 
+ -- A building that once stood finished at a cell must be rebuilt there even if
+diff --git a/tests/test_desync_fix_z3_position_key.py b/tests/test_desync_fix_z3_position_key.py
+new file mode 100644
+index 0000000..de589e8
+--- /dev/null
++++ b/tests/test_desync_fix_z3_position_key.py
+@@ -0,0 +1,95 @@
++"""[DESYNC-FIX Z3] PositionKey: integer half-metres, boundary measurement (T5).
++
++Format only, not a proven fix (REPORT.md §4.6): the key is `floor(2v + 0.5)`
++per axis - the same quantity that used to be printed as "%d" / "%d.5", so the
++equivalence classes are unchanged. The rounding boundary sits at x.25 / x.75,
++0.25 m away from any engine-snapped structure centre (x.0 / x.5). Whether raw
++(unsnapped) coordinates ever land within 1e-6 of that boundary is not
++established; the key builder counts such coordinates and logs the raw value a
++bounded number of times so a game log can answer it.
++
++T5: 749.4999999, 749.5 and 749.5000001 share one key with no "." in it;
++749.2499999 / 749.25 / 749.75 split as before; the classes match the old
++formula over a dense sweep; the boundary counter fires only at the boundary.
++"""
++import math
++import unittest
++
++from lupa.lua51 import LuaRuntime
++
++from test_domain_jobs import JOB_MOCKS, MOCKS, SIM_SOURCE
++
++EXPOSE = "\nfunction GetPositionKeyForTests(x, z) return PositionKey({ x, 0, z }) end\n"
++
++
++def old_half_grid_coord_string(value):
++    """The pre-Z3 formatter, kept here as the reference partition."""
++    twice = math.floor(value * 2 + 0.5)
++    half = math.floor(twice / 2)
++    if half * 2 == twice:
++        return "%d" % half
++    return "%d.5" % half
++
++
++def runtime():
++    lua = LuaRuntime(unpack_returned_tuples=True)
++    lua.execute(MOCKS)
++    lua.execute(JOB_MOCKS)
++    lua.execute(SIM_SOURCE + EXPOSE)
++    lua.execute("GameTick = function() return 77 end")
++    return lua
++
++
++class PositionKeyTests(unittest.TestCase):
++    def test_t5_values_around_a_half_metre_share_one_key_without_a_dot(self):
++        lua = runtime()
++        key = lua.globals().GetPositionKeyForTests
++        keys = {key(x, 300) for x in (749.4999999, 749.5, 749.5000001)}
++        self.assertEqual(len(keys), 1, keys)
++        self.assertEqual(keys.pop(), "1499:600")
++        self.assertNotEqual(key(749.5, 300), key(750, 300), "1x1 walls at x.5 never collide with x.0")
++        self.assertEqual(lua.globals().GetJobsMetrics().KeyBoundaryHits, 0,
++                         "x.5 is 0.25 m from the rounding boundary")
++
++    def test_t5_the_rounding_boundary_is_at_a_quarter(self):
++        lua = runtime()
++        key = lua.globals().GetPositionKeyForTests
++        self.assertEqual(key(749.2499999, 0), "1498:0")
++        self.assertEqual(key(749.25, 0), "1499:0")
++        self.assertEqual(key(749.75, 0), "1500:0")
++
++    def test_t5_the_partition_matches_the_old_format(self):
++        lua = runtime()
++        key = lua.globals().GetPositionKeyForTests
++        old_to_new = {}
++        new_to_old = {}
++        # Every 1/16 m from 0 to 64 m plus the awkward neighbourhoods of the boundary.
++        values = [i / 16 for i in range(0, 64 * 16 + 1)]
++        values += [v + d for v in (12.25, 12.75, 749.25, 749.75) for d in (-1e-5, 0, 1e-5)]
++        for value in values:
++            old = old_half_grid_coord_string(value)
++            new = key(value, 0).split(":")[0]
++            self.assertNotIn(".", new)
++            self.assertEqual(old_to_new.setdefault(old, new), new, value)
++            self.assertEqual(new_to_old.setdefault(new, old), old, value)
++
++    def test_t5_raw_coordinates_at_the_boundary_are_counted_and_logged_bounded(self):
++        lua = runtime()
++        key = lua.globals().GetPositionKeyForTests
++        for _ in range(20):
++            key(100.25, 7.0)              # x exactly on the boundary; z snapped
++            key(100.2500005, 7.5)         # within 1e-6 above
++            key(100.2499995, 8.0)         # within 1e-6 below
++        metrics = lua.globals().GetJobsMetrics()
++        self.assertEqual(metrics.KeyBoundaryHits, 60)
++        lines = [line for line in lua.globals().logs.values() if "rounding boundary" in line]
++        self.assertEqual(len(lines), 12, "bounded like the scan notices")
++        self.assertTrue(lines[0].startswith("Supreme Commander Domain E4: position key from a raw coordinate 100.2500000"), lines[0])
++        self.assertIn(" tick=77", lines[0])
++        # Values clearly away from the boundary never count.
++        key(100.2501, 100.2499)
++        self.assertEqual(lua.globals().GetJobsMetrics().KeyBoundaryHits, 60)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_domain_jobs.py b/tests/test_domain_jobs.py
+index f8800ec..fbef562 100644
+--- a/tests/test_domain_jobs.py
++++ b/tests/test_domain_jobs.py
+@@ -906,7 +906,8 @@ class DomainJobsTests(unittest.TestCase):
+ 
+             local hasVitalRebuild = false
+             for _, job in pairs(jobSnapshot().Domains["2"].Jobs) do
+-                if job.Kind == "rebuild" and job.Key == "rebuild:25:25" then
++                -- [DESYNC-FIX Z3] keys are integer half-metres: (25, 25) -> 50:50
++                if job.Kind == "rebuild" and job.Key == "rebuild:50:50" then
+                     hasVitalRebuild = true
+                 end
+             end
+@@ -1162,7 +1163,7 @@ class DomainJobsTests(unittest.TestCase):
+                 "walking engineers keep their IssueBuildMobile orders")
+ 
+             -- Wall w2 finishes first as a new entity at (15.5, 14.5); it must
+-            -- complete ONLY rebuild:15.5:14.5 and NOT steal rebuild:16.5:14.5!
++            -- complete ONLY rebuild:31:29 (15.5, 14.5) and NOT steal rebuild:33:29!
+             local newW2 = makeStructure({ 15.5, 0, 14.5 }, { Bp = "urb5101" })
+             ArmyBrains[1].Structures = { w1, newW2, w4, turret }
+             RosterTick()
+-- 
+2.39.5
+

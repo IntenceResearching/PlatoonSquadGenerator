@@ -1,0 +1,172 @@
+From 36a1b6037499a1176482628292bcee68212ef7b6 Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:43:01 +0000
+Subject: [PATCH 4/7] =?UTF-8?q?[DESYNC-FIX=20Z2]=20=D0=9F=D0=BE=D0=BB?=
+ =?UTF-8?q?=D0=BD=D1=8B=D0=B9=20=D0=BF=D0=BE=D1=80=D1=8F=D0=B4=D0=BE=D0=BA?=
+ =?UTF-8?q?=20=D0=B2=20RecruitWork.Open=20=D0=B4=D0=BE=20=D1=83=D1=81?=
+ =?UTF-8?q?=D0=B5=D1=87=D0=B5=D0=BD=D0=B8=D1=8F=20=D1=81=D0=BF=D0=B8=D1=81?=
+ =?UTF-8?q?=D0=BA=D0=B0=20=D0=B7=D0=B0=D0=B4=D0=B0=D0=BD=D0=B8=D0=B9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Список заданий домена собирается из pairs(domain.Jobs) (хеш-обход) и
+сортировался только по LegSq; при равных расстояниях (симметричная база)
+усечение до JobCap=12 оставляло набор, зависящий от порядка обхода.
+Компаратор теперь LegSq → Job.Pos[1] → Job.Pos[3] → (Job.Key or "") → false;
+усечение — строго после сортировки (REPORT.md §4.3).
+
+Тест: tests/test_desync_fix_z2_recruit_work.py — T4 (16 заданий, 12 из них
+с одинаковым LegSq, три порядка вставки → одни и те же 12 ключей в одном
+порядке; равные записи не роняют table.sort).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ lua/sim/domain_visual_prototype.lua      | 23 +++++-
+ tests/test_desync_fix_z2_recruit_work.py | 98 ++++++++++++++++++++++++
+ 2 files changed, 120 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test_desync_fix_z2_recruit_work.py
+
+diff --git a/lua/sim/domain_visual_prototype.lua b/lua/sim/domain_visual_prototype.lua
+index ddd84dc..c0a04bd 100644
+--- a/lua/sim/domain_visual_prototype.lua
++++ b/lua/sim/domain_visual_prototype.lua
+@@ -1991,8 +1991,29 @@ function RecruitWork.Open(domain)
+             end
+         end
+         if table.getn(list) > 1 then
+-            table.sort(list, function(a, b) return a.LegSq < b.LegSq end)
++            -- [DESYNC-FIX Z2] почему: вход — pairs(domain.Jobs) (хеш-порядок); при равных
++            -- LegSq (симметричная база) усечение до JobCap оставляло бы набор, зависящий от
++            -- порядка обхода. Полный порядок LegSq → Pos[1] → Pos[3] → Key. См. REPORT.md §4.3.
++            table.sort(list, function(a, b)
++                if a.LegSq ~= b.LegSq then
++                    return a.LegSq < b.LegSq
++                end
++                local posA, posB = a.Job.Pos, b.Job.Pos
++                if posA[1] ~= posB[1] then
++                    return posA[1] < posB[1]
++                end
++                if posA[3] ~= posB[3] then
++                    return posA[3] < posB[3]
++                end
++                local keyA, keyB = a.Job.Key or "", b.Job.Key or ""
++                if keyA ~= keyB then
++                    return keyA < keyB
++                end
++                return false
++            end)
+         end
++        -- The cut comes strictly after the full sort: only then is the surviving
++        -- dozen a function of the jobs alone, not of the traversal order.
+         while table.getn(list) > JobCap do
+             table.remove(list)
+         end
+diff --git a/tests/test_desync_fix_z2_recruit_work.py b/tests/test_desync_fix_z2_recruit_work.py
+new file mode 100644
+index 0000000..7063422
+--- /dev/null
++++ b/tests/test_desync_fix_z2_recruit_work.py
+@@ -0,0 +1,98 @@
++"""[DESYNC-FIX Z2] RecruitWork.Open: full order before the JobCap cut (T4).
++
++The list is fed by `pairs(domain.Jobs)` - a hash traversal - and used to be
++sorted by `LegSq` alone, so with symmetric jobs (equal walks from the centre)
++the entries that survived the cut to JobCap depended on the traversal order.
++The comparator now runs LegSq -> Pos[1] -> Pos[3] -> Key and returns false for
++equal entries; the cut stays after the sort (REPORT.md §4.3).
++
++T4: 16 jobs at the same walk, inserted in two different orders -> the same
++twelve keys in the same order; a job walked from closer still comes first.
++"""
++import unittest
++
++from lupa.lua51 import LuaRuntime
++
++from test_domain_jobs import JOB_MOCKS, MOCKS, SIM_SOURCE
++
++EXPOSE = "\nfunction GetRecruitWorkForTests() return RecruitWork end\n"
++
++# A square domain around (30, 30). Four jobs at walk 10 (LegSq 100) and twelve
++# at the very same LegSq 125 ((+-10,+-5), (+-5,+-10), (+-11,+-2)): the cut to
++# twelve has to drop four of the tied jobs, so the tie-break decides who stays.
++OPEN_KEYS = r"""
++    local work = GetRecruitWorkForTests()
++    local domain = {
++        Id = 7,
++        Polygon = { { 10, 0, 10 }, { 50, 0, 10 }, { 50, 0, 50 }, { 10, 0, 50 } },
++        Jobs = {},
++    }
++    local ring = {}
++    for _, d in ipairs({ { 10, 0 }, { -10, 0 }, { 0, 10 }, { 0, -10 },
++                         { 10, 5 }, { -10, 5 }, { 10, -5 }, { -10, -5 },
++                         { 5, 10 }, { -5, 10 }, { 5, -10 }, { -5, -10 },
++                         { 11, 2 }, { -11, 2 }, { 11, -2 }, { -11, -2 } }) do
++        table.insert(ring, { 30 + d[1], 0, 30 + d[2] })
++    end
++    local order = %s
++    for _, index in ipairs(order) do
++        local pos = ring[index]
++        local key = pos[1] .. ":" .. pos[3]
++        domain.Jobs[key] = { Key = key, Kind = "repair", Pos = { pos[1], pos[2], pos[3] } }
++    end
++    local list = work.Open(domain)
++    local keys = {}
++    for index = 1, table.getn(list) do keys[index] = list[index].Job.Key end
++    return keys
++"""
++
++
++def open_keys(order):
++    lua = LuaRuntime(unpack_returned_tuples=True)
++    lua.execute(MOCKS)
++    lua.execute(JOB_MOCKS)
++    lua.execute(SIM_SOURCE + EXPOSE)
++    return list(lua.execute(OPEN_KEYS % order).values())
++
++
++class RecruitWorkOpenTests(unittest.TestCase):
++    def test_t4_the_cut_keeps_the_same_jobs_whatever_the_insertion_order(self):
++        forward = open_keys("{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }")
++        backward = open_keys("{ 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1 }")
++        shuffled = open_keys("{ 5, 12, 1, 16, 9, 3, 14, 7, 11, 2, 15, 6, 10, 4, 13, 8 }")
++        self.assertEqual(len(forward), 12, "JobCap cut applied")
++        self.assertEqual(forward, backward)
++        self.assertEqual(forward, shuffled)
++
++    def test_t4_nearer_walks_come_first_then_x_then_z(self):
++        keys = open_keys("{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 }")
++        # Walk 10 first, ordered by x then z - never by traversal.
++        self.assertEqual(keys[:4], ["20:30", "30:20", "30:40", "40:30"])
++        # Then the twelve tied at LegSq 125, cut to eight: the smallest x survive.
++        self.assertEqual(keys[4:], ["19:28", "19:32", "20:25", "20:35",
++                                    "25:20", "25:40", "35:20", "35:40"])
++
++    def test_t4_equal_entries_compare_false_both_ways(self):
++        lua = LuaRuntime(unpack_returned_tuples=True)
++        lua.execute(MOCKS)
++        lua.execute(JOB_MOCKS)
++        lua.execute(SIM_SOURCE + EXPOSE)
++        # Two different job objects with identical keys must not crash table.sort
++        # ("invalid order function") and must keep both entries.
++        count = lua.execute(r"""
++            local work = GetRecruitWorkForTests()
++            local domain = {
++                Id = 8,
++                Polygon = { { 10, 0, 10 }, { 50, 0, 10 }, { 50, 0, 50 }, { 10, 0, 50 } },
++                Jobs = {},
++            }
++            for index = 1, 20 do
++                domain.Jobs["j" .. index] = { Key = "same", Kind = "repair", Pos = { 40, 0, 30 } }
++            end
++            return table.getn(work.Open(domain))
++        """)
++        self.assertEqual(count, 12)
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+

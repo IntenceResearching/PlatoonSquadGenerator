@@ -1,0 +1,163 @@
+From c13aab1a9b93ca3d7c66ae020ab98ad5e4866564 Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:44:43 +0000
+Subject: [PATCH 5/7] =?UTF-8?q?[DESYNC-FIX=20Z4]=20=D0=A2=D0=B8=D0=BA=20?=
+ =?UTF-8?q?=D1=81=D0=B8=D0=BC=D0=B0=20=D0=B8=20=D1=81=D0=B0=D0=BD=D0=B8?=
+ =?UTF-8?q?=D1=82=D0=B8=D0=B7=D0=B0=D1=86=D0=B8=D1=8F=20=D0=B0=D0=B4=D1=80?=
+ =?UTF-8?q?=D0=B5=D1=81=D0=BE=D0=B2=20=D0=B2=20=D0=BE=D1=82=D1=87=D1=91?=
+ =?UTF-8?q?=D1=82=D0=B5=20=D0=BE=20=D1=81=D0=B4=D0=B5=D1=80=D0=B6=D0=B0?=
+ =?UTF-8?q?=D0=BD=D0=BD=D0=BE=D0=BC=20=D1=81=D0=B1=D0=BE=D0=B5=20=D1=81?=
+ =?UTF-8?q?=D0=BA=D0=B0=D0=BD=D0=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+ReportScanError (единственная точка bounded WARN для pcall-сбоев среза,
+домена и сторожа) теперь пишет tick=<GameTick()> через существующий
+RosterWatch.ReadTick() (rawget + pcall; "unavailable" при teardown) и
+заменяет адреса объектов 0x… на 0xADDR в тексте ошибки, чтобы логи двух
+клиентов оставались сравнимыми и сбой сопоставлялся с
+"Desync at beat N tick T" (REPORT.md §4.5; R6/R7). Поведение не меняется:
+срез не повторяется, счётчики те же (JobsMetrics.Errors/ErrorLogs).
+
+Тест: tests/test_desync_fix_z4_scan_error_tick.py — T6 (сбойный срез
+считается один раз и не повторяется; строка содержит tick= и 0xADDR без
+сырого адреса; без GameTick — tick=unavailable; лимит 5 строк при растущем
+счётчике).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ lua/sim/domain_visual_prototype.lua         | 11 ++-
+ tests/test_desync_fix_z4_scan_error_tick.py | 95 +++++++++++++++++++++
+ 2 files changed, 104 insertions(+), 2 deletions(-)
+ create mode 100644 tests/test_desync_fix_z4_scan_error_tick.py
+
+diff --git a/lua/sim/domain_visual_prototype.lua b/lua/sim/domain_visual_prototype.lua
+index c0a04bd..6f0930f 100644
+--- a/lua/sim/domain_visual_prototype.lua
++++ b/lua/sim/domain_visual_prototype.lua
+@@ -2925,10 +2925,17 @@ ReportScanError = function(context, err)
+     JobsMetrics.Errors = JobsMetrics.Errors + 1
+     if JobsMetrics.ErrorLogs < ErrorLogLimit then
+         JobsMetrics.ErrorLogs = JobsMetrics.ErrorLogs + 1
++        -- [DESYNC-FIX Z4] почему: сбой среза сопоставляется с "Desync at ... tick T" только
++        -- по тику сима (RosterWatch.ReadTick: rawget + pcall, false при teardown), а текст
++        -- ошибки может нести адреса объектов, разные у клиентов. См. REPORT.md §4.5.
++        -- Поведение не меняется: среза не повторяем (приказы могли быть уже выданы).
++        local tick = RosterWatch.ReadTick()
++        local text = string.gsub(tostring(err), "0x%x+", "0xADDR")
+         WARN(string.format(
+-            "Supreme Commander Domain E4: %s failed (contained): %s",
++            "Supreme Commander Domain E4: %s failed (contained) tick=%s: %s",
+             tostring(context),
+-            tostring(err)
++            tostring(tick or "unavailable"),
++            text
+         ))
+     end
+ end
+diff --git a/tests/test_desync_fix_z4_scan_error_tick.py b/tests/test_desync_fix_z4_scan_error_tick.py
+new file mode 100644
+index 0000000..5d1cc81
+--- /dev/null
++++ b/tests/test_desync_fix_z4_scan_error_tick.py
+@@ -0,0 +1,95 @@
++"""[DESYNC-FIX Z4] contained scan failures report the sim tick, never an address (T6).
++
++A `pcall(RosterTickSlice, …)` failure is already contained and counted
++(`JobsMetrics.Errors`, bounded WARN). What was missing for a desync reading is
++the tick: the engine says "Desync at beat N tick T" and the mod said only
++"roster slice 3 failed". The WARN now carries `tick=<GameTick()>` read through
++the existing `RosterWatch.ReadTick()` (rawget + pcall, `unavailable` at
++teardown) and the error text is sanitised: `0x…` object addresses become
++`0xADDR`, so two clients' logs stay comparable (REPORT.md §4.5, R6/R7).
++
++T6: the failing slice is counted once, not retried, the WARN has `tick=` and no
++raw address; with no GameTick the tick reads `unavailable`.
++"""
++import unittest
++
++from lupa.lua51 import LuaRuntime
++
++from test_domain_jobs import JOB_MOCKS, MOCKS, SIM_SOURCE
++
++RECT = """
++Create({ Active = true, Polygon = {
++    { 10, 0, 10 }, { 50, 0, 10 }, { 50, 0, 50 }, { 10, 0, 50 },
++} })
++"""
++
++# A slice that raises with an object address inside the message, as `error()`
++# with a table or a failed engine call would.
++POISON = r"""
++    local calls = 0
++    RosterTickSlice = function(sliceIndex)
++        calls = calls + 1
++        error("unit table: 0x1f3a9c40 has no GetPosition (slice " .. tostring(sliceIndex) .. ")")
++    end
++    GetSliceCalls = function() return calls end
++"""
++
++
++def runtime(game_tick):
++    lua = LuaRuntime(unpack_returned_tuples=True)
++    lua.execute(MOCKS)
++    lua.execute(JOB_MOCKS)
++    lua.execute(SIM_SOURCE)
++    lua.execute(game_tick is not None and "GameTick = function() return %d end" % game_tick or "GameTick = nil")
++    return lua
++
++
++def warnings(lua):
++    return [line for line in lua.globals().logs.values() if "failed (contained)" in line]
++
++
++class ScanErrorTickTests(unittest.TestCase):
++    def test_t6_a_failing_slice_logs_the_tick_and_no_address_and_is_not_retried(self):
++        lua = runtime(4321)
++        lua.execute(RECT + POISON + r"""
++            -- Create forked the monitor thread; the engine wait is the sentinel
++            -- that ends the loop after one slice.
++            WaitTicks = function() error("stop-monitor-loop") end
++            local ok, err = pcall(threads[1])
++            assert(not ok and string.find(tostring(err), "stop-monitor-loop", 1, true))
++        """)
++        lines = warnings(lua)
++        self.assertEqual(len(lines), 1, lines)
++        line = lines[0]
++        self.assertTrue(line.startswith("Supreme Commander Domain E4: roster slice 0 failed (contained) tick=4321: "), line)
++        self.assertIn("0xADDR", line)
++        self.assertNotIn("0x1f3a9c40", line)
++        self.assertEqual(lua.globals().GetSliceCalls(), 1, "no retry of a slice that may have issued orders")
++        self.assertEqual(lua.globals().GetJobsMetrics().Errors, 1)
++
++    def test_t6_without_a_game_tick_the_line_says_unavailable(self):
++        lua = runtime(None)
++        lua.execute(RECT + POISON + r"""
++            WaitTicks = function() error("stop-monitor-loop") end
++            pcall(threads[1])
++        """)
++        lines = warnings(lua)
++        self.assertEqual(len(lines), 1, lines)
++        self.assertIn(" tick=unavailable: ", lines[0])
++
++    def test_t6_the_log_stays_bounded_while_the_counter_keeps_counting(self):
++        lua = runtime(7)
++        lua.execute(RECT + POISON + r"""
++            local slices = 0
++            WaitTicks = function()
++                slices = slices + 1
++                if slices >= 8 then error("stop-monitor-loop") end
++            end
++            pcall(threads[1])
++        """)
++        self.assertEqual(len(warnings(lua)), 5, "ErrorLogLimit")
++        self.assertEqual(lua.globals().GetJobsMetrics().Errors, 8)
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+
