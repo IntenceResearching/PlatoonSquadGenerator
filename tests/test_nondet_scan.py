@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCANNER = ROOT / "tools/nondet_scan.py"
 ALLOWLIST = ROOT / "tools/nondet_allowlist.txt"
 WORKFLOW = ROOT / ".github/workflows/checks.yml"
-OVERLAY = "experiments/rally-189/PlatoonSquadGenerator"
+OVERLAY = "experiments/rally-190/PlatoonSquadGenerator"
 SIM_PATHS = [f"{OVERLAY}/lua/{name}.lua" for name in (
     "runtime", "service", "succession", "composition", "experimental", "heavy", "sacu",
     "trajectory", "chain_diagnostics", "perf")] + [
