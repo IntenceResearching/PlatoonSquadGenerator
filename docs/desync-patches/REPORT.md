@@ -3,7 +3,11 @@
 Три репозитория: **SCD** (`Supreme-Commander-Domain`, база `331070e`, серия
 `docs/desync-patches/scd/*.patch`), **CAO** (`Campaign-AI-Overhaul`, база `7fc82f4`, серия
 `docs/desync-patches/cao/*.patch`), **PSG** (этот репозиторий, оверлей
-`experiments/rally-189/PlatoonSquadGenerator/`, v189). Нумерация зон, тестов (T1–T11) и
+`experiments/rally-189/PlatoonSquadGenerator/`, v189). Серии патчей — архив и
+документация сделанного, не транспорт: CAO уже целиком в своём `main` по ветке; серия SCD
+сделана на базе v66, а `main` SCD ушёл к v67–v73 — `git am` поверх v66 потерял бы их
+содержимое, поэтому зоны SCD переносятся на актуальное дерево вручную по этому отчёту
+(см. `docs/desync-patches/README.md`). Нумерация зон, тестов (T1–T11) и
 ссылки `REPORT.md §…` — из ТЗ (`REPORT.md`, `PROMPT-CODE-CHANGES.md`, `REVIEW-V3.md`).
 Правило пакета соблюдено: `mods/current` (v82) не менялся; для PSG всё в оверлее,
 который пакуется поверх v82 (`tools/package_rally189_experiment.py`).
@@ -384,7 +388,7 @@ Z12 SCD (ba6bde1) / CAO (0e68033) / PSG (v189)
 | Правки `mods/current` (v82) PSG | заморожен: CI пересобирает архивы 82…129 из него; всё в оверлее v189 |
 | SCD `Memo*`/`Park.*` через `pairs`, `pcall` как таковой, `ScenarioInfo.Options` CAO, `map_markers.lua` PSG | §6 ТЗ — ложные срабатывания, не трогались |
 | Пересчёт beat/время по новым партиям | новых логов двух клиентов с пробой схемы 2 ещё нет |
-| Прямая запись в репозитории SCD/CAO | нет прав записи — серии патчей в `docs/desync-patches/{scd,cao}/` (`git am`) |
+| Прямая запись в репозитории SCD/CAO | нет прав записи — серии в `docs/desync-patches/{scd,cao}/` как архив сделанного; CAO уже в `main` по ветке, для SCD (main v67–v73, база серии v66) — перенос зон вручную по этому отчёту, не `git am` |
 
 ## 4. Игровая проверка (§9 ТЗ) — что смотреть
 

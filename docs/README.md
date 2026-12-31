@@ -16,8 +16,9 @@
   кода нет, поведение мода не меняется.
 - **[Пакет DESYNC-FIX: отчёт о выполнении по трём репозиториям](desync-patches/REPORT.md)** — формат §8
   `PROMPT-CODE-CHANGES.md`: на каждую зону файл и строки, условие десинка, тест, риск, что не установлено; итоговая
-  таблица «зона → статус → коммит → тест» и список сознательно не сделанного (Z10, Z6a/Z6b, `AvailableAtHome`). Патчи
-  для SCD и CAO — [desync-patches/README.md](desync-patches/README.md); часть PSG — v189 (ниже).
+  таблица «зона → статус → коммит → тест» и список сознательно не сделанного (Z10, Z6a/Z6b, `AvailableAtHome`). Серии
+  патчей SCD/CAO — [desync-patches/README.md](desync-patches/README.md): архив сделанного, не для `git am` (CAO уже в
+  `main`; серия SCD — на базе v66, `main` SCD — v67–v73); часть PSG — v189 (ниже).
 - **v188 → v189: порядок движка не решает** (описание — `TODO.md`, v189): все 14 мест поиска мода в `__active_mods`
   берут старшую числовую версию полным проходом (одна строка `copies of the mod are enabled` при дубликате);
   `AdoptPresentUnits` усыновляет по возрастанию EntityId, `pickupTarget` при равных расстояниях — меньший EntityId;
