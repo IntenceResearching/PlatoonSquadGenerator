@@ -24,3 +24,6 @@ audio/
 !/logs/game_238023_28337150.log
 !/logs/game_238402_28337150\ сало.log
 !/logs/game_511110_28337150\ дарк.log
+
+# Reports of tools/nondet_scan.py (the CI step writes them to $RUNNER_TEMP).
+out/

@@ -1,0 +1,382 @@
+# game_238023_28342505.log — строки [PSG_*] и движка по жалобам на v179: траектория army=1 («пропала»), траектория и перетаскивания army=8, жест v179 в игре, волна, нагрузка, OOM и десинк
+# Формат: <номер строки в исходном логе>: <строка без изменений>. Отобраны: версия/моды/карта; все send/request/response
+# траектории army=1 с 4180 по 9700 (create → 11 point_add → assign → delete → 4 create, 2 toggle → empty) и первые/последние marker_state;
+# все request action=trajectory_* army=8, оба trajectory_revision_conflict с предшествующими point_move; первая фаза каждой группы army=8 и фазы went=own;
+# diagnostic_limit всех групп; по одному order_hint_submit на каждый kind; все player_order / player_order_release / control_wait / control_taken clicks=2;
+# тик 29047 (attack-move army=8: первая и последняя control_taken was=type=35, stage_none, player_click); два control_taken was=type=10 army=1;
+# experimental_hold / experimental_wave_plan / experimental_wave_issued; последняя [PSG_PERF] sim; первая строка каждого значения Heap; SetPlayableArea;
+# первые три out of memory; первый и последний Desync.
+# SHA-256 исходного лога: a22c23a8a66462d7e506d2e202bbed6bda6a40730f59b38298d07fd541105b02 (126 389 строк по `wc -l`, 11,9 МБ).
+1821:info:         "Platoon Squad Generator"       v179 (platoon_squad_generator_179)          by MacJoystick
+1846:info: Blueprints Loading: modded files from "Platoon Squad Generator" mod
+1901:info:         "Platoon Squad Generator"       v179 (platoon_squad_generator_179)          by MacJoystick
+1932:info: Background task "Map loader /maps/x1ca_001/x1ca_001.scmap" finished.
+2009:debug: SetPlayableArea before round : 625.5, 12.5 1010.5, 330.5
+2010:debug: SetPlayableArea after round : 624, 12 1008, 328
+2389:info: [PSG_PERF] ui_init win=1 version=179 clock=true
+2391:info: [PSG_PLAYTEST_UI] ready version=179
+2631:debug: Session time: 00:02:00	Game time: 00:00:00	Heap: 512.0M / 490.4M
+2639:info: [PSG_PLAYTEST] bridge=ready version=1
+2671:debug: Session time: 00:02:11	Game time: 00:00:09	Heap: 576.0M / 540.6M
+2697:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=12 kind=AggressiveMove
+2768:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Script
+2794:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=161 kind=DestroySelf
+2819:debug: Session time: 00:03:30	Game time: 00:01:18	Heap: 608.0M / 570.4M
+2903:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=BuildMobile
+2905:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=None
+2931:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Upgrade
+2941:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Guard
+2978:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Move
+2988:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Stop
+2995:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Reclaim
+3095:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Patrol
+3113:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=BuildFactory
+3178:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Repair
+3204:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Attack
+3759:debug: Session time: 00:09:06	Game time: 00:06:26	Heap: 640.0M / 606.8M
+4184:info: [PSG_PLAYTEST_UI] send action=trajectory_create group=nil draft=nil selected=nil request=nil
+4186:info: [PSG_PLAYTEST] request action=trajectory_create army=1
+4187:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+4197:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+4203:info: [PSG_PLAYTEST_UI] marker_state mode=route_all points=3 icons=3 rings=1 tracks=1 zone=none allyTracks=0 places=0 hidden=0 views=1
+4274:info: [PSG_PLAYTEST_UI] marker_state mode=route_all points=12 icons=12 rings=1 tracks=1 zone=none allyTracks=0 places=0 hidden=0 views=1
+4286:info: [PSG_PLAYTEST] request action=trajectory_create army=8
+4295:info: [PSG_PLAYTEST] request action=trajectory_toggle army=8
+4314:info: [PSG_PLAYTEST] request action=trajectory_filter army=8
+4328:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+4341:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+4357:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+4366:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+4405:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+4414:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+4642:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+4668:info: [PSG_ASSEMBLY] tick=5647 army=8 runtime=2 group=1 revision=5 batch=1 event=trajectory_phase trajectory=1 phase=1 went=trajectory switch=on
+4965:info: [PSG_ASSEMBLY] tick=6097 army=8 runtime=2 group=1 revision=6 batch=2 event=helper_released factory=7340115 reason=player_order x=859.5 z=76.5
+5108:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+5969:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=6 kind=FormAggressiveMove
+6036:debug: Session time: 00:17:29	Game time: 00:11:57	Heap: 672.0M / 635.2M
+7117:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+7120:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+7123:info: [PSG_PLAYTEST_UI] marker_state mode=route_all points=26 icons=26 rings=3 tracks=3 zone=none allyTracks=0 places=0 hidden=0 views=1
+7308:info: [PSG_ASSEMBLY] tick=8770 army=8 runtime=2 group=1 revision=7 batch=2 event=control_wait units=1 clicks=2 grace=20
+7315:info: [PSG_ASSEMBLY] tick=8770 army=8 runtime=2 group=1 revision=7 batch=2 event=player_order units=1 first=7340054 clicks=3 window=15 kind=Move
+7335:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340054
+7336:info: [PSG_ASSEMBLY] tick=8779 army=8 runtime=2 group=1 revision=7 batch=2 event=player_order_release units=1 held=0 forwarded=0 idle=0 first=7340054 control=true
+7348:info: [PSG_ASSEMBLY] tick=8779 army=8 runtime=2 group=2 revision=4 batch=1 event=trajectory_phase trajectory=1 phase=1 went=trajectory switch=on
+7762:info: [PSG_ASSEMBLY] tick=9112 army=1 runtime=1 group=1 revision=5 batch=1 event=trajectory_phase trajectory=1 phase=1 went=trajectory switch=on
+8292:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8293:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+8296:info: [PSG_PLAYTEST_UI] marker_state mode=route_all points=14 icons=14 rings=3 tracks=1 zone=none allyTracks=0 places=0 hidden=0 views=1
+8304:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8305:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+8330:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8361:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+8466:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8477:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+8526:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8529:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+8599:info: [PSG_PLAYTEST_UI] send action=trajectory_toggle group=1 draft=1 selected=nil request=nil
+8600:info: [PSG_PLAYTEST] request action=trajectory_toggle army=1
+8622:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8627:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+8936:info: [PSG_PLAYTEST_UI] send action=trajectory_assign group=1 draft=1 selected=nil request=nil
+8937:info: [PSG_PLAYTEST] request action=trajectory_assign army=1
+9015:info: [PSG_PLAYTEST_UI] send action=trajectory_delete group=1 draft=1 selected=nil request=nil
+9016:info: [PSG_PLAYTEST] request action=trajectory_delete army=1
+9020:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+9021:info: [PSG_PLAYTEST_UI] marker_state mode=route_all points=3 icons=3 rings=3 tracks=0 zone=none allyTracks=0 places=12 hidden=0 views=1
+9076:info: [PSG_PLAYTEST_UI] send action=trajectory_toggle group=1 draft=1 selected=nil request=nil
+9077:info: [PSG_PLAYTEST] request action=trajectory_toggle army=1
+9079:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+9090:info: [PSG_PLAYTEST_UI] send action=trajectory_create group=1 draft=1 selected=nil request=nil
+9091:info: [PSG_PLAYTEST] request action=trajectory_create army=1
+9092:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+9238:info: [PSG_PLAYTEST_UI] send action=trajectory_create group=1 draft=1 selected=nil request=nil
+9240:info: [PSG_PLAYTEST] request action=trajectory_create army=1
+9245:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+9397:info: [PSG_PLAYTEST_UI] send action=trajectory_toggle group=1 draft=1 selected=nil request=nil
+9399:info: [PSG_PLAYTEST] request action=trajectory_toggle army=1
+9400:info: [PSG_ASSEMBLY] tick=10529 army=1 runtime=1 group=nil revision=nil batch=1 event=1 trajectory_refused action=trajectory_toggle key=trajectory_invalid reason=empty
+9407:info: [PSG_PLAYTEST_UI] response=trajectory_invalid
+9414:info: [PSG_PLAYTEST_UI] send action=trajectory_toggle group=1 draft=1 selected=nil request=nil
+9415:info: [PSG_PLAYTEST] request action=trajectory_toggle army=1
+9416:info: [PSG_ASSEMBLY] tick=10539 army=1 runtime=1 group=nil revision=nil batch=1 event=1 trajectory_refused action=trajectory_toggle key=trajectory_invalid reason=empty
+9423:info: [PSG_PLAYTEST_UI] response=trajectory_invalid
+9456:info: [PSG_PLAYTEST_UI] send action=trajectory_create group=1 draft=1 selected=nil request=nil
+9459:info: [PSG_PLAYTEST] request action=trajectory_create army=1
+9465:info: [PSG_PLAYTEST_UI] response=trajectory_ok
+9617:info: [PSG_PLAYTEST_UI] send action=trajectory_create group=1 draft=1 selected=nil request=nil
+9618:info: [PSG_PLAYTEST] request action=trajectory_create army=1
+11793:debug: Session time: 00:26:27	Game time: 00:19:34	Heap: 704.0M / 662.6M
+13206:info: [PSG_PLAYTEST] request action=trajectory_create army=8
+13472:info: [PSG_PLAYTEST] request action=trajectory_create army=8
+13572:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+13600:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+13648:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+13676:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+13745:info: [PSG_PLAYTEST] request action=trajectory_mode army=8
+13777:info: [PSG_PLAYTEST] request action=trajectory_mode army=8
+13799:info: [PSG_PLAYTEST] request action=trajectory_link army=8
+15646:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+15806:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+15836:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+15841:info: [PSG_PLAYTEST] request action=trajectory_point_add army=8
+15901:info: [PSG_PLAYTEST] request action=trajectory_mode army=8
+17439:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+18817:debug: Session time: 00:31:18	Game time: 00:24:08	Heap: 736.0M / 700.3M
+20703:debug: SetPlayableArea before round : 530.5, 12.5 1010.5, 800.5
+20704:debug: SetPlayableArea after round : 528, 12 1008, 800
+20809:debug: Session time: 00:32:59	Game time: 00:25:42	Heap: 832.0M / 790.5M
+20835:info: [PSG_ASSEMBLY] tick=15439 army=8 runtime=2 group=3 revision=4 batch=1 event=trajectory_phase trajectory=1 phase=1 went=trajectory switch=on
+21656:info: [PSG_ASSEMBLY] tick=15826 army=8 runtime=2 group=4 revision=4 batch=1 event=trajectory_phase trajectory=3 phase=1 went=trajectory switch=on
+23117:info: [PSG_ASSEMBLY] tick=16339 army=1 runtime=1 group=3 revision=8 batch=1 event=control_taken unit=404 source=foreign_queue was=type=10 n=1 at=965,204 clicks=0 cleared=true
+23142:info: [PSG_ASSEMBLY] tick=16348 army=1 runtime=1 group=3 revision=8 batch=1 event=control_taken unit=390 source=foreign_queue was=type=10 n=1 at=965,201 clicks=0 cleared=true
+23341:debug: Session time: 00:34:49	Game time: 00:27:22	Heap: 864.0M / 819.5M
+24250:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+24493:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+24639:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+25931:debug: Session time: 00:38:22	Game time: 00:29:21	Heap: 896.0M / 852.2M
+26562:info: [PSG_PLAYTEST] request action=trajectory_filter army=8
+26632:info: [PSG_PLAYTEST] request action=trajectory_filter army=8
+27615:debug: Session time: 00:39:43	Game time: 00:30:31	Heap: 928.0M / 880.0M
+29264:debug: Session time: 00:41:02	Game time: 00:31:37	Heap: 960.0M / 881.8M
+30385:info: [PSG_ASSEMBLY] tick=19588 army=8 runtime=2 group=1 revision=11 batch=16 event=helper_released factory=7340199 reason=player_order x=866.5 z=34.5
+30925:debug: Session time: 00:42:52	Game time: 00:33:12	Heap: 992.0M / 890.7M
+33600:debug: Session time: 00:45:12	Game time: 00:35:17	Heap: 1.000G / 893.2M
+34335:debug: SetPlayableArea before round : 284.5, 12.5 1010.5, 1010.5
+34336:debug: SetPlayableArea after round : 284, 12 1008, 1008
+34483:debug: Session time: 00:46:04	Game time: 00:36:02	Heap: 1.031G / 947.5M
+34929:info: [PSG_ASSEMBLY] tick=21910 army=8 runtime=2 group=2 event=diagnostic_limit
+35202:debug: Session time: 00:46:52	Game time: 00:36:43	Heap: 1.063G / 957.1M
+36638:debug: Session time: 00:47:52	Game time: 00:37:34	Heap: 1.094G / 967.0M
+38001:debug: Session time: 00:49:03	Game time: 00:38:33	Heap: 1.125G / 978.4M
+38851:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+38913:debug: Session time: 00:49:52	Game time: 00:39:15	Heap: 1.156G / 976.4M
+39005:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39073:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39179:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39207:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39208:info: [PSG_ASSEMBLY] tick=23729 army=8 runtime=2 group=nil revision=nil batch=1 event=8 trajectory_refused action=trajectory_point_move key=trajectory_revision_conflict reason=nil
+39223:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39328:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39344:debug: Session time: 00:50:23	Game time: 00:39:41	Heap: 1.188G / 985.1M
+39366:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39425:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39486:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39533:info: [PSG_PLAYTEST] request action=trajectory_point_move army=8
+39534:info: [PSG_ASSEMBLY] tick=23940 army=8 runtime=2 group=nil revision=nil batch=1 event=8 trajectory_refused action=trajectory_point_move key=trajectory_revision_conflict reason=nil
+41633:debug: Session time: 00:52:13	Game time: 00:41:15	Heap: 1.219G / 998.7M
+43459:info: [PSG_ASSEMBLY] tick=25339 army=1 runtime=1 group=1 revision=8 batch=9 event=control_taken unit=359 source=displaced was=type=2 n=1 at=915,92 clicks=2 cleared=true
+43460:info: [PSG_ASSEMBLY] tick=25339 army=1 runtime=1 group=1 revision=8 batch=9 event=control_taken unit=463 source=displaced was=type=2 n=1 at=915,92 clicks=2 cleared=true
+43462:info: [PSG_ASSEMBLY] tick=25339 army=1 runtime=1 group=1 revision=8 batch=9 event=control_wait units=24 clicks=2 grace=20
+43470:info: [PSG_ASSEMBLY] tick=25340 army=1 runtime=1 group=1 revision=8 batch=9 event=player_order units=22 first=534 clicks=3 window=15 kind=Move
+43480:info: [PSG_ASSEMBLY] tick=25343 army=1 runtime=1 group=1 revision=8 batch=9 event=player_order units=2 first=359 clicks=3 window=15 kind=Move
+43505:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=534
+43506:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=536
+43507:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=537
+43508:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=171
+43509:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=223
+43510:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=225
+43511:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=389
+43512:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=394
+43513:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=65
+43514:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=241
+43515:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=396
+43516:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=406
+43519:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=359
+43520:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=432
+43521:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=418
+43522:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=378
+43523:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=440
+43524:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=458
+43525:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=453
+43528:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=463
+43529:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=459
+43530:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=101
+43531:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=476
+43532:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=103
+43533:info: [PSG_ASSEMBLY] tick=25348 army=1 runtime=1 group=1 revision=8 batch=9 event=player_order_release units=24 held=0 forwarded=0 idle=0 first=534 control=true
+44403:debug: Session time: 00:53:53	Game time: 00:42:40	Heap: 1.250G / 1003.6M
+44692:info: [PSG_ASSEMBLY] tick=25663 army=8 runtime=2 group=4 revision=4 batch=7 event=experimental_hold squad=1 kind=land leader=amph mixed=false units=10 held_squads=1 take=2
+45078:info: [PSG_ASSEMBLY] tick=25798 event=experimental_wave_plan leaders=1 squads=2 units=21 steps=5 formation=AttackFormation kind=amph mixed=false
+45079:info: [PSG_ASSEMBLY] tick=25798 event=experimental_wave_issued leaders=1 squads=2 units=21 steps=5 formation=AttackFormation kind=amph mixed=false
+45351:info: [PSG_ASSEMBLY] tick=25915 army=1 runtime=1 group=1 event=diagnostic_limit
+46032:info: [PSG_ASSEMBLY] tick=26185 army=8 runtime=2 group=6 revision=5 batch=3 event=experimental_hold squad=3 kind=land leader=amph mixed=false units=12 held_squads=1 take=2
+47080:debug: Session time: 00:56:04	Game time: 00:44:25	Heap: 1.281G / 1015.5M
+47452:info: [PSG_ASSEMBLY] tick=26806 army=8 runtime=2 group=4 revision=4 batch=8 event=experimental_hold squad=6 kind=land leader=amph mixed=false units=10 held_squads=1 take=2
+47874:info: [PSG_ASSEMBLY] tick=26968 army=8 runtime=2 group=5 revision=3 batch=3 event=experimental_hold squad=7 kind=land leader=amph mixed=false units=12 held_squads=1 take=2
+48158:info: [PSG_ASSEMBLY] tick=27103 army=8 runtime=2 group=3 revision=4 batch=6 event=experimental_hold squad=8 kind=land leader=amph mixed=false units=16 held_squads=1 take=2
+49186:debug: Session time: 00:58:04	Game time: 00:46:01	Heap: 1.313G / 1023.0M
+50465:info: [PSG_ASSEMBLY] tick=28174 army=8 runtime=2 group=4 revision=4 batch=8 event=experimental_hold squad=10 kind=land leader=amph mixed=false units=10 held_squads=2 take=2
+51974:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+52245:info: [PSG_ASSEMBLY] tick=28903 army=8 runtime=2 group=5 revision=3 batch=3 event=experimental_hold squad=12 kind=land leader=amph mixed=false units=12 held_squads=2 take=1
+52436:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+52468:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+52508:info: [PSG_PLAYTEST] request action=trajectory_assign army=8
+52672:info: [PSG_ASSEMBLY] tick=29047 army=8 runtime=2 group=1 revision=11 batch=16 event=control_taken unit=7340280 source=foreign_queue was=type=35 n=1 at=536,260 clicks=0 cleared=true
+52746:info: [PSG_ASSEMBLY] tick=29047 army=8 runtime=2 group=5 revision=3 batch=3 event=control_taken unit=7340212 source=foreign_queue was=type=35 n=1 at=536,260 clicks=0 cleared=true
+52768:info: [PSG_ASSEMBLY] tick=29047 army=8 runtime=2 group=1 revision=11 batch=16 event=stage_none held=9 queue_nonempty=0 no_quota=0 waiting=nil
+52782:info: [PSG_ASSEMBLY] tick=29048 army=8 runtime=2 group=1 revision=11 batch=16 event=player_click units=9 kind=Move at=29043
+52783:info: [PSG_ASSEMBLY] tick=29048 army=8 runtime=2 group=3 revision=4 batch=6 event=player_click units=22 kind=Move at=29043
+52784:info: [PSG_ASSEMBLY] tick=29048 army=8 runtime=2 group=4 revision=4 batch=8 event=player_click units=19 kind=Move at=29043
+52785:info: [PSG_ASSEMBLY] tick=29048 army=8 runtime=2 group=5 revision=3 batch=3 event=player_click units=24 kind=Move at=29043
+52788:info: [PSG_ASSEMBLY] tick=29049 army=8 runtime=2 group=1 revision=11 batch=16 event=player_click units=9 kind=Move at=29043
+52789:info: [PSG_ASSEMBLY] tick=29049 army=8 runtime=2 group=3 revision=4 batch=6 event=player_click units=22 kind=Move at=29043
+52790:info: [PSG_ASSEMBLY] tick=29049 army=8 runtime=2 group=4 revision=4 batch=8 event=player_click units=19 kind=Move at=29043
+52791:info: [PSG_ASSEMBLY] tick=29049 army=8 runtime=2 group=5 revision=3 batch=3 event=player_click units=24 kind=Move at=29043
+52794:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=1 revision=11 batch=16 event=player_order units=9 first=7340280 clicks=3 window=15 kind=Move
+52795:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=2 revision=6 batch=27 event=player_order units=17 first=7340417 clicks=3 window=15 kind=Move
+52796:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=3 revision=4 batch=6 event=player_order units=22 first=7340368 clicks=3 window=15 kind=Move
+52797:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=4 revision=4 batch=8 event=player_order units=19 first=7340474 clicks=3 window=15 kind=Move
+52798:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=5 revision=3 batch=3 event=player_order units=24 first=7340244 clicks=3 window=15 kind=Move
+52801:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=1 revision=11 batch=16 event=player_click units=9 kind=Move at=29045
+52802:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=3 revision=4 batch=6 event=player_click units=22 kind=Move at=29045
+52803:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=4 revision=4 batch=8 event=player_click units=19 kind=Move at=29045
+52804:info: [PSG_ASSEMBLY] tick=29050 army=8 runtime=2 group=5 revision=3 batch=3 event=player_click units=24 kind=Move at=29045
+52807:info: [PSG_ASSEMBLY] tick=29051 army=8 runtime=2 group=1 revision=11 batch=16 event=player_click units=9 kind=Move at=29046
+52808:info: [PSG_ASSEMBLY] tick=29051 army=8 runtime=2 group=3 revision=4 batch=6 event=player_click units=22 kind=Move at=29046
+52809:info: [PSG_ASSEMBLY] tick=29051 army=8 runtime=2 group=4 revision=4 batch=8 event=player_click units=19 kind=Move at=29046
+52810:info: [PSG_ASSEMBLY] tick=29051 army=8 runtime=2 group=5 revision=3 batch=3 event=player_click units=24 kind=Move at=29046
+52817:info: [PSG_ASSEMBLY] tick=29052 army=8 runtime=2 group=1 revision=11 batch=16 event=player_click units=9 kind=Move at=29047
+52818:info: [PSG_ASSEMBLY] tick=29052 army=8 runtime=2 group=3 revision=4 batch=6 event=player_click units=22 kind=Move at=29047
+52819:info: [PSG_ASSEMBLY] tick=29052 army=8 runtime=2 group=4 revision=4 batch=8 event=player_click units=19 kind=Move at=29047
+52820:info: [PSG_ASSEMBLY] tick=29052 army=8 runtime=2 group=5 revision=3 batch=3 event=player_click units=24 kind=Move at=29047
+52827:info: [PSG_ASSEMBLY] tick=29054 army=8 runtime=2 group=1 revision=11 batch=16 event=player_click units=9 kind=Move at=29049
+52828:info: [PSG_ASSEMBLY] tick=29054 army=8 runtime=2 group=3 revision=4 batch=6 event=player_click units=22 kind=Move at=29049
+52829:info: [PSG_ASSEMBLY] tick=29054 army=8 runtime=2 group=4 revision=4 batch=8 event=player_click units=19 kind=Move at=29049
+52830:info: [PSG_ASSEMBLY] tick=29054 army=8 runtime=2 group=5 revision=3 batch=3 event=player_click units=24 kind=Move at=29049
+52837:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340280
+52840:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340053
+52843:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340328
+52846:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340312
+52849:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340419
+52852:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340428
+52855:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340257
+52858:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340232
+52861:info: [PSG_PLAYTEST] group=1 event=player_order_released unit=7340238
+52862:info: [PSG_ASSEMBLY] tick=29056 army=8 runtime=2 group=1 revision=11 batch=16 event=player_order_release units=9 held=0 forwarded=0 idle=0 first=7340280 control=true
+52867:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340417
+52870:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340305
+52873:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340311
+52876:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340352
+52879:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340432
+52882:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340480
+52885:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340489
+52888:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340544
+52891:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340170
+52894:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340256
+52897:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340359
+52900:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340351
+52903:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340437
+52906:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340169
+52909:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340037
+52912:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340134
+52915:info: [PSG_PLAYTEST] group=2 event=player_order_released unit=7340155
+52916:info: [PSG_ASSEMBLY] tick=29056 army=8 runtime=2 group=2 revision=6 batch=27 event=player_order_release units=17 held=15 forwarded=0 idle=0 first=7340417 control=true
+52920:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340368
+52923:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340301
+52926:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340357
+52929:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340076
+52932:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340198
+52935:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340128
+52938:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340210
+52941:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340322
+52944:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340116
+52947:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340400
+52950:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340515
+52953:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340546
+52956:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340550
+52959:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340366
+52962:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340529
+52965:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340389
+52968:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340418
+52971:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340314
+52974:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340391
+52977:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340276
+52980:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340262
+52983:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=7340264
+52984:info: [PSG_ASSEMBLY] tick=29056 army=8 runtime=2 group=3 revision=4 batch=6 event=player_order_release units=22 held=13 forwarded=0 idle=0 first=7340368 control=true
+52989:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340474
+52992:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340479
+52995:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340263
+52998:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340285
+53001:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340386
+53004:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340399
+53007:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340453
+53010:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340496
+53013:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340506
+53016:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340394
+53019:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340549
+53022:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340439
+53025:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340423
+53028:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340333
+53031:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340448
+53034:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340471
+53037:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340204
+53040:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340344
+53043:info: [PSG_PLAYTEST] group=4 event=player_order_released unit=7340346
+53044:info: [PSG_ASSEMBLY] tick=29056 army=8 runtime=2 group=4 revision=4 batch=8 event=player_order_release units=19 held=17 forwarded=0 idle=0 first=7340474 control=true
+53049:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340244
+53052:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340402
+53055:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340497
+53058:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340111
+53061:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340289
+53064:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340414
+53067:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340472
+53070:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340407
+53073:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340382
+53076:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340447
+53079:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340493
+53082:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340363
+53085:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340503
+53088:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340200
+53091:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340532
+53094:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340249
+53097:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340122
+53100:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340416
+53103:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340384
+53106:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340110
+53109:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340064
+53112:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340219
+53115:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340226
+53118:info: [PSG_PLAYTEST] group=5 event=player_order_released unit=7340212
+53119:info: [PSG_ASSEMBLY] tick=29056 army=8 runtime=2 group=5 revision=3 batch=3 event=player_order_release units=24 held=24 forwarded=0 idle=0 first=7340244 control=true
+54818:info: [PSG_ASSEMBLY] tick=29695 army=1 runtime=1 group=3 event=diagnostic_limit
+54820:info: [PSG_ASSEMBLY] tick=29695 army=1 runtime=1 group=2 event=diagnostic_limit
+59342:info: [PSG_ASSEMBLY] tick=31549 army=8 runtime=2 group=1 event=diagnostic_limit
+75247:info: [PSG_ASSEMBLY] tick=39172 army=8 runtime=2 group=4 revision=12 batch=10 event=trajectory_phase trajectory=3 phase=9 went=own switch=on
+77468:info: [PSG_PLAYTEST_UI] order_hint_submit status=attempt ids=1 kind=Nuke
+83166:info: [PSG_ASSEMBLY] tick=42664 army=8 runtime=2 group=4 revision=12 batch=12 event=trajectory_phase trajectory=3 phase=11 went=own switch=on
+86815:info: [PSG_ASSEMBLY] tick=44302 army=8 runtime=2 group=4 event=diagnostic_limit
+92760:info: [PSG_ASSEMBLY] tick=47620 army=1 runtime=1 group=1 revision=12 batch=21 event=player_order units=30 first=84 clicks=3 window=15 kind=Move
+92761:info: [PSG_ASSEMBLY] tick=47620 army=1 runtime=1 group=3 revision=66 batch=9 event=player_order units=7 first=112 clicks=3 window=15 kind=Move
+92765:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=112
+92766:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=249
+92767:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=312
+92768:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=65
+92769:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=133
+92772:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=359
+92773:info: [PSG_PLAYTEST] group=3 event=player_order_released unit=382
+92774:info: [PSG_ASSEMBLY] tick=47623 army=1 runtime=1 group=3 revision=66 batch=9 event=player_order_release units=7 held=0 forwarded=0 idle=0 first=112 control=true
+92776:info: [PSG_ASSEMBLY] tick=47623 army=1 runtime=1 group=1 revision=12 batch=21 event=player_order_release units=30 held=0 forwarded=0 idle=0 first=84 control=true
+93325:info: [PSG_ASSEMBLY] tick=47938 army=8 runtime=2 group=3 event=diagnostic_limit
+98716:info: [PSG_ASSEMBLY] tick=51394 army=8 runtime=2 group=5 event=diagnostic_limit
+104070:debug: Session time: 01:52:24	Game time: 01:32:50	Heap: 1.344G / 1.028G
+107545:debug: Session time: 01:57:56	Game time: 01:37:08	Heap: 1.375G / 1.040G
+109074:debug: Session time: 01:59:56	Game time: 01:38:48	Heap: 1.406G / 1.050G
+111661:debug: Session time: 02:03:06	Game time: 01:41:28	Heap: 1.438G / 1.063G
+114969:debug: Session time: 02:06:32	Game time: 01:44:23	Heap: 1.453G / 1.057G
+115128:debug: Session time: 02:06:43	Game time: 01:44:32	Heap: 1.465G / 1.063G
+116008:debug: Session time: 02:07:33	Game time: 01:45:13	Heap: 1.475G / 1.072G
+116982:debug: Session time: 02:08:23	Game time: 01:45:55	Heap: 1.482G / 1.074G
+117553:debug: Session time: 02:09:05	Game time: 01:46:29	Heap: 1.490G / 1.081G
+117796:debug: Session time: 02:09:23	Game time: 01:46:44	Heap: 1.494G / 1.085G
+117884:info: [PSG_ASSEMBLY] tick=64102 army=8 runtime=2 group=6 event=diagnostic_limit
+118275:debug: Session time: 02:09:45	Game time: 01:47:02	Heap: 1.496G / 1.080G
+118656:debug: Session time: 02:10:22	Game time: 01:47:33	Heap: 1.501G / 1.080G
+119688:info: [PSG_PERF] sim win=24 groups=9 payload=3.16/16.11 signature=0.27/0.98 publish#243 publish=6.50/32.23 hint#235 autoscan=0.01/0.49 dispatch_check=0.15/1.46 stage=0.24/0.98 discovery=0.11/0.49 discovery_extra#203 production=0.19/2.44 production_extra#200 tick_total=7.45/41.02 runtime=7.46/41.02 publish_skip#108 tick=21.44/52.25 window#300 groups_scan=6.70/40.04 groups_scan_n#2700 observe#641
+120819:warning: Supreme Commander Domain E4: domain 5 scan failed (contained): out of memory
+120820:warning: Error running lua script: out of memory
+120822:warning: Unhandled error -- aborting thread: out of memory
+120885:warning: Desync at beat 66099 tick 6610.0063476563
+122338:warning: Desync at beat 66868 tick 6686.91015625

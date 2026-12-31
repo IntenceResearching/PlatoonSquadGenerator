@@ -1,0 +1,640 @@
+From 67e25cb92bc8e8bcde6d53eacec905cdf5258a2d Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:10:56 +0000
+Subject: [PATCH 4/4] =?UTF-8?q?[DESYNC-FIX=20Z6]=20=D0=95=D0=B4=D0=B8?=
+ =?UTF-8?q?=D0=BD=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD=D0=B0=D1=8F=20=D1=82?=
+ =?UTF-8?q?=D0=BE=D1=87=D0=BA=D0=B0=20RNG=20=D0=B4=D0=B2=D0=B8=D0=B6=D0=BA?=
+ =?UTF-8?q?=D0=B0:=20lua/CoopRandom.lua=20+=20=D1=81=D1=87=D1=91=D1=82?=
+ =?UTF-8?q?=D1=87=D0=B8=D0=BA=20draw?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Random() синхронизирован, но его последовательность одна на всю игру: клиенты
+расходятся, если число вызовов на тик различается или индекс берётся из
+таблицы с недетерминированным порядком (REPORT.md §4.6, прецедент
+Draiget/faf-re#249). Все вызовы сим-кода мода идут через новый модуль:
+Int(lo, hi) — один draw движка со счётчиком на тик, OfArray(array) — выбор из
+МАССИВА через table.getn без pairs (пустой массив → nil без draw),
+Report(army) — возвращает tick и draws (их читает проба SCD через
+rawget(module, "Report")), при Debug = true пишет одну строку
+"[COOP_RNG] tick=… army=… draws=N".
+
+Отступление от образца ТЗ: экспорт — глобалы модуля, а не "local M … return
+M": import() FAF возвращает окружение модуля, значение return теряется.
+Тик читается под pcall (rawget(_G, "GetGameTick"), затем обычное чтение),
+сам draw выполняется ровно один раз при любом исходе чтения тика.
+
+Зоны: Z6a/Z6b BaseManagerPlatoonThreads.lua — CoopRandom.Int(1, numPoints) в
+обоих скаут-циклах (число draw не меняется; сокращение 10 приказов до 1 —
+отдельное решение с игровой проверкой, в этот пакет не входит);
+Z6c/Z6d aiarchetype-balanced.lua, Z6e editor/MiscBuildConditions.lua — хуки
+получают хелпер ResolveSelfMod (байт-идентичный Z0) и импорт модуля из
+собственной копии; Z6f campaign-ai.lua — CoopRandom.OfArray(PossibleBuilders)
+(массив строится TableInsert, непустота гарантирована priorityLevel);
+Z6g DoConditionalBuild — OfArray только внутри ветки type == 'table';
+Z6h — алиасы table.random удалены (в ScenarioPlatoonAI.lua вызовов не было).
+Report вызывается в цикле мозга рядом с остальными Snapshot — одна строка на
+армию за проход, только в отладочной сборке.
+
+aiarchetype-balanced.lua: знак © в стоковом заголовке был latin-1; файл
+приведён к UTF-8 (остальные заголовки мода уже UTF-8), код не менялся.
+
+Критерии: grep "\bRandom(" и "table\.random" — совпадения только в
+lua/CoopRandom.lua; lua 5.0 loadfile всех затронутых файлов проходит.
+Тесты: test_desync_fix_z6_random.py — T8 (одинаковый выбор при той же
+последовательности и массиве; draws = числу вызовов Int/OfArray; сброс
+счётчика при смене тика; отсутствие GetGameTick не ломает draw; пустой массив;
+Debug-лог) + проверки мест вызова и формы экспорта. test_desync_fix_z0.py
+учитывает новый импорт и два новых файла с хелпером;
+test_conditional_build_fix.py — мок CoopRandom вместо TableRandom.
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ .../lua/AI/OpAI/BaseManagerPlatoonThreads.lua |  11 +-
+ .../hook/lua/AI/OpAI/aiarchetype-balanced.lua |  59 ++++++-
+ .../hook/lua/ScenarioPlatoonAI.lua            |   1 -
+ .../hook/lua/aibrains/campaign-ai.lua         |   8 +-
+ .../hook/lua/editor/MiscBuildConditions.lua   |  53 +++++-
+ Campaign_AI_Overhaul/lua/CoopRandom.lua       |  86 ++++++++++
+ .../tests/test_conditional_build_fix.py       |   2 +-
+ coop-ai-audit/tests/test_desync_fix_z0.py     |   4 +
+ .../tests/test_desync_fix_z6_random.py        | 153 ++++++++++++++++++
+ 9 files changed, 364 insertions(+), 13 deletions(-)
+ create mode 100644 Campaign_AI_Overhaul/lua/CoopRandom.lua
+ create mode 100644 coop-ai-audit/tests/test_desync_fix_z6_random.py
+
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua
+index 8e095b5..04fa2f0 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua
+@@ -2,6 +2,7 @@
+ local CoopDiag
+ local CoopAssist
+ local CoopBonusFactoryEngineers
++local CoopRandom
+ -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
+ -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
+ -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
+@@ -48,12 +49,15 @@ local function ResolveSelfMod(prefix, logTag)
+ end
+ local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
+ if SelfMod then
++    -- [DESYNC-FIX Z6] единственная точка RNG сим-кода мода (lua/CoopRandom.lua).
++    CoopRandom = import(SelfMod.location .. '/lua/CoopRandom.lua')
+     CoopAssist = import(SelfMod.location .. '/lua/CoopAssistDiagnostics.lua')
+     CoopDiag = import(SelfMod.location .. '/lua/CoopAIDiagnostics.lua')
+     CoopBonusFactoryEngineers = import(SelfMod.location .. '/lua/CoopBonusFactoryEngineers.lua')
+ end
+ assert(CoopDiag, 'Coop AI diagnostics: active mod campaign_ai_overhaul not found')
+ assert(CoopBonusFactoryEngineers, 'Coop bonus factory engineers module not found')
++assert(CoopRandom, 'Coop random module not found')
+ ------------------------------------------------------------------------------
+ -- File     :  /cdimage/lua/ai/opai/BaseManagerPlatoonThreads.lua
+ -- Author(s):  Drew Staltman
+@@ -80,7 +84,6 @@ local TableEmpty = table.empty
+ local TableInsert = table.insert
+ local TableRemove = table.remove
+ local TableGetn = table.getn
+-local TableRandom = table.random
+ 
+ --- Automatically enables the auto-overcharge option for ACUs
+ ---@param self Platoon
+@@ -782,7 +785,7 @@ function DoConditionalBuild(singleEngineerPlatoon)
+     -- Get unit plans from the scenario
+     local unitToBuild, unitName
+     if type(selectedBuild.name) == 'table' then
+-		unitName = TableRandom(selectedBuild.name)
++		unitName = CoopRandom.OfArray(selectedBuild.name)
+         unitToBuild = ScenarioUtils.FindUnit(unitName, Scenario.Armies[aiBrain.Name].Units)
+         if not unitToBuild then error('Unit with name "' .. unitName .. '" could not be found for conditional building.') return end
+     else
+@@ -1545,7 +1548,7 @@ function BaseManagerScoutingAI(platoon)
+ 					local count = 0
+ 					
+ 					while count < 10 do
+-						local pickNum = Random(1, numPoints)
++						local pickNum = CoopRandom.Int(1, numPoints)
+ 						IssueToUnitMove(Unit, pathablePoints[pickNum])
+ 						count = count + 1
+ 					end
+@@ -1573,7 +1576,7 @@ function ScoutingAI(platoon)
+ 					local count = 0
+ 					
+ 					while count < 10 do
+-						local pickNum = Random(1, numPoints)
++						local pickNum = CoopRandom.Int(1, numPoints)
+ 						IssueToUnitMove(Unit, pathablePoints[pickNum])
+ 						count = count + 1
+ 					end
+diff --git a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/aiarchetype-balanced.lua b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/aiarchetype-balanced.lua
+index b86f4cb..5996939 100644
+--- a/Campaign_AI_Overhaul/hook/lua/AI/OpAI/aiarchetype-balanced.lua
++++ b/Campaign_AI_Overhaul/hook/lua/AI/OpAI/aiarchetype-balanced.lua
+@@ -5,7 +5,7 @@
+ --**
+ --**  Summary  : Balanced Archetype AI
+ --**
+---**  Copyright � 2005 Gas Powered Games, Inc.  All rights reserved.
++--**  Copyright © 2005 Gas Powered Games, Inc.  All rights reserved.
+ --****************************************************************************
+ 
+ local AIBuildUnits = import('/lua/ai/aibuildunits.lua')
+@@ -26,12 +26,63 @@ local PCBC = '/lua/editor/PlatoonCountBuildConditions.lua'
+ local SAI = '/lua/ScenarioPlatoonAI.lua'
+ local PlatoonFile = '/lua/platoon.lua'
+ 
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++-- [DESYNC-FIX Z6] единственная точка RNG сим-кода мода (lua/CoopRandom.lua).
++local CoopRandom
++if SelfMod then
++    CoopRandom = import(SelfMod.location .. '/lua/CoopRandom.lua')
++end
++
+ 
+ function EvaluatePlan( aiBrain )
+     local per = ScenarioInfo.ArmySetup[aiBrain.Name].AIPersonality
+     if not per then return 1 end
+     if per == 'random' then
+-        return Random(1, 100)
++        return CoopRandom.Int(1, 100)
+     elseif per != 'balanced' and per != 'hard' and per != '' then
+         return 1
+     elseif per == 'balanced' then
+@@ -53,10 +104,10 @@ function EvaluatePlan( aiBrain )
+         return 0
+     --If we're playing on a 512 map, possibly go rush, possibly go balanced
+     elseif mapSizeX > 500 and mapSizeZ > 500 and mapSizeX < 1000 and mapSizeZ < 1000 then
+-        return Random(50, 52)
++        return CoopRandom.Int(50, 52)
+     --If we're playing on a 1024 or bigger, turtling is best.
+     elseif mapSizeX > 1000 and mapSizeZ > 1000 then
+-        return Random(50, 60)
++        return CoopRandom.Int(50, 60)
+     elseif mapSizeX > 2000 and mapSizeZ > 2000 then
+         return 10
+     end
+diff --git a/Campaign_AI_Overhaul/hook/lua/ScenarioPlatoonAI.lua b/Campaign_AI_Overhaul/hook/lua/ScenarioPlatoonAI.lua
+index 2062d0d..143a8e1 100644
+--- a/Campaign_AI_Overhaul/hook/lua/ScenarioPlatoonAI.lua
++++ b/Campaign_AI_Overhaul/hook/lua/ScenarioPlatoonAI.lua
+@@ -17,7 +17,6 @@ local TableEmpty = table.empty
+ local TableInsert = table.insert
+ local TableRemove = table.remove
+ local TableGetn = table.getn
+-local TableRandom = table.random
+ 
+ --- Transfers the platoon's units to the 'TransportPool' platoon, or the specified one if BaseName platoon data is given
+ --- NOTE: Transports are assigned to the land platoon we want to transport, once their commands have been executed, they are reassigned to their original transport pool
+diff --git a/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua b/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua
+index 6573147..375bcb5 100644
+--- a/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua
++++ b/Campaign_AI_Overhaul/hook/lua/aibrains/campaign-ai.lua
+@@ -2,7 +2,6 @@ do
+ 
+ -- upvalue scope for performance
+ local TableInsert = table.insert
+-local TableRandom = table.random
+ local TableEmpty = table.empty
+ local TableRemove = table.remove
+ 
+@@ -13,6 +12,7 @@ local CoopAssist
+ local CoopCensus
+ local CoopAirTrace
+ local CoopProd
++local CoopRandom
+ -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
+ -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
+ -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
+@@ -60,6 +60,8 @@ end
+ -- The brain hook is the one place that reports duplicate copies (one WARN per game).
+ local SelfMod = ResolveSelfMod('campaign_ai_overhaul', 'Coop AI')
+ if SelfMod then
++    -- [DESYNC-FIX Z6] единственная точка RNG сим-кода мода (lua/CoopRandom.lua).
++    CoopRandom = import(SelfMod.location .. '/lua/CoopRandom.lua')
+     CoopLife = import(SelfMod.location .. '/lua/CoopAttackLifecycle.lua')
+     CoopAssist = import(SelfMod.location .. '/lua/CoopAssistDiagnostics.lua')
+     CoopCensus = import(SelfMod.location .. '/lua/CoopEngineerCensus.lua')
+@@ -568,7 +570,7 @@ AIBrain = Class(CampaignAIBrain) {
+                                     end
+                                 end
+                                 if priorityLevel then
+-                                    local BuilderData = TableRandom(PossibleBuilders)
++                                    local BuilderData = CoopRandom.OfArray(PossibleBuilders)
+                                     local Builder = BuilderData.Builder
+                                     local Index = BuilderData.Index
+                                     local suggestedFactories = {v.PrimaryFactories[typev]}
+@@ -631,6 +633,8 @@ AIBrain = Class(CampaignAIBrain) {
+             if CoopCensus then CoopCensus.Snapshot(self) end
+             if CoopAirTrace then CoopAirTrace.Beat(self) end
+             if CoopProd then CoopProd.Snapshot(self) end
++            -- [DESYNC-FIX Z6] счётчик draw RNG: одна строка на армию за проход (только при CoopRandom.Debug).
++            CoopRandom.Report(self:GetArmyIndex())
+             WaitSeconds(self.PBM.BuildCheckInterval)
+         end
+     end,
+diff --git a/Campaign_AI_Overhaul/hook/lua/editor/MiscBuildConditions.lua b/Campaign_AI_Overhaul/hook/lua/editor/MiscBuildConditions.lua
+index 9760321..2383d61 100644
+--- a/Campaign_AI_Overhaul/hook/lua/editor/MiscBuildConditions.lua
++++ b/Campaign_AI_Overhaul/hook/lua/editor/MiscBuildConditions.lua
+@@ -11,6 +11,57 @@
+ 
+ local AIUtils = import("/lua/ai/aiutilities.lua")
+ 
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++local SelfMod = ResolveSelfMod('campaign_ai_overhaul', nil)
++-- [DESYNC-FIX Z6] единственная точка RNG сим-кода мода (lua/CoopRandom.lua).
++local CoopRandom
++if SelfMod then
++    CoopRandom = import(SelfMod.location .. '/lua/CoopRandom.lua')
++end
++
+ 
+ ---@param aiBrain AIBrain unused
+ ---@return boolean
+@@ -31,7 +82,7 @@ end
+ ---@param maxNumber number
+ ---@return true | nil
+ function RandomNumber(aiBrain, higherThan, lowerThan, minNumber, maxNumber)
+-    local num = Random(minNumber, maxNumber)
++    local num = CoopRandom.Int(minNumber, maxNumber)
+ 	return higherThan < num and lowerThan > num
+ end
+ 
+diff --git a/Campaign_AI_Overhaul/lua/CoopRandom.lua b/Campaign_AI_Overhaul/lua/CoopRandom.lua
+new file mode 100644
+index 0000000..a1d50a1
+--- /dev/null
++++ b/Campaign_AI_Overhaul/lua/CoopRandom.lua
+@@ -0,0 +1,86 @@
++-- [DESYNC-FIX Z6] Единственная точка вызова RNG движка в сим-коде мода + счётчик
++-- draw для диагностики (REPORT.md §4.6).
++--
++-- Random() в FA — синхронизированный RNG, но его последовательность одна на всю
++-- игру: если число вызовов на тик у клиентов различается или индекс берётся из
++-- таблицы с недетерминированным порядком, клиенты расходятся. Все вызовы идут
++-- через Int/OfArray, чтобы (а) grep "\bRandom(" находил ровно одно место,
++-- (б) счётчик draws на тик был доступен диагностике и пробе SCD (Report).
++--
++-- Экспорт — глобалы модуля (function Int/OfArray/Report, поле Debug): import()
++-- FAF возвращает окружение модуля, а не значение return, поэтому
++-- "local M = {} … return M" снаружи был бы невидим.
++--
++-- Тик: в FAF нет CurrentTick(); в симе есть GetGameTick(). Читаем под pcall:
++-- сначала rawget(_G, …) (не трогает метатаблицу глобалов — безопасно для
++-- strict-окружения), затем обычное чтение (движок может отдавать функцию через
++-- метатаблицу глобалов). Тик нужен только для подписи счётчика: сам вызов
++-- Random(lo, hi) выполняется ровно один раз при любом исходе чтения тика.
++
++local Draws, DrawTick = 0, -1
++
++-- Включать только в тестовой сборке: одна строка LOG на вызов Report.
++Debug = false
++
++local function ReadTickFunction()
++    local ok, fn = pcall(function() return rawget(_G, "GetGameTick") end)
++    if ok and type(fn) == "function" then
++        return fn
++    end
++    ok, fn = pcall(function() return GetGameTick end)
++    if ok and type(fn) == "function" then
++        return fn
++    end
++    return nil
++end
++
++local function SafeTick()
++    local fn = ReadTickFunction()
++    if not fn then
++        return -1
++    end
++    local ok, tick = pcall(fn)
++    if ok and type(tick) == "number" then
++        return tick
++    end
++    return -1
++end
++
++--- Один draw движка. Счётчик draws сбрасывается при смене тика.
++---@param lo number
++---@param hi number
++---@return number
++function Int(lo, hi)
++    local tick = SafeTick()
++    if tick ~= DrawTick then
++        DrawTick, Draws = tick, 0
++    end
++    Draws = Draws + 1
++    return Random(lo, hi)
++end
++
++--- Выбор из МАССИВА (никаких pairs: порядок источника фиксирует вызывающее
++--- место, см. Z6f/Z6g). Пустой массив даёт nil без draw — страховка от
++--- Random(1, 0), а не штатный путь.
++---@param array table
++---@return any
++function OfArray(array)
++    local n = table.getn(array)
++    if n < 1 then
++        return nil
++    end
++    return array[Int(1, n)]
++end
++
++--- Диагностика: тик последнего draw и число draw в нём. Возвращает оба значения
++--- (их читает проба SCD через rawget(module, "Report")), в тестовой сборке с
++--- Debug = true дополнительно пишет одну строку LOG.
++---@param army any
++---@return number tick
++---@return number draws
++function Report(army)
++    if Debug then
++        LOG(string.format("[COOP_RNG] tick=%s army=%s draws=%d", tostring(DrawTick), tostring(army), Draws))
++    end
++    return DrawTick, Draws
++end
+diff --git a/coop-ai-audit/tests/test_conditional_build_fix.py b/coop-ai-audit/tests/test_conditional_build_fix.py
+index 0736602..b4987fa 100644
+--- a/coop-ai-audit/tests/test_conditional_build_fix.py
++++ b/coop-ai-audit/tests/test_conditional_build_fix.py
+@@ -15,7 +15,7 @@ class ConditionalBuildFix(unittest.TestCase):
+         ClassSimple=function(t) return function() local obj=setmetatable({}, {__index=t}); obj:__init(); return obj end end
+         table.foreachi=function(t,f) for i,v in ipairs(t) do f(i,v) end end
+         TableEmpty=function(t) return next(t)==nil end; TableInsert=table.insert; TableRemove=table.remove
+-        TableRandom=function(t) return t[1] end
++        CoopRandom={OfArray=function(t) return t[1] end, Int=function(lo, hi) return lo end}
+         ScenarioInfo={Options={CAIOLogLevel=3,}, UnitNames={[1]={}}}; Scenario={Armies={A={Units={}}}}
+         ScenarioUtils={FindUnit=function(name) if name=='missing' then return nil end return {type='bp',Position={1,0,2}} end}
+         triggers={}; TriggerFile={CreateUnitDestroyedTrigger=function(cb,u) triggers[u]=cb end, RemoveUnitTrigger=function(u,cb) triggers[u]=nil end}
+diff --git a/coop-ai-audit/tests/test_desync_fix_z0.py b/coop-ai-audit/tests/test_desync_fix_z0.py
+index b028c0e..ed59fc4 100644
+--- a/coop-ai-audit/tests/test_desync_fix_z0.py
++++ b/coop-ai-audit/tests/test_desync_fix_z0.py
+@@ -41,6 +41,9 @@ RESOLVING_FILES = [
+     'lua/CoopAttackPressure.lua',
+     'lua/CoopBonusFactoryEngineers.lua',
+     'lua/CoopStructureAutoUpgrade.lua',
++    # [DESYNC-FIX Z6] hooks that import lua/CoopRandom.lua
++    'hook/lua/AI/OpAI/aiarchetype-balanced.lua',
++    'hook/lua/editor/MiscBuildConditions.lua',
+ ]
+ 
+ 
+@@ -125,6 +128,7 @@ class ResolveSelfModTests(unittest.TestCase):
+                         new[1] + '/lua/CoopAttackLifecycle.lua',
+                         new[1] + '/lua/CoopEngineerCensus.lua',
+                         new[1] + '/lua/CoopProductionTrace.lua',
++                        new[1] + '/lua/CoopRandom.lua',
+                     ])
+                     warnings = list(g.warnings.values())
+                     self.assertEqual(len(warnings), 1, warnings)
+diff --git a/coop-ai-audit/tests/test_desync_fix_z6_random.py b/coop-ai-audit/tests/test_desync_fix_z6_random.py
+new file mode 100644
+index 0000000..25156d9
+--- /dev/null
++++ b/coop-ai-audit/tests/test_desync_fix_z6_random.py
+@@ -0,0 +1,153 @@
++"""[DESYNC-FIX Z6] lua/CoopRandom.lua is the one RNG entry point of the Sim code (T8).
++
++The engine's Random() is synchronized, but its sequence is shared by the whole
++game: clients diverge when the number of draws per tick differs or when the
++index is taken from a table with a non-deterministic order (REPORT.md §4.6).
++Every call now goes through CoopRandom.Int / CoopRandom.OfArray, which count the
++draws per tick for diagnostics and the SCD probe (Report).
++
++T8: the same mock sequence and the same array give the same element in two
++fresh runtimes; `draws` equals the number of Int/OfArray calls; the counter
++resets when the tick changes; the tick read never raises; an empty array gives
++nil without a draw. Source checks pin the "only one place calls Random" rule.
++"""
++import re
++import unittest
++from pathlib import Path
++
++from lupa import LuaRuntime
++
++ROOT = Path(__file__).resolve().parents[2]
++MOD = ROOT / 'Campaign_AI_Overhaul'
++MODULE = MOD / 'lua/CoopRandom.lua'
++
++# A small LCG: deterministic, no dependency on the host RNG.
++MOCKS = r'''
++    table.getn = table.getn or function(t) return #t end
++    logs = {}
++    LOG = function(message) table.insert(logs, message) end
++    seed = 7
++    randomCalls = {}
++    Random = function(lo, hi)
++        seed = math.fmod(seed * 1103515245 + 12345, 2147483648)
++        local value = lo + math.fmod(seed, hi - lo + 1)
++        table.insert(randomCalls, {lo, hi})
++        return value
++    end
++    tick = 10
++    GetGameTick = function() return tick end
++'''
++
++
++def runtime(extra=''):
++    """CoopRandom loaded the way FAF import() sees it: module globals in a shared environment."""
++    lua = LuaRuntime()
++    lua.execute(MOCKS)
++    lua.execute(extra)
++    lua.execute(MODULE.read_text(encoding='utf-8'))
++    lua.execute('CoopRandom = {Int = Int, OfArray = OfArray, Report = Report}')
++    return lua
++
++
++class CoopRandomTests(unittest.TestCase):
++    def test_t8_same_sequence_and_array_give_the_same_element(self):
++        picks = []
++        for _ in range(2):
++            lua = runtime()
++            picks.append(lua.eval('''(function()
++                local array = {"alpha", "beta", "gamma", "delta", "epsilon"}
++                local out = {}
++                for i = 1, 6 do table.insert(out, CoopRandom.OfArray(array)) end
++                return table.concat(out, ",")
++            end)()'''))
++        self.assertEqual(picks[0], picks[1])
++        self.assertEqual(len(picks[0].split(',')), 6)
++
++    def test_t8_draws_equal_the_number_of_int_and_ofarray_calls(self):
++        lua = runtime()
++        lua.execute('''
++            CoopRandom.Int(1, 6); CoopRandom.Int(1, 6); CoopRandom.Int(5, 5)
++            CoopRandom.OfArray({1, 2, 3}); CoopRandom.OfArray({"x"})
++        ''')
++        reported_tick, draws = lua.eval('CoopRandom.Report(3)')
++        self.assertEqual((reported_tick, draws), (10, 5))
++        self.assertEqual(lua.eval('table.getn(randomCalls)'), 5, 'one engine draw per call')
++        self.assertEqual(lua.eval('randomCalls[4][1] .. "-" .. randomCalls[4][2]'), '1-3')
++
++    def test_t8_the_counter_resets_when_the_tick_changes(self):
++        lua = runtime()
++        lua.execute('CoopRandom.Int(1, 10); CoopRandom.Int(1, 10); tick = 11; CoopRandom.Int(1, 10)')
++        self.assertEqual(tuple(lua.eval('CoopRandom.Report("a")')), (11, 1))
++        lua.execute('tick = 11; CoopRandom.Int(1, 10)')
++        self.assertEqual(tuple(lua.eval('CoopRandom.Report("a")')), (11, 2))
++
++    def test_t8_without_a_tick_function_the_draw_still_happens(self):
++        lua = runtime('GetGameTick = nil')
++        self.assertEqual(lua.eval('CoopRandom.Int(4, 4)'), 4)
++        self.assertEqual(tuple(lua.eval('CoopRandom.Report("a")')), (-1, 1))
++        lua = runtime('GetGameTick = function() error("no sim") end')
++        self.assertEqual(lua.eval('CoopRandom.Int(4, 4)'), 4)
++        self.assertEqual(tuple(lua.eval('CoopRandom.Report("a")')), (-1, 1))
++
++    def test_t8_empty_array_gives_nil_without_a_draw(self):
++        lua = runtime()
++        self.assertIsNone(lua.eval('CoopRandom.OfArray({})'))
++        self.assertEqual(lua.eval('table.getn(randomCalls)'), 0)
++        self.assertEqual(tuple(lua.eval('CoopRandom.Report("a")')), (-1, 0))
++
++    def test_report_logs_only_in_the_debug_build(self):
++        lua = runtime()
++        lua.execute('CoopRandom.Int(1, 2); CoopRandom.Report(5)')
++        self.assertEqual(lua.eval('table.getn(logs)'), 0)
++        lua.execute('Debug = true; CoopRandom.Report(5)')
++        self.assertEqual(lua.eval('logs[1]'), '[COOP_RNG] tick=10 army=5 draws=1')
++        self.assertIn('Debug = false', MODULE.read_text(encoding='utf-8'))
++
++
++class CallSiteTests(unittest.TestCase):
++    def read(self, relative):
++        return (MOD / relative).read_bytes().decode('utf-8', errors='replace')
++
++    def test_random_is_called_only_inside_coop_random(self):
++        offenders = []
++        for path in MOD.rglob('*.lua'):
++            text = path.read_bytes().decode('utf-8', errors='replace')
++            for number, line in enumerate(text.splitlines(), 1):
++                code = line.split('--', 1)[0]
++                if re.search(r'(?<![\w.])Random\s*\(', code) or 'table.random' in code or 'TableRandom' in code:
++                    offenders.append('%s:%d' % (path.relative_to(MOD).as_posix(), number))
++        self.assertEqual(len(offenders), 1, offenders)
++        self.assertTrue(offenders[0].startswith('lua/CoopRandom.lua:'), offenders)
++
++    def test_every_zone_goes_through_coop_random(self):
++        threads = self.read('hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua')
++        self.assertEqual(threads.count('local pickNum = CoopRandom.Int(1, numPoints)'), 2, 'Z6a/Z6b')
++        start = threads.index("if type(selectedBuild.name) == 'table' then")
++        branch = threads[start:threads.index('\n    else', start)]
++        self.assertIn('unitName = CoopRandom.OfArray(selectedBuild.name)', branch, 'Z6g inside the table branch')
++        archetype = self.read('hook/lua/AI/OpAI/aiarchetype-balanced.lua')
++        for call in ('CoopRandom.Int(1, 100)', 'CoopRandom.Int(50, 52)', 'CoopRandom.Int(50, 60)'):
++            self.assertIn(call, archetype, 'Z6c/Z6d')
++        self.assertIn('local num = CoopRandom.Int(minNumber, maxNumber)', self.read('hook/lua/editor/MiscBuildConditions.lua'), 'Z6e')
++        brain = self.read('hook/lua/aibrains/campaign-ai.lua')
++        self.assertIn('local BuilderData = CoopRandom.OfArray(PossibleBuilders)', brain, 'Z6f')
++        self.assertEqual(brain.count('CoopRandom.Report(self:GetArmyIndex())'), 1)
++
++    def test_coop_random_is_imported_from_the_resolved_copy(self):
++        for relative in ('hook/lua/aibrains/campaign-ai.lua', 'hook/lua/AI/OpAI/BaseManagerPlatoonThreads.lua',
++                         'hook/lua/AI/OpAI/aiarchetype-balanced.lua', 'hook/lua/editor/MiscBuildConditions.lua'):
++            text = self.read(relative)
++            self.assertEqual(text.count("CoopRandom = import(SelfMod.location .. '/lua/CoopRandom.lua')"), 1, relative)
++            self.assertLess(text.index('local function ResolveSelfMod('), text.index("'/lua/CoopRandom.lua'"), relative)
++
++    def test_module_exports_are_module_globals_for_faf_import(self):
++        """FAF import() returns the module environment: exports must be globals of the chunk."""
++        text = MODULE.read_text(encoding='utf-8')
++        for name in ('function Int(', 'function OfArray(', 'function Report(', 'Debug = false'):
++            self.assertIn('\n' + name, text)
++        self.assertNotRegex(text, r'^return\b', 'no chunk return value: import() would drop it')
++        self.assertNotIn('pairs(', text)
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.39.5
+

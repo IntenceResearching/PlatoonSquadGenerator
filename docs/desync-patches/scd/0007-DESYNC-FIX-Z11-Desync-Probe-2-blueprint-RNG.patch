@@ -1,0 +1,790 @@
+From c651043b42415bed5b421b424d62dcf44eb3cccc Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:54:42 +0000
+Subject: [PATCH 7/7] =?UTF-8?q?[DESYNC-FIX=20Z11]=20Desync=20Probe=20?=
+ =?UTF-8?q?=D1=81=D1=85=D0=B5=D0=BC=D0=B0=202:=20=D1=85=D0=B5=D1=88=D0=B8?=
+ =?UTF-8?q?=20blueprint,=20=D1=80=D0=B5=D0=B7=D0=BE=D0=BB=D0=B2=20=D0=BA?=
+ =?UTF-8?q?=D0=BE=D0=BF=D0=B8=D0=B9,=20=D1=81=D1=87=D1=91=D1=82=D1=87?=
+ =?UTF-8?q?=D0=B8=D0=BA=20RNG?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+desync-probe/lua/sim/desync_probe.lua (FingerprintVersion 2, обратно
+совместимо — новые строки с тем же префиксом):
+  * `bp <BlueprintId> v2 h=<hash>` — канонический хеш всей таблицы blueprint
+    каждого типа юнита из дампа (ключи отсортированы, глубина 6, числа %.4f,
+    bool 1/0; __blueprints, иначе unit:GetBlueprint()), не больше 96 строк;
+    разделяет класс A (одни моды — разные значения blueprint) и класс B;
+  * `resolved <family> uid=… v… copies=N <location>` — для каждого семейства
+    uid `<имя>_<номер>` копия по правилу Z0 (старшая числовая версия, при
+    равенстве больший uid) и число включённых копий;
+  * `state t300 … rng=<draws>/<tick>|na` — счётчик draw синхронного RNG из
+    `<location>/lua/CoopRandom.lua` любого включённого мода (DiskGetFileInfo →
+    import → rawget Report), без имени конкретного мода: проба остаётся
+    неаффилированной (tests/test_desync_probe_mod.py).
+Всё под pcall; один агрегат на 300-м тике, как и раньше. REPORT.md §4.8.
+
+tools/modfinger.py тем же коммитом: парсит bp/resolved/rng, вердикт получает
+blueprint_class_a (False = класс A исключён для юнитов дампа),
+blueprint_differences с именем blueprint и патчащими модами,
+resolved_differences, rng; логи схемы 1 читаются без изменений.
+desync-probe/README.md: формат дополнен.
+
+Тест: tests/test_desync_fix_z11_probe.py (хеш не зависит от порядка ключей и
+видит изменение числа; запись bp до end и лимит; resolved выбирает старшую
+версию при любом порядке; GUID-uid без копий не печатается; rng=na / rng=17/2
+/ сломанный модуль → na; Schedule под pcall при сломанном __blueprints;
+modfinger: равные хеши исключают класс A, разный хеш называет blueprint,
+схема 1 читается). test_mod_fingerprint.py: `begin v=1` → `begin v=2`.
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ desync-probe/README.md                |  10 +-
+ desync-probe/lua/sim/desync_probe.lua | 230 +++++++++++++++++++++++++-
+ tests/test_desync_fix_z11_probe.py    | 215 ++++++++++++++++++++++++
+ tests/test_mod_fingerprint.py         |   2 +-
+ tools/modfinger.py                    | 114 ++++++++++++-
+ 5 files changed, 562 insertions(+), 9 deletions(-)
+ create mode 100644 tests/test_desync_fix_z11_probe.py
+
+diff --git a/desync-probe/README.md b/desync-probe/README.md
+index 346580d..33ca5ac 100644
+--- a/desync-probe/README.md
++++ b/desync-probe/README.md
+@@ -22,14 +22,16 @@
+ На 2-м тике каждый клиент пишет:
+ 
+ ```
+-[DESYNC_PROBE] begin v=1 tick=2
++[DESYNC_PROBE] begin v=2 tick=2
+ [DESYNC_PROBE] order 1 roguelike-mode-v31 v31 /mods/roguelikemode
+ [DESYNC_PROBE] order 2 9e8ea941-…-u00000026000 v26 /mods/blackopsfaf-unleashed
+ [DESYNC_PROBE] order-total n=12 h=<hash>
++[DESYNC_PROBE] resolved some_mod uid=some_mod_12 v12 copies=2 /mods/some-mod-12
+ [DESYNC_PROBE] unit a=1 id=42 bp=uaa0310 hp=10000 m=500 e=5000 bt=60 sh=0
+ [DESYNC_PROBE] sum a=1 n=12 h=<hash>
++[DESYNC_PROBE] bp uaa0310 v2 h=<hash>
+ [DESYNC_PROBE] end mods=12 units=97 h=<hash>
+-[DESYNC_PROBE] state t300 tick=302 units=140 h=<hash>
++[DESYNC_PROBE] state t300 tick=302 units=140 h=<hash> rng=na
+ ```
+ 
+ | запись | что означает |
+@@ -39,7 +41,9 @@
+ | `unit a= … id= … bp= …` | каждый юнит на старте: армия, `EntityId`, blueprint, максимальное HP, стоимость по массе и энергии, время постройки, щит |
+ | `sum a=… n=… h=…` | свёртка по армии |
+ | `end mods=… units=… h=…` | итог дампа: сколько модов в порядке и сколько юнитов под наблюдением |
+-| `state t300 …` | тот же итог на 300-м тике — ловит расхождение, появившееся после первой волны спавнов |
++| `state t300 …` | тот же итог на 300-м тике — ловит расхождение, появившееся после первой волны спавнов; `rng=<draws>/<tick>` — счётчик обращений к синхронному RNG, если какой-то включённый мод поставляет `lua/CoopRandom.lua` с `Report()`, иначе `na` |
++| `bp <id> v2 h=…` | схема 2: канонический хеш **всей** таблицы blueprint каждого типа юнита из дампа (ключи отсортированы, глубина 6, числа `%.4f`, логические `1/0`). Одинаковые `h=` у клиентов с разным порядком модов исключают класс «одни моды — разные значения blueprint»; разный `h=` называет конкретный blueprint. Не больше 96 строк за игру |
++| `resolved <family> uid=… v… copies=N <path>` | схема 2: для каждого семейства uid вида `<имя>_<номер>` — копия, которую выберет поиск по старшей числовой версии, и сколько копий включено; не зависит от порядка `__active_mods` |
+ 
+ Строки отсортированы по армии и `EntityId` (он одинаков у всех клиентов одной
+ игры), поэтому одинаковое состояние даёт **побайтово одинаковые строки** у всех
+diff --git a/desync-probe/lua/sim/desync_probe.lua b/desync-probe/lua/sim/desync_probe.lua
+index 6184a6d..56837e6 100644
+--- a/desync-probe/lua/sim/desync_probe.lua
++++ b/desync-probe/lua/sim/desync_probe.lua
+@@ -19,18 +19,36 @@
+ -- exactly the probe's lines:
+ --
+ --   [DESYNC_PROBE] order <index> <uid> v<version> <location>
++--   [DESYNC_PROBE] resolved <family> uid=<uid> v<version> copies=<n> <location>
+ --   [DESYNC_PROBE] unit a=<army> id=<entityId> bp=<blueprint> hp=.. m=.. e=.. bt=.. sh=..
++--   [DESYNC_PROBE] bp <blueprintId> v<schema> h=<hash>
+ --   [DESYNC_PROBE] sum a=<army> n=<count> h=<hash>
+ --   [DESYNC_PROBE] end mods=<count> units=<count> h=<hash>
++--   [DESYNC_PROBE] state t300 tick=<tick> units=<count> h=<hash> rng=<draws>/<tick>|na
+ --
+ -- Records are emitted once per client (plus one later aggregate), sorted by army
+ -- and entity id, so two clients with identical state produce byte-identical
+ -- lines regardless of engine iteration order.
+ --
++-- Schema 2 ([DESYNC-FIX Z11]) adds three records; the companion parser
++-- (tools/modfinger.py) reads schema 1 logs unchanged:
++--   * `bp`: a canonical hash of the whole blueprint table of every unit type
++--     alive at the dump (keys sorted, depth 6, numbers as %.4f, booleans 1/0).
++--     Equal `h=` on two clients with a different mod order rules out "the same
++--     mods produced different blueprint values"; a different `h=` names the
++--     blueprint id.
++--   * `resolved`: for every family of mod uids (`<name>_<number>`), the copy a
++--     version-aware lookup would pick, and how many copies are enabled.
++--   * `rng=`: the draw counter of a mod that ships `lua/CoopRandom.lua` with a
++--     `Report()` returning `tick, draws`; `na` when no enabled mod does.
++--
+ -- FA runs Lua 5.0.1: no # operator, no % operator (use math.mod), strict globals,
+ -- at most 32 upvalues per function. Helpers are declared before first use.
+ 
+-local FingerprintVersion = 1
++local FingerprintVersion = 2   -- 2: bp / resolved / rng records (see header)
++local BlueprintHashDepth = 6
++local BlueprintLineCap = 96    -- bp records per game; the dump itself is unbounded by design
++local ResolvedLineCap = 64
+ local FingerprintScheduled = false
+ local FingerprintInitialDone = false
+ local FingerprintLateDone = false
+@@ -114,6 +132,205 @@ local function ReadOrder()
+     return count
+ end
+ 
++-- [DESYNC-FIX Z11] почему: класс A (одинаковый набор модов, разные значения
++-- blueprint) и класс B (расхождение рантайма) по `unit`-строкам не различить:
++-- они печатают шесть полей. Хеш всей таблицы blueprint с сортированными ключами
++-- называет конкретный BlueprintId. См. REPORT.md §4.8.
++local function SortedKeys(node)
++    local keys = {}
++    for key in pairs(node) do
++        local keyType = type(key)
++        if keyType == "string" or keyType == "number" then
++            table.insert(keys, key)
++        end
++    end
++    table.sort(keys, function(a, b)
++        local typeA, typeB = type(a), type(b)
++        if typeA ~= typeB then
++            return typeA < typeB   -- "number" before "string"
++        end
++        return a < b
++    end)
++    return keys
++end
++
++local function HashValue(value, hash, depth)
++    local valueType = type(value)
++    if valueType == "number" then
++        return HashText(string.format("%.4f", value), hash)
++    elseif valueType == "string" then
++        return HashText(value, hash)
++    elseif valueType == "boolean" then
++        return HashText(value and "1" or "0", hash)
++    elseif valueType == "table" then
++        if depth >= BlueprintHashDepth then
++            return HashText("{..}", hash)
++        end
++        hash = HashText("{", hash)
++        local keys = SortedKeys(value)
++        for index = 1, table.getn(keys) do
++            local key = keys[index]
++            hash = HashText(tostring(key) .. "=", hash)
++            hash = HashValue(value[key], hash, depth + 1)
++            hash = HashText(";", hash)
++        end
++        return HashText("}", hash)
++    end
++    return HashText("<" .. valueType .. ">", hash)
++end
++
++local function ReadBlueprintTable(blueprintId, unit)
++    local ok, blueprint = pcall(function()
++        local all = __blueprints
++        if type(all) == "table" and type(all[blueprintId]) == "table" then
++            return all[blueprintId]
++        end
++        return unit:GetBlueprint()
++    end)
++    if ok and type(blueprint) == "table" then
++        return blueprint
++    end
++    return false
++end
++
++-- One `bp` record per blueprint id seen in the dump, in id order.
++local function ReadBlueprints(sampleByBlueprint)
++    local ids = SortedKeys(sampleByBlueprint)
++    local emitted = 0
++    for index = 1, table.getn(ids) do
++        if emitted >= BlueprintLineCap then
++            Fingerprint(string.format("bp-cap n=%d of %d", emitted, table.getn(ids)))
++            return emitted
++        end
++        local blueprintId = ids[index]
++        local blueprint = ReadBlueprintTable(blueprintId, sampleByBlueprint[blueprintId])
++        local hash = -1
++        if blueprint then
++            local ok, value = pcall(HashValue, blueprint, 5381, 0)
++            if ok then
++                hash = value
++            end
++        end
++        Fingerprint(string.format("bp %s v%d h=%d", tostring(blueprintId), FingerprintVersion, hash))
++        emitted = emitted + 1
++    end
++    return emitted
++end
++
++-- Family of a mod uid: the name without its numeric release tail
++-- ("some_mod_12" -> "some_mod"); a uid without a tail is its own family.
++local function UidFamily(uid)
++    local lowered = string.lower(uid)
++    local tail = string.find(lowered, "_%d+$")
++    if tail and tail > 1 then
++        return string.sub(lowered, 1, tail - 1), tonumber(string.sub(lowered, tail + 1)) or 0, true
++    end
++    return lowered, 0, false
++end
++
++-- The copy a version-aware lookup picks for a family: the highest numeric
++-- version (the `version` field, else the uid tail), ties to the greater uid
++-- string. Same rule as the hook's own lookup; order of __active_mods is
++-- irrelevant by construction.
++local function ReadResolved()
++    local ok, mods = pcall(function()
++        return __active_mods
++    end)
++    if not ok or type(mods) ~= "table" then
++        return 0
++    end
++
++    local families = {}
++    for _, mod in pairs(mods) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local family, tailVersion, tailed = UidFamily(mod.uid)
++            local version = tonumber(mod.version) or 0
++            if version == 0 then
++                version = tailVersion
++            end
++            local entry = families[family]
++            if entry == nil then
++                families[family] = { Best = mod, Version = version, Copies = 1, Tailed = tailed }
++            else
++                entry.Copies = entry.Copies + 1
++                entry.Tailed = entry.Tailed or tailed
++                if version > entry.Version
++                    or (version == entry.Version and string.lower(mod.uid) > string.lower(entry.Best.uid))
++                then
++                    entry.Best, entry.Version = mod, version
++                end
++            end
++        end
++    end
++
++    local names = SortedKeys(families)
++    local emitted = 0
++    for index = 1, table.getn(names) do
++        if emitted >= ResolvedLineCap then
++            return emitted
++        end
++        local entry = families[names[index]]
++        -- Only uids of the form <name>_<number> are looked up by family; a
++        -- GUID-style uid is listed when more than one copy is enabled.
++        if entry.Tailed or entry.Copies > 1 then
++            Fingerprint(string.format(
++                "resolved %s uid=%s v%s copies=%d %s",
++                names[index],
++                tostring(entry.Best.uid),
++                tostring(entry.Version),
++                entry.Copies,
++                tostring(entry.Best.location or "?")
++            ))
++            emitted = emitted + 1
++        end
++    end
++    return emitted
++end
++
++-- Draw counter of a synchronized-RNG wrapper, when an enabled mod ships one:
++-- `<location>/lua/CoopRandom.lua` with `Report()` returning `tick, draws`.
++-- Existence is checked first so a mod without the file costs no import error;
++-- rawget keeps a module without Report from falling through to the globals.
++local function ReadRandomDraws()
++    local ok, text = pcall(function()
++        local mods = __active_mods
++        if type(mods) ~= "table" then
++            return "na"
++        end
++        local locations = {}
++        for _, mod in pairs(mods) do
++            if type(mod) == "table" and type(mod.location) == "string" then
++                table.insert(locations, mod.location)
++            end
++        end
++        table.sort(locations)
++
++        local parts = {}
++        for index = 1, table.getn(locations) do
++            local path = locations[index] .. "/lua/CoopRandom.lua"
++            local infoOk, info = pcall(DiskGetFileInfo, path)
++            if infoOk and info then
++                local importOk, module = pcall(import, path)
++                local report = importOk and type(module) == "table" and rawget(module, "Report") or nil
++                if type(report) == "function" then
++                    local reportOk, tick, draws = pcall(report, "probe")
++                    if reportOk and type(draws) == "number" then
++                        table.insert(parts, string.format("%d/%s", draws, tostring(tick)))
++                    end
++                end
++            end
++        end
++        if table.getn(parts) == 0 then
++            return "na"
++        end
++        return table.concat(parts, "|")
++    end)
++    if ok and type(text) == "string" then
++        return text
++    end
++    return "na"
++end
++
+ local function ReadUnitField(reader, fallback)
+     local ok, value = pcall(reader)
+     if ok and type(value) == "number" then
+@@ -231,6 +448,7 @@ function Run()
+     Fingerprint(string.format("begin v=%d tick=%d", FingerprintVersion, ReadGameTick()))
+ 
+     local modCount = ReadOrder()
++    pcall(ReadResolved)
+     local category = ReadAllUnitsCategory()
+     local brains = ReadArmyBrains()
+     if not category or not brains then
+@@ -240,6 +458,7 @@ function Run()
+ 
+     local totalCount = 0
+     local totalHash = 5381
++    local sampleByBlueprint = {}
+     local armyIndex = 1
+     while armyIndex <= 64 do
+         local brain = brains[armyIndex]
+@@ -254,6 +473,9 @@ function Run()
+                     Fingerprint(line)
+                     hash = HashText(line, hash)
+                     count = count + 1
++                    if sampleByBlueprint[record.Blueprint] == nil then
++                        sampleByBlueprint[record.Blueprint] = record.Unit
++                    end
+                 end
+             end
+ 
+@@ -267,6 +489,7 @@ function Run()
+         armyIndex = armyIndex + 1
+     end
+ 
++    pcall(ReadBlueprints, sampleByBlueprint)
+     Fingerprint(string.format("end mods=%d units=%d h=%d", modCount, totalCount, totalHash))
+     return totalCount
+ end
+@@ -306,7 +529,10 @@ function RunAggregate(label)
+         armyIndex = armyIndex + 1
+     end
+ 
+-    Fingerprint(string.format("state %s tick=%d units=%d h=%d", tostring(label), ReadGameTick(), totalCount, totalHash))
++    Fingerprint(string.format(
++        "state %s tick=%d units=%d h=%d rng=%s",
++        tostring(label), ReadGameTick(), totalCount, totalHash, ReadRandomDraws()
++    ))
+ end
+ 
+ -- Schedules the dump once. Everything is contained: a broken fingerprint must
+diff --git a/tests/test_desync_fix_z11_probe.py b/tests/test_desync_fix_z11_probe.py
+new file mode 100644
+index 0000000..b2451f6
+--- /dev/null
++++ b/tests/test_desync_fix_z11_probe.py
+@@ -0,0 +1,215 @@
++"""[DESYNC-FIX Z11] Desync Probe schema 2: blueprint hashes, resolved copies, RNG draws.
++
++The six unit fields of a `unit` record cannot separate class A (the same mods
++produced different blueprint values on two clients) from class B (runtime
++logic diverged). Schema 2 adds, backward compatibly (REPORT.md §4.8):
++
++* `bp <id> v<schema> h=<hash>` - a canonical hash of the whole blueprint table
++  (keys sorted, depth 6, numbers %.4f, booleans 1/0) for every unit type alive
++  at the dump, in id order and capped per game;
++* `resolved <family> uid=… v… copies=N <location>` - the copy a version-aware
++  lookup picks for every `<name>_<number>` uid family, whatever the order of
++  `__active_mods`;
++* `rng=<draws>/<tick>` on the `state t300` line, read from an enabled mod that
++  ships `lua/CoopRandom.lua` with `Report()`; `na` otherwise.
++
++`tools/modfinger.py` reads the new records in the same commit: equal hashes on
++two clients rule class A out for the dumped units, a different hash names the
++blueprint id.
++"""
++import importlib.util
++import tempfile
++import unittest
++from pathlib import Path
++
++from lupa.lua51 import LuaRuntime
++
++from test_mod_fingerprint import MOCKS, SOURCE, records
++from test_modfinger import make_log, order_lines, unit_line, ROGUELIKE, UNLEASHED, DOMAIN
++
++ROOT = Path(__file__).resolve().parents[1]
++SPEC = importlib.util.spec_from_file_location("modfinger_z11", ROOT / "tools" / "modfinger.py")
++modfinger = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(modfinger)
++
++BLUEPRINTS = r"""
++__blueprints = {
++    uel0001 = {
++        BlueprintId = "uel0001",
++        Economy = { BuildCostMass = 500, BuildCostEnergy = 5000, BuildTime = 60 },
++        Defense = { Health = 10000, Shield = { ShieldMaxHealth = 0 } },
++        Categories = { "COMMAND", "LAND" },
++        Weapon = { { Damage = 100, RateOfFire = 1 }, { Damage = 20000, RateOfFire = 0.1 } },
++        General = { Icon = "land", UpgradesTo = false, CapCost = 1 },
++    },
++}
++"""
++
++
++def runtime(mods, blueprints=BLUEPRINTS, extra=""):
++    lua = LuaRuntime(unpack_returned_tuples=True)
++    lua.execute(MOCKS)
++    lua.execute("GameTick = function() return 2 end")
++    mod_lines = ", ".join(
++        "{ uid = '%s', version = '%s', location = '%s' }" % mod for mod in mods
++    )
++    lua.execute("__active_mods = { " + mod_lines + " }")
++    lua.execute(blueprints)
++    lua.execute(
++        "ArmyBrains = buildBrains({ [1] = { "
++        "{ army = 1, id = 101, bp = 'uel0001', hp = 10000, mass = 500, energy = 5000, time = 60, shield = 0 } } })"
++    )
++    lua.execute(extra)
++    lua.execute(SOURCE)
++    return lua
++
++
++def lines_with(lua, prefix):
++    return [line for line in records(lua) if line.startswith("[DESYNC_PROBE] " + prefix)]
++
++
++class ProbeSchema2Tests(unittest.TestCase):
++    MODS = [
++        ("roguelike-mode-v31", 31, "/mods/roguelikemode"),
++        ("some_gameplay_mod_29", 29, "/mods/some-gameplay-mod"),
++        ("9e8ea941-c306-aaaf-b367-u00000026000", 26, "/mods/blackopsfaf-unleashed"),
++    ]
++
++    def test_bp_hash_ignores_key_order_and_sees_a_changed_value(self):
++        lua = runtime(self.MODS)
++        lua.execute("Run()")
++        base = lines_with(lua, "bp uel0001")
++        self.assertEqual(len(base), 1, base)
++        self.assertRegex(base[0], r"^\[DESYNC_PROBE\] bp uel0001 v2 h=\d+$")
++
++        # Same table built in another key order: the same hash.
++        reordered = BLUEPRINTS.replace(
++            "Economy = { BuildCostMass = 500, BuildCostEnergy = 5000, BuildTime = 60 },",
++            "Economy = { BuildTime = 60, BuildCostEnergy = 5000, BuildCostMass = 500 },",
++        ).replace("BlueprintId = \"uel0001\",\n", "").replace(
++            "        General = { Icon = \"land\", UpgradesTo = false, CapCost = 1 },\n",
++            "        General = { CapCost = 1, UpgradesTo = false, Icon = \"land\" },\n        BlueprintId = \"uel0001\",\n",
++        )
++        lua2 = runtime(self.MODS, reordered)
++        lua2.execute("Run()")
++        self.assertEqual(lines_with(lua2, "bp uel0001"), base)
++
++        # One number 0.0001 away: a different hash (class A becomes visible).
++        lua3 = runtime(self.MODS, BLUEPRINTS.replace("BuildCostMass = 500", "BuildCostMass = 500.0001"))
++        lua3.execute("Run()")
++        self.assertNotEqual(lines_with(lua3, "bp uel0001"), base)
++
++        # Without __blueprints the unit's own GetBlueprint() is hashed instead.
++        lua4 = runtime(self.MODS, "__blueprints = nil")
++        lua4.execute("Run()")
++        self.assertEqual(len(lines_with(lua4, "bp uel0001")), 1)
++
++    def test_bp_records_come_before_end_and_are_capped(self):
++        lua = runtime(self.MODS)
++        lua.execute("Run()")
++        text = records(lua)
++        bp_index = next(i for i, line in enumerate(text) if line.startswith("[DESYNC_PROBE] bp "))
++        end_index = next(i for i, line in enumerate(text) if line.startswith("[DESYNC_PROBE] end "))
++        self.assertLess(bp_index, end_index)
++        self.assertIn("local BlueprintLineCap = 96", SOURCE)
++
++    def test_resolved_picks_the_highest_numeric_version_in_any_order(self):
++        copies = [
++            ("some_gameplay_mod_9", 9, "/mods/old"),
++            ("some_gameplay_mod_50", 50, "/mods/mid"),
++            ("some_gameplay_mod_126", "", "/mods/new"),   # no version field: uid tail wins
++        ]
++        expected = "[DESYNC_PROBE] resolved some_gameplay_mod uid=some_gameplay_mod_126 v126 copies=3 /mods/new"
++        for order in (copies, list(reversed(copies)), [copies[1], copies[2], copies[0]]):
++            lua = runtime(order + [self.MODS[0], self.MODS[2]])
++            lua.execute("Run()")
++            resolved = lines_with(lua, "resolved ")
++            self.assertEqual(resolved, [expected], resolved)
++
++    def test_a_single_guid_style_mod_has_no_resolved_record(self):
++        lua = runtime([self.MODS[2]])
++        lua.execute("Run()")
++        self.assertEqual(lines_with(lua, "resolved "), [])
++
++    def test_state_reports_rng_draws_from_an_enabled_wrapper_or_na(self):
++        lua = runtime(self.MODS)
++        lua.execute("RunAggregate('t300')")
++        self.assertRegex(lines_with(lua, "state t300")[0], r" rng=na$")
++
++        provider = r"""
++            DiskGetFileInfo = function(path)
++                return path == "/mods/some-gameplay-mod/lua/CoopRandom.lua"
++            end
++            import = function(path)
++                assert(path == "/mods/some-gameplay-mod/lua/CoopRandom.lua", path)
++                return { Report = function(label) return 2, 17 end }
++            end
++        """
++        lua = runtime(self.MODS, extra=provider)
++        lua.execute("RunAggregate('t300')")
++        self.assertRegex(lines_with(lua, "state t300")[0], r" rng=17/2$")
++
++        # A module without Report, or a failing import, degrades to na - no raise.
++        lua = runtime(self.MODS, extra=provider.replace("return { Report = function(label) return 2, 17 end }",
++                                                         "error('broken module')"))
++        lua.execute("RunAggregate('t300')")
++        self.assertRegex(lines_with(lua, "state t300")[0], r" rng=na$")
++
++    def test_schedule_still_runs_both_samples_under_pcall(self):
++        lua = runtime(self.MODS, extra="__blueprints = setmetatable({}, { __index = function() error('boom') end })")
++        lua.execute("Schedule() threads[1]()")
++        text = "\n".join(records(lua))
++        self.assertIn("[DESYNC_PROBE] begin v=2", text)
++        self.assertIn("[DESYNC_PROBE] end mods=3 units=1", text)
++        self.assertIn("[DESYNC_PROBE] state t300", text)
++
++
++class ModfingerSchema2Tests(unittest.TestCase):
++    def logs(self, directory, hash_b):
++        units = [unit_line(1, 101, "uaa0310")]
++        mods_a = [ROGUELIKE, DOMAIN, UNLEASHED]
++        mods_b = [DOMAIN, ROGUELIKE, UNLEASHED]
++        extra_a = ["[DESYNC_PROBE] bp uaa0310 v2 h=111", "[DESYNC_PROBE] bp uel0001 v2 h=5",
++                   "[DESYNC_PROBE] resolved supreme_commander_domain uid=supreme_commander_domain_29 v29 copies=1 /mods/faf-base-domains",
++                   "[DESYNC_PROBE] state t300 tick=300 units=1 h=9 rng=40/300"]
++        extra_b = ["[DESYNC_PROBE] bp uaa0310 v2 h=%s" % hash_b, "[DESYNC_PROBE] bp uel0001 v2 h=5",
++                   "[DESYNC_PROBE] resolved supreme_commander_domain uid=supreme_commander_domain_31 v31 copies=2 /mods/faf-base-domains-31",
++                   "[DESYNC_PROBE] state t300 tick=300 units=1 h=9 rng=41/300"]
++        hooks = [("/units/uaa0310/uaa0310_unit.bp", "/mods/roguelikemode/hook/units/uaa0310/uaa0310_unit.bp")]
++        a = make_log(directory, "game_28347755-a.log", mods_a, units + extra_a, hooks=hooks)
++        b = make_log(directory, "game_28347755-b.log", mods_b, units + extra_b, hooks=hooks)
++        return modfinger.read_log(a), modfinger.read_log(b)
++
++    def test_equal_hashes_rule_class_a_out(self):
++        with tempfile.TemporaryDirectory() as directory:
++            verdict = modfinger.compare(list(self.logs(directory, "111")))
++        self.assertIs(verdict["blueprint_class_a"], False)
++        self.assertEqual(verdict["blueprint_differences"], [])
++        self.assertIn("класс A", "\n".join(modfinger.describe(verdict)))
++
++    def test_a_different_hash_names_the_blueprint_and_its_writers(self):
++        with tempfile.TemporaryDirectory() as directory:
++            verdict = modfinger.compare(list(self.logs(directory, "222")))
++        self.assertIs(verdict["blueprint_class_a"], True)
++        self.assertEqual([d["bp"] for d in verdict["blueprint_differences"]], ["uaa0310"])
++        self.assertEqual(verdict["blueprint_differences"][0]["writers"], ["roguelikemode"])  # mod folder, as for units
++        text = "\n".join(modfinger.describe(verdict))
++        self.assertIn("blueprint uaa0310 РАЗНЫЙ", text)
++        self.assertIn("копия мода supreme_commander_domain выбрана по-разному", text)
++        self.assertIn("счётчик RNG на t300 разный", text)
++        self.assertEqual(verdict["rng"]["t300"]["game_28347755-a.log"], "40/300")
++
++    def test_schema_1_logs_still_parse_without_the_new_records(self):
++        with tempfile.TemporaryDirectory() as directory:
++            path = make_log(directory, "game_28347755-c.log", [ROGUELIKE], [unit_line(1, 1, "uaa0310"),
++                            "[DESYNC_PROBE] state t300 tick=300 units=1 h=9"])
++            log = modfinger.read_log(path)
++        self.assertEqual(log["blueprints"], {})
++        self.assertEqual(log["resolved"], {})
++        self.assertIsNone(log["states"]["t300"]["rng"])
++        verdict = modfinger.compare([log, log])
++        self.assertIsNone(verdict["blueprint_class_a"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_mod_fingerprint.py b/tests/test_mod_fingerprint.py
+index af00754..2bee149 100644
+--- a/tests/test_mod_fingerprint.py
++++ b/tests/test_mod_fingerprint.py
+@@ -201,7 +201,7 @@ class ModFingerprintTests(unittest.TestCase):
+         self.assertEqual(lua.execute("return table.getn(threads)"), 1)
+         lua.execute("threads[1]()")
+         text = "\n".join(records(lua))
+-        self.assertIn("[DESYNC_PROBE] begin v=1 tick=2", text)
++        self.assertIn("[DESYNC_PROBE] begin v=2 tick=2", text)
+         self.assertIn("[DESYNC_PROBE] state t300 tick=2 units=3 h=", text)
+ 
+     def test_hook_starts_the_fingerprint_and_contains_failures(self):
+diff --git a/tools/modfinger.py b/tools/modfinger.py
+index ab0b4c4..b777d9f 100644
+--- a/tools/modfinger.py
++++ b/tools/modfinger.py
+@@ -55,7 +55,11 @@ UNIT_RE = re.compile(
+ )
+ SUM_RE = re.compile(r"\[DESYNC_PROBE\] sum a=(-?\d+) n=(\d+) h=(\d+)")
+ END_RE = re.compile(r"\[DESYNC_PROBE\] end mods=(\d+) units=(\d+) h=(\d+)")
+-STATE_RE = re.compile(r"\[DESYNC_PROBE\] state (\S+) tick=(-?\d+) units=(\d+) h=(\d+)")
++STATE_RE = re.compile(r"\[DESYNC_PROBE\] state (\S+) tick=(-?\d+) units=(\d+) h=(\d+)(?: rng=(\S+))?")
++# [DESYNC-FIX Z11] schema 2 records: canonical blueprint hashes and the
++# version-aware resolution of every uid family (see desync_probe.lua header).
++BLUEPRINT_RE = re.compile(r"\[DESYNC_PROBE\] bp (\S+) v(\d+) h=(-?\d+)")
++RESOLVED_RE = re.compile(r"\[DESYNC_PROBE\] resolved (\S+) uid=(\S+) v(\S+) copies=(\d+) (\S+)")
+ 
+ 
+ def normalize_line(line):
+@@ -77,6 +81,8 @@ def read_log(path):
+     end = None
+     hooks = {}
+     total = None
++    blueprints = {}
++    resolved = {}
+ 
+     for raw in desync_scan.read_lines(path):
+         line = normalize_line(raw)
+@@ -114,7 +120,27 @@ def read_log(path):
+ 
+         match = STATE_RE.search(line)
+         if match:
+-            states[match.group(1)] = {"tick": int(match.group(2)), "units": int(match.group(3)), "h": match.group(4)}
++            states[match.group(1)] = {
++                "tick": int(match.group(2)),
++                "units": int(match.group(3)),
++                "h": match.group(4),
++                "rng": match.group(5),
++            }
++            continue
++
++        match = BLUEPRINT_RE.search(line)
++        if match:
++            blueprints[match.group(1).lower()] = {"schema": int(match.group(2)), "h": match.group(3)}
++            continue
++
++        match = RESOLVED_RE.search(line)
++        if match:
++            resolved[match.group(1)] = {
++                "uid": match.group(2),
++                "version": match.group(3),
++                "copies": int(match.group(4)),
++                "location": match.group(5),
++            }
+             continue
+ 
+         match = END_RE.search(line)
+@@ -142,6 +168,8 @@ def read_log(path):
+         "sums": sums,
+         "states": states,
+         "end": end,
++        "blueprints": blueprints,
++        "resolved": resolved,
+         "hooks": hooks,
+         "legacy_order": [mod["uid"] for mod in scan["sim_mod_order"]],
+         "desyncs": scan["desync_events"],
+@@ -205,6 +233,10 @@ def compare(logs):
+         "culprits": [],
+         "culprits_with_relative_shift": [],
+         "state_differences": {},
++        "blueprint_differences": [],
++        "blueprint_class_a": None,
++        "resolved_differences": {},
++        "rng": {},
+         "desync_beats": sorted({event["beat"] for log in logs for event in log["desyncs"]}),
+     }
+ 
+@@ -293,6 +325,46 @@ def compare(logs):
+             values = {log["file"]: log["states"][label]["h"] for log in logs if label in log["states"]}
+             if len(set(values.values())) > 1:
+                 verdict["state_differences"][label] = values
++            draws = {log["file"]: log["states"][label]["rng"] for log in logs
++                     if label in log["states"] and log["states"][label].get("rng")}
++            if draws:
++                verdict["rng"][label] = draws
++
++    # 3b. Хеши blueprint (схема 2): одинаковые h= у всех клиентов при разном
++    # порядке модов исключают класс A ("одни моды — разные значения blueprint");
++    # разный h= называет конкретный BlueprintId.
++    with_blueprints = [log for log in logs if log["blueprints"]]
++    if len(with_blueprints) > 1:
++        reference = with_blueprints[0]
++        shared_any = False
++        for log in with_blueprints[1:]:
++            for blueprint in sorted(set(reference["blueprints"]) & set(log["blueprints"])):
++                mine, theirs = reference["blueprints"][blueprint], log["blueprints"][blueprint]
++                if mine["schema"] != theirs["schema"]:
++                    continue
++                shared_any = True
++                if mine["h"] != theirs["h"]:
++                    verdict["blueprint_differences"].append(
++                        {
++                            "bp": blueprint,
++                            "reference": reference["file"],
++                            "client": log["file"],
++                            "hashes": (mine["h"], theirs["h"]),
++                            "writers": blueprint_writers(reference, blueprint),
++                        }
++                    )
++        if shared_any:
++            verdict["blueprint_class_a"] = bool(verdict["blueprint_differences"])
++
++    # 3c. Какую копию мода выбрал бы version-aware поиск у каждого клиента.
++    with_resolved = [log for log in logs if log["resolved"]]
++    if len(with_resolved) > 1:
++        reference = with_resolved[0]
++        for log in with_resolved[1:]:
++            for family in sorted(set(reference["resolved"]) & set(log["resolved"])):
++                mine, theirs = reference["resolved"][family], log["resolved"][family]
++                if mine["uid"] != theirs["uid"] or mine["copies"] != theirs["copies"]:
++                    verdict["resolved_differences"][family] = {reference["file"]: mine, log["file"]: theirs}
+ 
+     # 4. Виновники: мод патчит разошедшийся blueprint И стоит в разном порядке.
+     candidates = []
+@@ -356,6 +428,34 @@ def describe(verdict):
+         for label, values in verdict["state_differences"].items():
+             lines.append("  агрегат {} разный: {}".format(label, values))
+ 
++    if verdict.get("blueprint_class_a") is False:
++        lines.append(
++            "  хеши blueprint одинаковы у всех клиентов: класс A (одни моды — разные "
++            "значения blueprint) исключён для юнитов дампа"
++        )
++    for difference in verdict.get("blueprint_differences", [])[:12]:
++        lines.append(
++            "  blueprint {} РАЗНЫЙ: h={} у {} против h={} у {}".format(
++                difference["bp"],
++                difference["hashes"][0],
++                difference["reference"],
++                difference["hashes"][1],
++                difference["client"],
++            )
++        )
++        if difference["writers"]:
++            lines.append("      патчат blueprint: {}".format(", ".join(sorted(difference["writers"]))))
++    for family, values in verdict.get("resolved_differences", {}).items():
++        lines.append(
++            "  копия мода {} выбрана по-разному: {}".format(
++                family,
++                "; ".join("{} → {} (копий {})".format(file, data["uid"], data["copies"]) for file, data in values.items()),
++            )
++        )
++    for label, draws in verdict.get("rng", {}).items():
++        if len(set(draws.values())) > 1:
++            lines.append("  счётчик RNG на {} разный: {}".format(label, draws))
++
+     if verdict["culprits_with_relative_shift"]:
+         lines.append(
+             "  ВИНОВНИКИ (патчат разошедшийся blueprint и применяются в разном порядке): {}".format(
+@@ -392,7 +492,15 @@ def inspect(log):
+                 "  итог дампа: mods={} units={} h={}".format(log["end"]["mods"], log["end"]["units"], log["end"]["h"])
+             )
+         for label, state in sorted(log["states"].items()):
+-            lines.append("  агрегат {}: tick={} units={} h={}".format(label, state["tick"], state["units"], state["h"]))
++            lines.append("  агрегат {}: tick={} units={} h={}{}".format(
++                label, state["tick"], state["units"], state["h"],
++                " rng={}".format(state["rng"]) if state.get("rng") else "",
++            ))
++        if log["blueprints"]:
++            lines.append("  хешей blueprint в дампе: {}".format(len(log["blueprints"])))
++        for family, data in sorted(log["resolved"].items()):
++            if data["copies"] > 1:
++                lines.append("  мод {}: включено копий {}, выбрана {}".format(family, data["copies"], data["uid"]))
+     if log["desyncs"]:
+         events = ", ".join("beat {} @ {:.1f}s".format(event["beat"], event["time"]) for event in log["desyncs"])
+         lines.append("  десинки в этой игре: {}".format(events))
+-- 
+2.39.5
+

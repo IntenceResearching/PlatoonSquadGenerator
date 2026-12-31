@@ -1,0 +1,165 @@
+From 4238e4424f4c1e9bb8486b61ffb325990e83467f Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:01:56 +0000
+Subject: [PATCH 3/4] =?UTF-8?q?[DESYNC-FIX=20Z5]=20=D0=A0=D0=B5=D0=B3?=
+ =?UTF-8?q?=D1=80=D0=B5=D1=81=D1=81=D0=B8=D0=BE=D0=BD=D0=BD=D1=8B=D0=B5=20?=
+ =?UTF-8?q?=D1=82=D0=B5=D1=81=D1=82=D1=8B=20T7/T11=20=D0=B4=D0=BB=D1=8F=20?=
+ =?UTF-8?q?ProjectRoom=20=D0=B8=20AvailableAtHome=20(=D0=BA=D0=BE=D0=B4=20?=
+ =?UTF-8?q?=D0=BD=D0=B5=20=D0=BC=D0=B5=D0=BD=D1=8F=D0=BB=D1=81=D1=8F)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Обе функции — детерминированные fail-closed лимиты (REPORT.md §4.7):
+ProjectRoom возвращает false на 17-й записи при любом порядке pairs и при
+≤16 записях считает все совпадения; AvailableAtHome возвращает 0 на 9-м
+члене и при ≤8 считает всех. Сортировка перед лимитом меняла бы семантику,
+поэтому логика не тронута — тесты фиксируют текущее поведение в двух
+противоположных порядках обхода (pairs подменён упорядоченным итератором).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ .../tests/test_desync_fix_z5_limits.py        | 130 ++++++++++++++++++
+ 1 file changed, 130 insertions(+)
+ create mode 100644 coop-ai-audit/tests/test_desync_fix_z5_limits.py
+
+diff --git a/coop-ai-audit/tests/test_desync_fix_z5_limits.py b/coop-ai-audit/tests/test_desync_fix_z5_limits.py
+new file mode 100644
+index 0000000..228762a
+--- /dev/null
++++ b/coop-ai-audit/tests/test_desync_fix_z5_limits.py
+@@ -0,0 +1,130 @@
++"""[DESYNC-FIX Z5] ProjectRoom / AvailableAtHome: deterministic fail-closed limits (T7/T11).
++
++Both functions walk a `pairs()` table with an inspection cap. The review
++(REPORT.md §4.7) established that the cap does not make them order dependent:
++
++* `ProjectRoom` returns false on the 17th entry whatever the order, and with
++  16 or fewer entries counts every matching one;
++* `AvailableAtHome` returns 0 on the 9th member whatever the order, and with 8
++  or fewer counts every available one.
++
++The code is deliberately unchanged (sorting the members before the cap would
++change the semantics). These tests pin the current behaviour against two
++opposite traversal orders by replacing `pairs` with an ordered iterator.
++"""
++import unittest
++from pathlib import Path
++
++from lupa import LuaRuntime
++
++ROOT = Path(__file__).resolve().parents[2]
++SOURCE = (ROOT / 'Campaign_AI_Overhaul/lua/CoopBonusFactoryEngineers.lua').read_text(encoding='utf-8')
++
++
++def slice_function(name):
++    start = SOURCE.index('local function %s(' % name)
++    end = SOURCE.index('\nend\n', start) + len('\nend\n')
++    return SOURCE[start:end].replace('local function %s(' % name, 'function %s(' % name, 1)
++
++
++SETUP = r'''
++    table.getn = table.getn or function(t) return #t end
++    GetGameTimeSeconds = function() return 100 end
++    -- Ordered pairs: the test decides the traversal order of every table it
++    -- registers; unregistered tables keep the native order.
++    local nativePairs = pairs
++    orderOf = {}
++    pairs = function(t)
++        local order = orderOf[t]
++        if not order then return nativePairs(t) end
++        local index = 0
++        return function()
++            index = index + 1
++            local key = order[index]
++            if key == nil then return nil end
++            return key, t[key]
++        end
++    end
++    function reversed(list)
++        local out = {}
++        for i = table.getn(list), 1, -1 do table.insert(out, list[i]) end
++        return out
++    end
++'''
++
++
++class FailClosedLimitTests(unittest.TestCase):
++    def runtime(self):
++        lua = LuaRuntime()
++        lua.execute(SETUP)
++        lua.execute(slice_function('ProjectRoom'))
++        lua.execute(slice_function('AvailableAtHome'))
++        return lua
++
++    def project_room(self, entries, matching):
++        """ProjectRoom over `entries` reservations of which `matching` count, both orders."""
++        lua = self.runtime()
++        return lua.execute(r'''
++            local leader = { GetGuards = function() return {} end }
++            local other = {}
++            local manager = { CoopConstructionAssistReservations = {} }
++            local keys = {}
++            for i = 1, %d do
++                local unit = { Dead = false, id = i }
++                manager.CoopConstructionAssistReservations[unit] = {
++                    leader = (i <= %d) and leader or other, untilTime = 200,
++                }
++                table.insert(keys, unit)
++            end
++            orderOf[manager.CoopConstructionAssistReservations] = keys
++            local forward = ProjectRoom(manager, leader)
++            orderOf[manager.CoopConstructionAssistReservations] = reversed(keys)
++            local backward = ProjectRoom(manager, leader)
++            return tostring(forward) .. "/" .. tostring(backward)
++        ''' % (entries, matching))
++
++    def available_at_home(self, members):
++        lua = self.runtime()
++        return lua.execute(r'''
++            local home = { Army = 1 }
++            local state = { homeMembers = {}, loans = {} }
++            state.homeMembers[home] = {}
++            local keys = {}
++            for i = 1, %d do
++                local unit = { Dead = false, Army = 1, GetGuardedUnit = function() return home end }
++                state.homeMembers[home][unit] = true
++                table.insert(keys, unit)
++            end
++            orderOf[state.homeMembers[home]] = keys
++            local forward = AvailableAtHome(state, home)
++            orderOf[state.homeMembers[home]] = reversed(keys)
++            local backward = AvailableAtHome(state, home)
++            return tostring(forward) .. "/" .. tostring(backward)
++        ''' % members)
++
++    def test_t7_project_room_is_false_on_twenty_entries_in_both_orders(self):
++        self.assertEqual(self.project_room(20, 1), "false/false")
++        self.assertEqual(self.project_room(17, 0), "false/false", "the 17th entry closes the room")
++
++    def test_t7_project_room_counts_every_match_under_the_cap(self):
++        self.assertEqual(self.project_room(16, 2), "false/false", "two matches: no room")
++        self.assertEqual(self.project_room(16, 1), "true/true", "one match: room for one more")
++        self.assertEqual(self.project_room(16, 0), "true/true")
++
++    def test_t11_available_at_home_is_zero_past_eight_members_in_both_orders(self):
++        self.assertEqual(self.available_at_home(9), "0/0")
++        self.assertEqual(self.available_at_home(20), "0/0")
++
++    def test_t11_available_at_home_counts_everyone_under_the_cap(self):
++        self.assertEqual(self.available_at_home(8), "8/8")
++        self.assertEqual(self.available_at_home(3), "3/3")
++
++    def test_the_two_functions_are_unchanged(self):
++        """Z5 is a regression pin, not a change: the fail-closed caps stay as written."""
++        self.assertIn("if inspected > 16 then return false end", slice_function('ProjectRoom'))
++        self.assertIn("if inspected > 8 then return 0 end", slice_function('AvailableAtHome'))
++        self.assertNotIn("table.sort", slice_function('ProjectRoom') + slice_function('AvailableAtHome'))
++
++
++if __name__ == '__main__':
++    unittest.main()
+-- 
+2.39.5
+

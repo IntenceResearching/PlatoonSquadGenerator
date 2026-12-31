@@ -1,0 +1,767 @@
+From d1ea87eaadcbb1964eeb927cf0100b0d155a1bc7 Mon Sep 17 00:00:00 2001
+From: IntenceResearching
+ <199213344+IntenceResearching@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:34:05 +0000
+Subject: [PATCH 1/7] =?UTF-8?q?[DESYNC-FIX=20Z0]=20=D0=94=D0=B5=D1=82?=
+ =?UTF-8?q?=D0=B5=D1=80=D0=BC=D0=B8=D0=BD=D0=B8=D1=80=D0=BE=D0=B2=D0=B0?=
+ =?UTF-8?q?=D0=BD=D0=BD=D1=8B=D0=B9=20=D1=80=D0=B5=D0=B7=D0=BE=D0=BB=D0=B2?=
+ =?UTF-8?q?=20=D1=81=D0=BE=D0=B1=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD=D0=BE?=
+ =?UTF-8?q?=D0=B9=20=D0=BA=D0=BE=D0=BF=D0=B8=D0=B8=20=D0=BC=D0=BE=D0=B4?=
+ =?UTF-8?q?=D0=B0=20=D0=BF=D0=BE=20=D1=81=D1=82=D0=B0=D1=80=D1=88=D0=B5?=
+ =?UTF-8?q?=D0=B9=20=D0=B2=D0=B5=D1=80=D1=81=D0=B8=D0=B8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Все шесть мест поиска себя в __active_mods (sim-хук, хук пробы, четыре
+UI-хука) заменены одним хелпером ResolveSelfMod: полный проход без break,
+выбор по старшей числовой версии (поле version, иначе хвост uid), при
+равенстве — больший uid строкой. Результат не зависит от порядка массива
+__active_mods, который у клиентов различается (REPORT.md §3, §4.1).
+При двух и более копиях sim-хук пишет ровно одну строку
+"Supreme Commander Domain E2: N copies of the mod are enabled; using ..."
+UI-хуки резолвят ту же копию молча.
+
+Тесты: tests/test_desync_fix_z0.py — T1 (пары _49/_50, _9/_50, _99/_126 в
+обоих порядках массива, ровно одна WARN), T2 (ноль копий → nil без
+исключения), идентичность всех копий хелпера, отсутствие pairs(__active_mods).
+
+Co-authored-by: arena-ai-coding-agent[bot] <298482267+arena-ai-coding-agent[bot]@users.noreply.github.com>
+---
+ desync-probe/hook/lua/SimCallbacks.lua |  50 ++++++++-
+ hook/lua/SimCallbacks.lua              |  52 ++++++++-
+ hook/lua/UserSync.lua                  |  86 ++++++++++----
+ hook/lua/keymap/misckeyactions.lua     |  89 +++++++++++----
+ hook/lua/ui/controls/worldview.lua     |  86 ++++++++++----
+ hook/lua/ui/game/gamemain.lua          |  80 +++++++++----
+ tests/README.md                        |   2 +-
+ tests/test_desync_fix_z0.py            | 150 +++++++++++++++++++++++++
+ 8 files changed, 496 insertions(+), 99 deletions(-)
+ create mode 100644 tests/test_desync_fix_z0.py
+
+diff --git a/desync-probe/hook/lua/SimCallbacks.lua b/desync-probe/hook/lua/SimCallbacks.lua
+index 7647bab..ecf78bc 100644
+--- a/desync-probe/hook/lua/SimCallbacks.lua
++++ b/desync-probe/hook/lua/SimCallbacks.lua
+@@ -9,17 +9,55 @@
+ do
+     -- Vault requires a new uid per release, so the mod finds itself by prefix.
+     local ProbeUidPrefix = "desync_probe"
+-    local modLocation = false
+ 
+-    for _, activeMod in pairs(__active_mods or {}) do
+-        local uid = string.lower(activeMod.uid or "")
++    -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++    -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++    -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++    -- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++    -- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++    -- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++    local function ResolveSelfMod(prefix, logTag)
++        local active = __active_mods
++        if type(active) ~= "table" then
++            return nil
++        end
++        local best, bestVersion, copies = nil, -1, 0
+         -- FA runs Lua 5.0: no # length operator (use string.len).
+-        if uid:sub(1, string.len(ProbeUidPrefix)) == ProbeUidPrefix then
+-            modLocation = activeMod.location
+-            break
++        local prefixLength = string.len(prefix)
++        for _, mod in pairs(active) do
++            if type(mod) == "table" and type(mod.uid) == "string" then
++                local uid = string.lower(mod.uid)
++                if string.sub(uid, 1, prefixLength) == prefix
++                    and (string.len(uid) == prefixLength
++                        or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++                then
++                    copies = copies + 1
++                    local version = tonumber(mod.version) or 0
++                    if version == 0 then
++                        local tail = string.find(uid, "_%d+$")
++                        if tail then
++                            version = tonumber(string.sub(uid, tail + 1)) or 0
++                        end
++                    end
++                    if best == nil or version > bestVersion
++                        or (version == bestVersion and uid > string.lower(best.uid))
++                    then
++                        best, bestVersion = mod, version
++                    end
++                end
++            end
+         end
++        if copies > 1 and logTag then
++            WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++                .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++                .. " - remove the old mod folder")
++        end
++        return best
+     end
+ 
++    local selfMod = ResolveSelfMod(ProbeUidPrefix, "Desync Probe")
++    local modLocation = selfMod and selfMod.location or false
++
+     if modLocation then
+         local ok, probe = pcall(function()
+             return import(modLocation .. "/lua/sim/desync_probe.lua")
+diff --git a/hook/lua/SimCallbacks.lua b/hook/lua/SimCallbacks.lua
+index 246e495..59ccb59 100644
+--- a/hook/lua/SimCallbacks.lua
++++ b/hook/lua/SimCallbacks.lua
+@@ -6,17 +6,57 @@ do
+     -- Vault updates require a new uid per release (VAULT.md), so the mod is
+     -- located by its stable uid prefix instead of an exact match.
+     local DomainModUidPrefix = "supreme_commander_domain"
+-    local modLocation = false
+ 
+-    for _, activeMod in pairs(__active_mods or {}) do
+-        local uid = string.lower(activeMod.uid or "")
++    -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++    -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++    -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++    -- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++    -- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++    -- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++    local function ResolveSelfMod(prefix, logTag)
++        local active = __active_mods
++        if type(active) ~= "table" then
++            return nil
++        end
++        local best, bestVersion, copies = nil, -1, 0
+         -- FA runs Lua 5.0: no # length operator (use string.len).
+-        if uid:sub(1, string.len(DomainModUidPrefix)) == DomainModUidPrefix then
+-            modLocation = activeMod.location
+-            break
++        local prefixLength = string.len(prefix)
++        for _, mod in pairs(active) do
++            if type(mod) == "table" and type(mod.uid) == "string" then
++                local uid = string.lower(mod.uid)
++                if string.sub(uid, 1, prefixLength) == prefix
++                    and (string.len(uid) == prefixLength
++                        or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++                then
++                    copies = copies + 1
++                    local version = tonumber(mod.version) or 0
++                    if version == 0 then
++                        local tail = string.find(uid, "_%d+$")
++                        if tail then
++                            version = tonumber(string.sub(uid, tail + 1)) or 0
++                        end
++                    end
++                    if best == nil or version > bestVersion
++                        or (version == bestVersion and uid > string.lower(best.uid))
++                    then
++                        best, bestVersion = mod, version
++                    end
++                end
++            end
+         end
++        if copies > 1 and logTag then
++            WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++                .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++                .. " - remove the old mod folder")
++        end
++        return best
+     end
+ 
++    -- The sim hook is the one place that reports duplicates: the UI hooks resolve
++    -- the same copy silently, so one game writes exactly one WARN.
++    local selfMod = ResolveSelfMod(DomainModUidPrefix, "Supreme Commander Domain E2")
++    local modLocation = selfMod and selfMod.location or false
++
+     if modLocation then
+         local prototype = import(modLocation .. "/lua/sim/domain_visual_prototype.lua")
+ 
+diff --git a/hook/lua/UserSync.lua b/hook/lua/UserSync.lua
+index b6680ce..7170201 100644
+--- a/hook/lua/UserSync.lua
++++ b/hook/lua/UserSync.lua
+@@ -7,6 +7,51 @@ do
+     -- and only mod_info.lua changes between releases (VAULT.md).
+     local DomainModUidPrefix = "supreme_commander_domain"
+ 
++    -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++    -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++    -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++    -- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++    -- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++    -- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++    local function ResolveSelfMod(prefix, logTag)
++        local active = __active_mods
++        if type(active) ~= "table" then
++            return nil
++        end
++        local best, bestVersion, copies = nil, -1, 0
++        -- FA runs Lua 5.0: no # length operator (use string.len).
++        local prefixLength = string.len(prefix)
++        for _, mod in pairs(active) do
++            if type(mod) == "table" and type(mod.uid) == "string" then
++                local uid = string.lower(mod.uid)
++                if string.sub(uid, 1, prefixLength) == prefix
++                    and (string.len(uid) == prefixLength
++                        or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++                then
++                    copies = copies + 1
++                    local version = tonumber(mod.version) or 0
++                    if version == 0 then
++                        local tail = string.find(uid, "_%d+$")
++                        if tail then
++                            version = tonumber(string.sub(uid, tail + 1)) or 0
++                        end
++                    end
++                    if best == nil or version > bestVersion
++                        or (version == bestVersion and uid > string.lower(best.uid))
++                    then
++                        best, bestVersion = mod, version
++                    end
++                end
++            end
++        end
++        if copies > 1 and logTag then
++            WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++                .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++                .. " - remove the old mod folder")
++        end
++        return best
++    end
++
+     -- A failed import still returns an (empty) module table in FAF, and reading
+     -- a missing member raises the strict globals error "access to nonexistent
+     -- global variable ..." (game_28256324). Verify the entry point inside pcall
+@@ -17,30 +62,27 @@ do
+         end
+ 
+         prototypeLookupAttempted = true
+-        for _, activeMod in pairs(__active_mods or {}) do
+-            local uid = string.lower(activeMod.uid or "")
+-            -- FA runs Lua 5.0: no # length operator (use string.len).
+-            if uid:sub(1, string.len(DomainModUidPrefix)) == DomainModUidPrefix then
+-                local ok, result = pcall(
+-                    import,
+-                    activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
+-                )
+-                if not ok then
+-                    WARN("Supreme Commander Domain E2: could not load UI renderer: " .. tostring(result))
+-                    return prototype
+-                end
+-
+-                local memberOk, processSync = pcall(function()
+-                    return result.ProcessSync
+-                end)
+-                if not memberOk or type(processSync) ~= "function" then
+-                    WARN("Supreme Commander Domain E2: the domain UI module has no ProcessSync - it probably failed to compile (see the SCR_LuaDoFileConcat warning above); domain drawing is off this session")
+-                    return prototype
+-                end
++        -- Silent resolve: the sim hook already reports duplicate copies.
++        local activeMod = ResolveSelfMod(DomainModUidPrefix, nil)
++        if activeMod then
++            local ok, result = pcall(
++                import,
++                activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
++            )
++            if not ok then
++                WARN("Supreme Commander Domain E2: could not load UI renderer: " .. tostring(result))
++                return prototype
++            end
+ 
+-                prototype = result
+-                break
++            local memberOk, processSync = pcall(function()
++                return result.ProcessSync
++            end)
++            if not memberOk or type(processSync) ~= "function" then
++                WARN("Supreme Commander Domain E2: the domain UI module has no ProcessSync - it probably failed to compile (see the SCR_LuaDoFileConcat warning above); domain drawing is off this session")
++                return prototype
+             end
++
++            prototype = result
+         end
+ 
+         return prototype
+diff --git a/hook/lua/keymap/misckeyactions.lua b/hook/lua/keymap/misckeyactions.lua
+index 382616d..dd0225f 100644
+--- a/hook/lua/keymap/misckeyactions.lua
++++ b/hook/lua/keymap/misckeyactions.lua
+@@ -4,6 +4,51 @@
+ local DomainModUidPrefix = "supreme_commander_domain"
+ local FailedLookups = {}
+ 
++-- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++-- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++-- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++-- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++-- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++-- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++local function ResolveSelfMod(prefix, logTag)
++    local active = __active_mods
++    if type(active) ~= "table" then
++        return nil
++    end
++    local best, bestVersion, copies = nil, -1, 0
++    -- FA runs Lua 5.0: no # length operator (use string.len).
++    local prefixLength = string.len(prefix)
++    for _, mod in pairs(active) do
++        if type(mod) == "table" and type(mod.uid) == "string" then
++            local uid = string.lower(mod.uid)
++            if string.sub(uid, 1, prefixLength) == prefix
++                and (string.len(uid) == prefixLength
++                    or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++            then
++                copies = copies + 1
++                local version = tonumber(mod.version) or 0
++                if version == 0 then
++                    local tail = string.find(uid, "_%d+$")
++                    if tail then
++                        version = tonumber(string.sub(uid, tail + 1)) or 0
++                    end
++                end
++                if best == nil or version > bestVersion
++                    or (version == bestVersion and uid > string.lower(best.uid))
++                then
++                    best, bestVersion = mod, version
++                end
++            end
++        end
++    end
++    if copies > 1 and logTag then
++        WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++            .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++            .. " - remove the old mod folder")
++    end
++    return best
++end
++
+ -- A failed import still returns an (empty) module table in FAF, so
+ -- `if prototype then prototype.ToggleCreateMode() end` raised the strict
+ -- globals error "access to nonexistent global variable ToggleCreateMode" in
+@@ -14,31 +59,29 @@ local function GetFafBaseDomainsE2Ui(functionName)
+         return false
+     end
+ 
+-    for _, activeMod in pairs(__active_mods or {}) do
+-        local uid = string.lower(activeMod.uid or "")
+-        -- FA runs Lua 5.0: no # length operator (use string.len).
+-        if uid:sub(1, string.len(DomainModUidPrefix)) == DomainModUidPrefix then
+-            local ok, result = pcall(
+-                import,
+-                activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
+-            )
+-            if not ok then
+-                WARN("Supreme Commander Domain E2: could not load domain UI: " .. tostring(result))
+-                FailedLookups[functionName] = true
+-                return false
+-            end
+-
+-            local memberOk, member = pcall(function()
+-                return result[functionName]
+-            end)
+-            if not memberOk or type(member) ~= "function" then
+-                WARN("Supreme Commander Domain E2: the domain UI module has no " .. functionName .. " - it probably failed to compile (see the SCR_LuaDoFileConcat warning above); hotkeys are inactive this session")
+-                FailedLookups[functionName] = true
+-                return false
+-            end
++    -- Silent resolve: the sim hook already reports duplicate copies.
++    local activeMod = ResolveSelfMod(DomainModUidPrefix, nil)
++    if activeMod then
++        local ok, result = pcall(
++            import,
++            activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
++        )
++        if not ok then
++            WARN("Supreme Commander Domain E2: could not load domain UI: " .. tostring(result))
++            FailedLookups[functionName] = true
++            return false
++        end
+ 
+-            return result
++        local memberOk, member = pcall(function()
++            return result[functionName]
++        end)
++        if not memberOk or type(member) ~= "function" then
++            WARN("Supreme Commander Domain E2: the domain UI module has no " .. functionName .. " - it probably failed to compile (see the SCR_LuaDoFileConcat warning above); hotkeys are inactive this session")
++            FailedLookups[functionName] = true
++            return false
+         end
++
++        return result
+     end
+ 
+     WARN("Supreme Commander Domain E2: active mod was not found")
+diff --git a/hook/lua/ui/controls/worldview.lua b/hook/lua/ui/controls/worldview.lua
+index 265cf05..929e847 100644
+--- a/hook/lua/ui/controls/worldview.lua
++++ b/hook/lua/ui/controls/worldview.lua
+@@ -8,6 +8,51 @@ do
+     local domainUi = false
+     local lookupAttempted = false
+ 
++    -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++    -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++    -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++    -- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++    -- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++    -- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++    local function ResolveSelfMod(prefix, logTag)
++        local active = __active_mods
++        if type(active) ~= "table" then
++            return nil
++        end
++        local best, bestVersion, copies = nil, -1, 0
++        -- FA runs Lua 5.0: no # length operator (use string.len).
++        local prefixLength = string.len(prefix)
++        for _, mod in pairs(active) do
++            if type(mod) == "table" and type(mod.uid) == "string" then
++                local uid = string.lower(mod.uid)
++                if string.sub(uid, 1, prefixLength) == prefix
++                    and (string.len(uid) == prefixLength
++                        or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++                then
++                    copies = copies + 1
++                    local version = tonumber(mod.version) or 0
++                    if version == 0 then
++                        local tail = string.find(uid, "_%d+$")
++                        if tail then
++                            version = tonumber(string.sub(uid, tail + 1)) or 0
++                        end
++                    end
++                    if best == nil or version > bestVersion
++                        or (version == bestVersion and uid > string.lower(best.uid))
++                    then
++                        best, bestVersion = mod, version
++                    end
++                end
++            end
++        end
++        if copies > 1 and logTag then
++            WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++                .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++                .. " - remove the old mod folder")
++        end
++        return best
++    end
++
+     -- FAF hands back an (empty) module table even when the UI file failed to
+     -- compile, and reading a missing member of that table raises the strict
+     -- globals error "access to nonexistent global variable ...". In
+@@ -21,30 +66,27 @@ do
+         end
+ 
+         lookupAttempted = true
+-        for _, activeMod in pairs(__active_mods or {}) do
+-            local uid = string.lower(activeMod.uid or "")
+-            -- FA runs Lua 5.0: no # length operator (use string.len).
+-            if uid:sub(1, string.len(DomainModUidPrefix)) == DomainModUidPrefix then
+-                local ok, result = pcall(
+-                    import,
+-                    activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
+-                )
+-                if not ok then
+-                    WARN("Supreme Commander Domain E2: could not load domain input handler: " .. tostring(result))
+-                    return domainUi
+-                end
+-
+-                local memberOk, handleEvent = pcall(function()
+-                    return result.HandleWorldViewEvent
+-                end)
+-                if not memberOk or type(handleEvent) ~= "function" then
+-                    WARN("Supreme Commander Domain E2: the domain UI module has no HandleWorldViewEvent - it probably failed to compile (see the SCR_LuaDoFileConcat warning above); world-view input stays stock this session")
+-                    return domainUi
+-                end
++        -- Silent resolve: the sim hook already reports duplicate copies.
++        local activeMod = ResolveSelfMod(DomainModUidPrefix, nil)
++        if activeMod then
++            local ok, result = pcall(
++                import,
++                activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
++            )
++            if not ok then
++                WARN("Supreme Commander Domain E2: could not load domain input handler: " .. tostring(result))
++                return domainUi
++            end
+ 
+-                domainUi = result
+-                break
++            local memberOk, handleEvent = pcall(function()
++                return result.HandleWorldViewEvent
++            end)
++            if not memberOk or type(handleEvent) ~= "function" then
++                WARN("Supreme Commander Domain E2: the domain UI module has no HandleWorldViewEvent - it probably failed to compile (see the SCR_LuaDoFileConcat warning above); world-view input stays stock this session")
++                return domainUi
+             end
++
++            domainUi = result
+         end
+ 
+         return domainUi
+diff --git a/hook/lua/ui/game/gamemain.lua b/hook/lua/ui/game/gamemain.lua
+index f040cad..2f930ac 100644
+--- a/hook/lua/ui/game/gamemain.lua
++++ b/hook/lua/ui/game/gamemain.lua
+@@ -7,6 +7,51 @@ do
+     local lookupAttempted = false
+     local failureReported = false
+ 
++    -- [DESYNC-FIX Z0] почему: __active_mods — массив в порядке загрузки модов, и этот
++    -- порядок у клиентов различается; "первое совпадение + break" при двух включённых
++    -- копиях мода выбирал на разных клиентах разные копии. Полный проход без break,
++    -- выбор по старшей ЧИСЛОВОЙ версии (поле version, иначе хвост uid), при равенстве —
++    -- больший uid строкой: результат не зависит от порядка обхода. См. REPORT.md §4.1.
++    -- Лексикографический максимум uid не годится: "_9" > "_50", "_99" > "_126".
++    local function ResolveSelfMod(prefix, logTag)
++        local active = __active_mods
++        if type(active) ~= "table" then
++            return nil
++        end
++        local best, bestVersion, copies = nil, -1, 0
++        -- FA runs Lua 5.0: no # length operator (use string.len).
++        local prefixLength = string.len(prefix)
++        for _, mod in pairs(active) do
++            if type(mod) == "table" and type(mod.uid) == "string" then
++                local uid = string.lower(mod.uid)
++                if string.sub(uid, 1, prefixLength) == prefix
++                    and (string.len(uid) == prefixLength
++                        or string.sub(uid, prefixLength + 1, prefixLength + 1) == "_")
++                then
++                    copies = copies + 1
++                    local version = tonumber(mod.version) or 0
++                    if version == 0 then
++                        local tail = string.find(uid, "_%d+$")
++                        if tail then
++                            version = tonumber(string.sub(uid, tail + 1)) or 0
++                        end
++                    end
++                    if best == nil or version > bestVersion
++                        or (version == bestVersion and uid > string.lower(best.uid))
++                    then
++                        best, bestVersion = mod, version
++                    end
++                end
++            end
++        end
++        if copies > 1 and logTag then
++            WARN(logTag .. ": " .. copies .. " copies of the mod are enabled; using "
++                .. tostring(best.uid) .. " v" .. tostring(bestVersion)
++                .. " - remove the old mod folder")
++        end
++        return best
++    end
++
+     local function HasFunction(module, functionName)
+         local ok, member = pcall(function()
+             return module[functionName]
+@@ -46,27 +91,24 @@ do
+         end
+ 
+         lookupAttempted = true
+-        for _, activeMod in pairs(__active_mods or {}) do
+-            local uid = string.lower(activeMod.uid or "")
+-            -- FA runs Lua 5.0: no # length operator (use string.len).
+-            if uid:sub(1, string.len(DomainModUidPrefix)) == DomainModUidPrefix then
+-                local ok, result = pcall(
+-                    import,
+-                    activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
+-                )
+-                if not ok then
+-                    ReportDomainUiFailure("could not load domain UI: " .. tostring(result))
+-                    return domainUi
+-                end
+-
+-                if not HasFunction(result, "CreateButtons") then
+-                    ReportDomainUiFailure("the domain UI module has no CreateButtons - it probably failed to compile (see the SCR_LuaDoFileConcat warning above)")
+-                    return domainUi
+-                end
++        -- Silent resolve: the sim hook already reports duplicate copies.
++        local activeMod = ResolveSelfMod(DomainModUidPrefix, nil)
++        if activeMod then
++            local ok, result = pcall(
++                import,
++                activeMod.location .. "/lua/ui/game/domain_visual_prototype.lua"
++            )
++            if not ok then
++                ReportDomainUiFailure("could not load domain UI: " .. tostring(result))
++                return domainUi
++            end
+ 
+-                domainUi = result
+-                break
++            if not HasFunction(result, "CreateButtons") then
++                ReportDomainUiFailure("the domain UI module has no CreateButtons - it probably failed to compile (see the SCR_LuaDoFileConcat warning above)")
++                return domainUi
+             end
++
++            domainUi = result
+         end
+ 
+         return domainUi
+diff --git a/tests/README.md b/tests/README.md
+index 7aecdc1..2a3ca9a 100644
+--- a/tests/README.md
++++ b/tests/README.md
+@@ -14,6 +14,6 @@ python3 -m venv .venv
+ | `test_lua_syntax`, `test_lua50_*` | синтаксис и ограничения Lua 5.0 (`#`, `%`, порядок `local`, 32 upvalue) |
+ | `test_domain_jobs`, `test_rebuild_targeting`, `test_tier_cascade`, `test_factory_variants` | задачи ремонта и восстановления, тиры, варианты заводов |
+ | `test_auto_recruit`, `test_staff_roster`, `test_staffing_ui`, `test_domain_activity`, `test_parking_and_shields`, `test_orders_and_assists`, `test_demolition_and_queue`, `test_task_capability` | штат, UI, стоянка, приказы, снос и очереди |
+-| `test_hook_resilience`, `test_scan_resilience`, `test_performance_scaling`, `test_sim_determinism`, `test_no_hardcoded_content` | устойчивость, нагрузка, детерминизм, отсутствие id юнитов |
++| `test_hook_resilience`, `test_scan_resilience`, `test_performance_scaling`, `test_sim_determinism`, `test_desync_fix_*`, `test_no_hardcoded_content` | устойчивость, нагрузка, детерминизм (в том числе зоны Z0–Z4 из REPORT.md по десинкам), отсутствие id юнитов |
+ | `test_desync_*`, `test_mod_fingerprint`, `test_modfinger` | инструменты разбора десинков и мод Desync Probe |
+ | `test_release_archives` | архивы и суммы в `releases/` |
+diff --git a/tests/test_desync_fix_z0.py b/tests/test_desync_fix_z0.py
+new file mode 100644
+index 0000000..8442a40
+--- /dev/null
++++ b/tests/test_desync_fix_z0.py
+@@ -0,0 +1,150 @@
++"""[DESYNC-FIX Z0] the mod resolves its own copy deterministically (T1/T2).
++
++`__active_mods` is an array in the engine's load order and that order differs
++between clients (REPORT.md §3). The old "first match + break" therefore picked
++different copies on different clients when two copies of the mod were enabled.
++The resolver takes the highest NUMERIC version (field `version`, else the uid
++tail), independent of the array order, and reports duplicates with exactly one
++WARN from the sim hook.
++
++T1: two copies in both array orders, including the lexicographic traps
++    `_9`/`_50` and `_99`/`_126` -> always the higher numeric version, one WARN.
++T2: zero copies -> nil, no exception, no duplicate WARN.
++Plus: every copy of the helper in the repository is byte-identical (one helper
++per repository, inlined because `import` needs the location it resolves).
++"""
++import re
++import textwrap
++import unittest
++from pathlib import Path
++
++from lupa.lua51 import LuaRuntime
++
++ROOT = Path(__file__).resolve().parents[1]
++SIM_HOOK = ROOT / "hook/lua/SimCallbacks.lua"
++PROBE_HOOK = ROOT / "desync-probe/hook/lua/SimCallbacks.lua"
++UI_HOOKS = (
++    ROOT / "hook/lua/UserSync.lua",
++    ROOT / "hook/lua/ui/controls/worldview.lua",
++    ROOT / "hook/lua/ui/game/gamemain.lua",
++    ROOT / "hook/lua/keymap/misckeyactions.lua",
++)
++HELPER_START = "local function ResolveSelfMod(prefix, logTag)"
++
++MOCKS = r"""
++warnings = {}
++WARN = function(message) table.insert(warnings, message) end
++LOG = function() end
++imported = {}
++Callbacks = {}
++function import(path)
++    table.insert(imported, path)
++    return setmetatable({}, { __index = function() return function() end end })
++end
++"""
++
++
++def helper_text(path):
++    """The resolver as written in `path`, dedented, up to its closing `end`."""
++    lines = path.read_text().splitlines()
++    for index, line in enumerate(lines):
++        if line.strip() == HELPER_START:
++            indent = len(line) - len(line.lstrip())
++            body = []
++            for candidate in lines[index:]:
++                body.append(candidate)
++                if candidate == " " * indent + "end":
++                    break
++            return textwrap.dedent("\n".join(body))
++    raise AssertionError("no ResolveSelfMod in %s" % path)
++
++
++def run_sim_hook(mods):
++    lua = LuaRuntime(unpack_returned_tuples=True)
++    lua.execute(MOCKS)
++    entries = ", ".join(
++        "{ uid = %r, location = %r%s }" % (
++            uid, location, (", version = %d" % version) if version is not None else "")
++        for uid, location, version in mods)
++    lua.execute("__active_mods = { %s }" % entries)
++    lua.execute(SIM_HOOK.read_text())
++    globals_ = lua.globals()
++    return list(globals_.imported.values()), list(globals_.warnings.values())
++
++
++class ResolveSelfModTests(unittest.TestCase):
++    PAIRS = (
++        ("supreme_commander_domain_49", "supreme_commander_domain_50", "/v50"),
++        ("supreme_commander_domain_9", "supreme_commander_domain_50", "/v50"),
++        ("supreme_commander_domain_99", "supreme_commander_domain_126", "/v126"),
++    )
++
++    def test_t1_two_copies_resolve_to_the_higher_numeric_version_in_both_orders(self):
++        for low, high, expected in self.PAIRS:
++            mods = [(low, "/v" + low.rsplit("_", 1)[1], None), (high, expected, None)]
++            for order in (mods, list(reversed(mods))):
++                imported, warnings = run_sim_hook(order)
++                self.assertEqual(imported, [expected + "/lua/sim/domain_visual_prototype.lua"],
++                                 "array order %s" % [uid for uid, _, _ in order])
++                duplicates = [w for w in warnings if "copies of the mod are enabled" in w]
++                self.assertEqual(len(duplicates), 1, warnings)
++                self.assertTrue(duplicates[0].startswith("Supreme Commander Domain E2: 2 copies"),
++                                duplicates[0])
++                self.assertIn("using " + high, duplicates[0])
++
++    def test_t1_the_version_field_wins_over_the_uid_tail_and_ties_fall_back_to_the_uid(self):
++        imported, _ = run_sim_hook([
++            ("supreme_commander_domain_7", "/seven", 70),
++            ("supreme_commander_domain_8", "/eight", 8),
++        ])
++        self.assertEqual(imported, ["/seven/lua/sim/domain_visual_prototype.lua"])
++        imported, _ = run_sim_hook([
++            ("supreme_commander_domain_b", "/b", 5),
++            ("supreme_commander_domain_a", "/a", 5),
++        ])
++        self.assertEqual(imported, ["/b/lua/sim/domain_visual_prototype.lua"])
++
++    def test_t1_a_longer_prefix_is_not_a_copy(self):
++        imported, warnings = run_sim_hook([
++            ("supreme_commander_domainx_99", "/other", None),
++            ("supreme_commander_domain_66", "/mine", None),
++        ])
++        self.assertEqual(imported, ["/mine/lua/sim/domain_visual_prototype.lua"])
++        self.assertEqual([w for w in warnings if "copies" in w], [])
++
++    def test_t2_zero_copies_give_nil_without_an_exception(self):
++        imported, warnings = run_sim_hook([("campaign_ai_overhaul_50", "/cao", 50)])
++        self.assertEqual(imported, [])
++        self.assertEqual([w for w in warnings if "copies" in w], [])
++        self.assertTrue(any("mod location not found" in w for w in warnings), warnings)
++
++    def test_t2_a_single_copy_writes_no_duplicate_warning(self):
++        imported, warnings = run_sim_hook([("supreme_commander_domain_66", "/mine", 66)])
++        self.assertEqual(imported, ["/mine/lua/sim/domain_visual_prototype.lua"])
++        self.assertEqual([w for w in warnings if "copies" in w], [])
++
++    def test_the_ui_hooks_resolve_the_same_copy_silently(self):
++        for hook in UI_HOOKS:
++            text = hook.read_text()
++            self.assertIn("ResolveSelfMod(DomainModUidPrefix, nil)", text, hook.name)
++
++    def test_one_helper_per_repository(self):
++        canonical = helper_text(SIM_HOOK)
++        self.assertIn("[DESYNC-FIX Z0]", SIM_HOOK.read_text())
++        for path in (PROBE_HOOK,) + UI_HOOKS:
++            self.assertEqual(helper_text(path), canonical, path.name)
++
++    def test_no_first_match_scan_of_active_mods_is_left(self):
++        pattern = re.compile(r"pairs\s*\(\s*__active_mods")
++        offenders = []
++        for path in sorted(ROOT.rglob("*.lua")):
++            if "tests" in path.parts:
++                continue
++            for number, line in enumerate(path.read_text().splitlines(), start=1):
++                if pattern.search(line):
++                    offenders.append("%s:%d" % (path.relative_to(ROOT), number))
++        self.assertEqual(offenders, [])
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.39.5
+

@@ -1,0 +1,229 @@
+==============================================================================
+1. Logs
+- game_238023_28347755.log: client 2026.12.2, game 66, last game time 00:50:38, 47239 lines
+  first mismatch: line 9509, beat 8350, own 1d511363… vs ca139fe2… (Dark_angel_2009)
+  mismatches per peer: Dark_angel_2009 279, Salo2016 363
+  first "Desync at beat": line 9515, beat 8064, game second 806.5
+  sim mods (blueprint loading order):
+    Low Commander Upgrades Costs v01 (edf9fefc-a091-457c-8781-e837710f3c67)
+    Supreme Commander Domain v72 (supreme_commander_domain_72)
+    Campaign AI Overhaul v64 (campaign_ai_overhaul_64)
+    No Unit Cap v03 (casdb00a-afda-22fc-bf8a-34aad11a5e26)
+    1.3x Build Range v01 (c836c55e-6155-4354-81ff-4d28bbe8359f)
+    Co-op - Keep Lobby Colors v02 (51358a13-6485-45d3-a50b-5c4107238a84)
+    Thren v25 (8477c907-6a22-456f-bf49-758de60b266b)
+    Roguelike Mode v32 (roguelike-mode-v32)
+    No Build Restrictions in Campaign v02 (632f8d12-42ad-4165-be73-ae64412fa47d)
+    Custom Faction Lobby Compatibility v02 (7d4c91e0-3a8b-4f62-9e15-8b2d6f40c7a2)
+    Platoon Squad Generator v188 (platoon_squad_generator_188)
+- game_511110_28347755_Dark.log: client 2026.12.2, game 66, last game time 00:50:56, 33877 lines
+  first mismatch: line 5807, beat 8350, own ca139fe2… vs 1d511363… (MacJoystick)
+  mismatches per peer: MacJoystick 279, Salo2016 404
+  first "Desync at beat": line 5815, beat 8063, game second 806.4
+  sim mods (blueprint loading order):
+    1.3x Build Range v01 (c836c55e-6155-4354-81ff-4d28bbe8359f)
+    Low Commander Upgrades Costs v01 (edf9fefc-a091-457c-8781-e837710f3c67)
+    Platoon Squad Generator v188 (platoon_squad_generator_188)
+    No Unit Cap v03 (casdb00a-afda-22fc-bf8a-34aad11a5e26)
+    Campaign AI Overhaul v64 (campaign_ai_overhaul_64)
+    Co-op - Keep Lobby Colors v02 (51358a13-6485-45d3-a50b-5c4107238a84)
+    Thren v25 (8477c907-6a22-456f-bf49-758de60b266b)
+    Roguelike Mode v32 (roguelike-mode-v32)
+    No Build Restrictions in Campaign v02 (632f8d12-42ad-4165-be73-ae64412fa47d)
+    Custom Faction Lobby Compatibility v02 (7d4c91e0-3a8b-4f62-9e15-8b2d6f40c7a2)
+    Supreme Commander Domain v72 (supreme_commander_domain_72)
+- game_238402_28347755_Salo.log: client 2026.12.2, game 66, last game time 00:50:36, 45457 lines
+  first mismatch: line 6448, beat 8350, own 1d511363… vs ca139fe2… (Dark_angel_2009)
+  mismatches per peer: Dark_angel_2009 404, MacJoystick 363
+  first "Desync at beat": line 6454, beat 8064, game second 806.5
+  sim mods (blueprint loading order):
+    Platoon Squad Generator v188 (platoon_squad_generator_188)
+    1.3x Build Range v01 (c836c55e-6155-4354-81ff-4d28bbe8359f)
+    Roguelike Mode v32 (roguelike-mode-v32)
+    No Unit Cap v03 (casdb00a-afda-22fc-bf8a-34aad11a5e26)
+    Supreme Commander Domain v72 (supreme_commander_domain_72)
+    Co-op - Keep Lobby Colors v02 (51358a13-6485-45d3-a50b-5c4107238a84)
+    Thren v25 (8477c907-6a22-456f-bf49-758de60b266b)
+    Low Commander Upgrades Costs v01 (edf9fefc-a091-457c-8781-e837710f3c67)
+    No Build Restrictions in Campaign v02 (632f8d12-42ad-4165-be73-ae64412fa47d)
+    Custom Faction Lobby Compatibility v02 (7d4c91e0-3a8b-4f62-9e15-8b2d6f40c7a2)
+    Campaign AI Overhaul v64 (campaign_ai_overhaul_64)
+==============================================================================
+2. Sim mods and sim-side hooks
+- same sim-mod set in every log: yes
+- same sim-mod order in every log: NO
+    game_238023_28347755.log: edf9fefc-a091-457c-8781-e837710f3c67 > supreme_commander_domain_72 > campaign_ai_overhaul_64 > casdb00a-afda-22fc-bf8a-34aad11a5e26 > c836c55e-6155-4354-81ff-4d28bbe8359f > 51358a13-6485-45d3-a50b-5c4107238a84 > 8477c907-6a22-456f-bf49-758de60b266b > roguelike-mode-v32 > 632f8d12-42ad-4165-be73-ae64412fa47d > 7d4c91e0-3a8b-4f62-9e15-8b2d6f40c7a2 > platoon_squad_generator_188
+    game_511110_28347755_Dark.log: c836c55e-6155-4354-81ff-4d28bbe8359f > edf9fefc-a091-457c-8781-e837710f3c67 > platoon_squad_generator_188 > casdb00a-afda-22fc-bf8a-34aad11a5e26 > campaign_ai_overhaul_64 > 51358a13-6485-45d3-a50b-5c4107238a84 > 8477c907-6a22-456f-bf49-758de60b266b > roguelike-mode-v32 > 632f8d12-42ad-4165-be73-ae64412fa47d > 7d4c91e0-3a8b-4f62-9e15-8b2d6f40c7a2 > supreme_commander_domain_72
+    game_238402_28347755_Salo.log: platoon_squad_generator_188 > c836c55e-6155-4354-81ff-4d28bbe8359f > roguelike-mode-v32 > casdb00a-afda-22fc-bf8a-34aad11a5e26 > supreme_commander_domain_72 > 51358a13-6485-45d3-a50b-5c4107238a84 > 8477c907-6a22-456f-bf49-758de60b266b > edf9fefc-a091-457c-8781-e837710f3c67 > 632f8d12-42ad-4165-be73-ae64412fa47d > 7d4c91e0-3a8b-4f62-9e15-8b2d6f40c7a2 > campaign_ai_overhaul_64
+- same sim-side hook set in every log: yes
+- sim files hooked by several mods (order of application follows the mod order):
+    /lua/aibrain.lua: coop, thren
+    /lua/factions.lua: customfactioncompat, thren
+    /lua/platoon.lua: campaign_ai_overhaul, coop
+    /lua/scenarioframework.lua: coop, no build restrictions in campaign
+    /lua/sim/scenarioutilities.lua: campaign_ai_overhaul, coop, thren
+    /lua/sim/unit.lua: campaign_ai_overhaul, coop, platoonsquadgenerator, roguelikemode, thren
+    /lua/simcallbacks.lua: faf-base-domains, platoonsquadgenerator, roguelikemode
+    /lua/siminit.lua: coop, keeplobbycolors, no unit cap, roguelikemode, thren
+    /lua/simutils.lua: coop, thren
+    /lua/system/blueprints.lua: low commander upgrades costs, thren, x1.3 build range
+==============================================================================
+3. Checksum runs seen by game_238023_28347755.log (X = mismatch, . = match, 50 beats per checksum)
+  X beats 8350-8350 (1)
+  . beats 8400-8700 (7)
+  X beats 8750-8900 (4)
+  . beats 8950-8950 (1)
+  X beats 9000-9200 (5)
+  . beats 9250-9250 (1)
+  X beats 9300-9350 (2)
+  . beats 9400-9400 (1)
+  X beats 9450-9600 (4)
+  . beats 9650-9650 (1)
+  X beats 9700-9700 (1)
+  . beats 9750-9750 (1)
+  X beats 9800-9800 (1)
+  . beats 9850-9850 (1)
+  X beats 9900-9950 (2)
+  . beats 10000-10000 (1)
+  X beats 10050-10050 (1)
+  . beats 10100-10250 (4)
+  X beats 10300-10300 (1)
+  . beats 10350-10350 (1)
+  X beats 10400-10400 (1)
+  . beats 10450-10550 (3)
+  X beats 10600-10600 (1)
+  . beats 10650-10650 (1)
+  X beats 10700-10700 (1)
+  . beats 10750-10750 (1)
+  X beats 10800-10800 (1)
+  . beats 10850-10850 (1)
+  X beats 10900-11300 (9)
+  . beats 11350-11350 (1)
+  X beats 11400-11400 (1)
+  . beats 11450-11500 (2)
+  X beats 11550-11550 (1)
+  . beats 11600-12400 (17)
+  X beats 12450-12450 (1)
+  . beats 12500-12500 (1)
+  X beats 12550-12550 (1)
+  . beats 12600-12650 (2)
+  X beats 12700-12700 (1)
+  . beats 12750-12800 (2)
+  X beats 12850-12850 (1)
+  . beats 12900-12900 (1)
+  X beats 12950-14350 (29)
+  A "." run right after the first mismatch can be the pause of the desync dialog; check the replay section before reading it as a re-convergence.
+==============================================================================
+4. First difference of sim-side lines between logs
+- game_238023_28347755.log vs game_511110_28347755_Dark.log
+    PSG sim lines: 27741 vs 27322, first insert at game_238023_28347755.log line 28591 (tick 23447) / game_511110_28347755_Dark.log line 24612 (tick 23447)
+      game_511110_28347755_Dark.log: [PSG_PLAYTEST] request action=order_hint army=5
+      game_511110_28347755_Dark.log: [PSG_PLAYTEST] request action=order_hint army=5
+    SCD sim lines: 2108 vs 2028, first insert at game_238023_28347755.log line 5856 (tick 254) / game_511110_28347755_Dark.log line 2204 (tick 254)
+      game_511110_28347755_Dark.log: E4: ignoring externally started construction at (1428.5, 1632.5)
+      game_511110_28347755_Dark.log: E4: ignoring externally started construction at (1428.5, 1644.5)
+      game_511110_28347755_Dark.log: E4: ignoring externally started construction at (1428.5, 1655.5)
+    SCD lines present in both but in a different order: 263 (a machine-dependent iteration order; harmless by itself)
+- game_238023_28347755.log vs game_238402_28347755_Salo.log
+    PSG sim lines: 27741 vs 27454, first insert at game_238023_28347755.log line 28591 (tick 23447) / game_238402_28347755_Salo.log line 26054 (tick 23447)
+      game_238402_28347755_Salo.log: [PSG_PLAYTEST] request action=order_hint army=5
+      game_238402_28347755_Salo.log: [PSG_PLAYTEST] request action=order_hint army=5
+    SCD sim lines: 2108 vs 2036, first insert at game_238023_28347755.log line 8899 (tick 7031) / game_238402_28347755_Salo.log line 5823 (tick 7031)
+      game_238402_28347755_Salo.log: E4: ignoring externally started construction at (1436.5, 1649.5)
+      game_238402_28347755_Salo.log: E4: ignoring externally started construction at (1420.5, 1649.5)
+    SCD lines present in both but in a different order: 232 (a machine-dependent iteration order; harmless by itself)
+- game_511110_28347755_Dark.log vs game_238402_28347755_Salo.log
+    PSG sim lines: 27322 vs 27454, first replace at game_511110_28347755_Dark.log line 24710 (tick 23528) / game_238402_28347755_Salo.log line 26152 (tick 23528)
+      game_511110_28347755_Dark.log: [PSG_ASSEMBLY] tick=23528 army=4 runtime=2 group=2 revision=12 batch=5 event=approach_ended attempt=43 unit=3145798 elapsed=27 distance=0.307204514741
+      game_238402_28347755_Salo.log: [PSG_ASSEMBLY] tick=23528 army=4 runtime=2 group=2 revision=12 batch=5 event=approach_ended attempt=43 unit=3145798 elapsed=27 distance=0.320400416851
+    SCD sim lines: 2028 vs 2036, first insert at game_511110_28347755_Dark.log line 2204 (tick 254) / game_238402_28347755_Salo.log line 2662 (tick 254)
+      game_238402_28347755_Salo.log: E4: ignoring externally started construction at (1416.5, 1631.5)
+      game_238402_28347755_Salo.log: E4: ignoring externally started construction at (1428.5, 1655.5)
+      game_238402_28347755_Salo.log: E4: ignoring externally started construction at (1428.5, 1644.5)
+    SCD lines present in both but in a different order: 225 (a machine-dependent iteration order; harmless by itself)
+==============================================================================
+5. Replay 28347755-MacJoystick.fafreplay.txt
+- command sources (replay index: player): 0: MacJoystick, 1: Dark_angel_2009, 2: Salo2016
+- pause/resume commands (beat, source, command): 0:0:Resume, 0:1:Resume, 0:2:Resume, 14:2:Resume, 15:0:Resume, 17:1:Resume, 244:0:RequestPause, 308:2:Resume, 317:2:RequestPause, 374:2:Resume, 381:2:RequestPause, 500:0:Resume, 4727:0:RequestPause, 4790:0:Resume, 8371:1:RequestPause, 8372:0:RequestPause, 8372:2:RequestPause, 8675:0:Resume, 18894:0:Resume, 18894:2:Resume, 18895:1:Resume, 21473:2:RequestPause, 21561:2:Resume, 24596:2:Resume, 24744:0:Resume, 24893:1:Resume, 27461:2:RequestPause, 27506:2:Resume, 31141:0:EndGame
+  Beats keep counting while the game is paused; identical digests on consecutive beats mean a frozen sim, not a re-convergence.
+- first checksum where the odd source is 1 (Dark_angel_2009): beat 8350
+  beat  | digest per source (first 8 hex) | odd source
+    8200 | 0:a9c70053 1:a9c70053 2:a9c70053 | match 
+    8250 | 0:6f0a808a 1:6f0a808a 2:6f0a808a | match 
+    8300 | 0:42eb92c5 1:42eb92c5 2:42eb92c5 | match 
+    8350 | 0:1d511363 1:ca139fe2 2:1d511363 | MISMATCH odd=1
+    8400 | 0:89cd5a75 1:89cd5a75 2:89cd5a75 | match 
+    8450 | 0:26bfdab8 1:26bfdab8 2:26bfdab8 | match 
+    8500 | 0:26bfdab8 1:26bfdab8 2:26bfdab8 | match 
+  player commands between checksum 8300 and 8350 (noise skipped; "tick" inside PSG orderHint is the sender's own game tick):
+    8301 src 0 VerifyChecksum 8300 42eb92c5
+    8302 src 1 (Dark_angel_2009) IssueCommand type=15=Guard units=[3145800] bp='ueb0302' target={'id': 3145799}
+    8302 src 1 (Dark_angel_2009) ValidateAssist  {'target': b'3145799'}
+    8302 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'action': b'orderHint', 'clear': True, 'kind': b'Guard', 'ids': {1.0: b'3145800'}, 'tick': 7994.0}
+    8302 src 1 (Dark_angel_2009) IssueCommand type=15=Guard units=[] bp='ueb0302' target={'x': 1435.5, 'y': 25.966796875, 'z': 1686.5}
+    8302 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'ids': {1.0: b'3145800'}, 'tick': 7994.0, 'action': b'orderHint', 'clear': True, 'kind': b'Guard'}
+    8303 src 2 VerifyChecksum 8300 42eb92c5
+    8304 src 1 VerifyChecksum 8300 42eb92c5
+    8305 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    8329 src 2 (Salo2016) IssueCommand type=8=BuildMobile units=[4194313, 4194405] bp='ueb1301' target={'x': 1470.5, 'y': 25.9375, 'z': 1661.5}
+    8329 src 2 (Salo2016) SquadAssemblyPlaytest orderHint {'tick': 8021.0, 'clear': True, 'ids': {2.0: b'4194313', 1.0: b'4194405'}, 'kind': b'BuildMobile', 'action': b'orderHint…
+    8329 src 2 (Salo2016) SquadAssemblyPlaytest orderHint {'action': b'orderHint', 'kind': b'None', 'clear': True, 'tick': 8021.0, 'ids': {1.0: b'4194405', 2.0: b'4194313'}}
+    8332 src 1 (Dark_angel_2009) IssueFactoryCommand type=16=Patrol units=[3145799] bp='' target={'x': 1417.3316650390625, 'y': 25.9765625, 'z': 1689.77783203125}
+    8332 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'tick': 8024.0, 'action': b'orderHint', 'clear': False, 'ids': {1.0: b'3145799'}, 'kind': b'Patrol'}
+    8332 src 1 (Dark_angel_2009) IssueFactoryCommand type=16=Patrol units=[3145799] bp='' target={'x': 1393.4755859375, 'y': 26.078933715820312, 'z': 1720.9896240234375}
+    8332 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'ids': {1.0: b'3145799'}, 'tick': 8024.0, 'action': b'orderHint', 'clear': False, 'kind': b'Patrol'}
+    8337 src 1 (Dark_angel_2009) IssueFactoryCommand type=16=Patrol units=[3145799] bp='' target={'x': 1347.2255859375, 'y': 25.900192260742188, 'z': 1681.724365234375}
+    8337 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'kind': b'Patrol', 'ids': {1.0: b'3145799'}, 'action': b'orderHint', 'clear': False, 'tick': 8029.0}
+    8341 src 1 (Dark_angel_2009) IssueFactoryCommand type=16=Patrol units=[3145799] bp='' target={'x': 1353.9324951171875, 'y': 26.974014282226562, 'z': 1645.398193359375}
+    8341 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'kind': b'Patrol', 'action': b'orderHint', 'tick': 8033.0, 'clear': False, 'ids': {1.0: b'3145799'}}
+    8348 src 2 (Salo2016) IssueCommand type=2=Move units=[4194374] bp='' target={'x': 1469.511962890625, 'y': 25.975574493408203, 'z': 1654.563232421875}
+    8348 src 2 (Salo2016) SquadAssemblyPlaytest orderHint {'ids': {1.0: b'4194374'}, 'action': b'orderHint', 'clear': True, 'tick': 8040.0, 'kind': b'Move'}
+    8355 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    8356 src 1 (Dark_angel_2009) IssueFactoryCommand type=16=Patrol units=[3145799] bp='' target={'x': 1477.180908203125, 'y': 25.41864013671875, 'z': 1620.2117919921875}
+    8356 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'ids': {1.0: b'3145799'}, 'action': b'orderHint', 'kind': b'Patrol', 'tick': 8043.0, 'clear': False}
+    8363 src 1 (Dark_angel_2009) IssueFactoryCommand type=16=Patrol units=[3145799] bp='' target={'x': 1468.7481689453125, 'y': 25.292404174804688, 'z': 1711.4124755859375}
+    8363 src 1 (Dark_angel_2009) SquadAssemblyPlaytest orderHint {'clear': False, 'ids': {1.0: b'3145799'}, 'action': b'orderHint', 'kind': b'Patrol', 'tick': 8043.0}
+    8364 src 2 (Salo2016) IssueCommand type=8=BuildMobile units=[4194374] bp='ueb1301' target={'x': 1460.5, 'y': 25.9921875, 'z': 1661.5}
+    8364 src 2 (Salo2016) SquadAssemblyPlaytest orderHint {'action': b'orderHint', 'kind': b'BuildMobile', 'clear': False, 'ids': {1.0: b'4194374'}, 'tick': 8043.0}
+    8364 src 2 (Salo2016) SquadAssemblyPlaytest orderHint {'tick': 8043.0, 'clear': False, 'ids': {1.0: b'4194374'}, 'action': b'orderHint', 'kind': b'None'}
+    8365 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    8365 src 0 VerifyChecksum 8350 1d511363
+- first checksum where the odd source is 2 (Salo2016): beat 12850
+  beat  | digest per source (first 8 hex) | odd source
+   12700 | 0:6d304bd9 1:1b707973 2:6d304bd9 | MISMATCH odd=1
+   12750 | 0:bfc58ede 1:bfc58ede 2:bfc58ede | match 
+   12800 | 0:3d3a7742 1:3d3a7742 2:3d3a7742 | match 
+   12850 | 0:540b3347 1:540b3347 2:6ec41de5 | MISMATCH odd=2
+   12900 | 0:a2a4277c 1:a2a4277c 2:a2a4277c | match 
+   12950 | 0:3c025bfa 1:3c025bfa 2:33ab48bb | MISMATCH odd=2
+   13000 | 0:2ad45a88 1:2ad45a88 2:bd7f0f9a | MISMATCH odd=2
+  player commands between checksum 12800 and 12850 (noise skipped; "tick" inside PSG orderHint is the sender's own game tick):
+    12808 src 0 VerifyChecksum 12800 3d3a7742
+    12808 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    12808 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    12808 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    12810 src 1 VerifyChecksum 12800 3d3a7742
+    12810 src 2 VerifyChecksum 12800 3d3a7742
+    12810 src 2 (Salo2016) OnControlGroupAssign  {1.0: b'4194304'}
+    12810 src 2 (Salo2016) OnControlGroupAssign  {1.0: b'4194304'}
+    12821 src 0 (MacJoystick) OnControlGroupAssign  {1.0: b'1'}
+    12822 src 2 (Salo2016) GiveResourcesToPlayer  {'Mass': 0.0, 'From': 5.0, 'Msg': {'text': b'Atlantis done!', 'Chat': True, 'data': {'category': b'experimentals', 'sour…
+    12822 src 2 (Salo2016) SendChatMessage  {'Msg': {'text': b'Atlantis done!', 'notifyFrom': 5.0, 'data': {'trigger': b'completed', 'source': b'ues0401', 'category…
+    12844 src 2 (Salo2016) OnControlGroupAssign  {1.0: b'4194304'}
+    12851 src 0 VerifyChecksum 12850 540b3347
+- first checksum where the odd source is 0 (MacJoystick), 1 (Dark_angel_2009), 2 (Salo2016): beat 13500
+  beat  | digest per source (first 8 hex) | odd source
+   13350 | 0:4b8e205e 1:4b8e205e 2:7f19bd43 | MISMATCH odd=2
+   13400 | 0:6cfc14fc 1:6cfc14fc 2:ddfac60c | MISMATCH odd=2
+   13450 | 0:d182df57 1:d182df57 2:0311a85b | MISMATCH odd=2
+   13500 | 0:960dac5d 1:e20184df 2:2e50ee44 | MISMATCH odd=0,1,2
+   13550 | 0:1805a747 1:1805a747 2:79eefe11 | MISMATCH odd=2
+   13600 | 0:d3d785bf 1:d3d785bf 2:b56f1e42 | MISMATCH odd=2
+   13650 | 0:04eb80f4 1:8754de04 2:ea6e6e1a | MISMATCH odd=0,1,2
+  player commands between checksum 13450 and 13500 (noise skipped; "tick" inside PSG orderHint is the sender's own game tick):
+    13451 src 0 VerifyChecksum 13450 d182df57
+    13453 src 1 VerifyChecksum 13450 d182df57
+    13454 src 2 VerifyChecksum 13450 0311a85b
+    13458 src 2 (Salo2016) OnControlGroupAssign  {1.0: b'4194304'}
+    13460 src 2 (Salo2016) OnControlGroupAssign  {1.0: b'4194304'}
+    13501 src 0 VerifyChecksum 13500 960dac5d
