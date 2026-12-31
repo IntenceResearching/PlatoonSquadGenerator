@@ -374,7 +374,7 @@ class SourceTests(unittest.TestCase):
                 other = MOD189 / path.relative_to(MOD190)
                 if not other.exists() or other.read_bytes() != path.read_bytes():
                     changed.append(str(path.relative_to(MOD190)))
-        self.assertEqual(changed, ['lua/runtime.lua', 'mod_info.lua'])
+        self.assertEqual(changed, ['README.md', 'lua/runtime.lua', 'mod_info.lua'])
 
     def test_the_engine_limits_hold(self):
         runtime = MOD190 / 'lua/runtime.lua'

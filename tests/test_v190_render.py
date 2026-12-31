@@ -1,7 +1,7 @@
 """v190: the panel did not change -- the v189 render cases run on the v190 overlay.
 
-v190 touches ``lua/runtime.lua`` and ``mod_info.lua`` only (the lone-SACU rule
-of v157 runs for the first time); ``ui.lua`` and ``localization.lua`` are byte
+v190 touches ``lua/runtime.lua``, ``mod_info.lua`` and the manual ``README.md``
+only (the lone-SACU rule of v157 runs for the first time); ``ui.lua`` and ``localization.lua`` are byte
 for byte v189.  ``test_v189_render`` pins ``NEWEST`` to rally-189 and its
 ``OnV189`` level reads that pin at run time, so one redirect here runs the v189
 cases and, through them, the v188/v187/v186/v185/v184/v182 ones against

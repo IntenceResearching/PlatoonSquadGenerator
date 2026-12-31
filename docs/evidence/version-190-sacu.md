@@ -2,7 +2,7 @@
 
 **Статус: в игре не проверялось.** Код и модельные проверки; архив
 `releases/PlatoonSquadGenerator-190.zip` (оверлей `experiments/rally-190`, от v189
-отличаются `lua/runtime.lua` и `mod_info.lua`).
+отличаются `lua/runtime.lua`, `mod_info.lua` и `README.md`).
 
 ## Что увидел владелец
 

@@ -1,8 +1,8 @@
 """Compose or verify the v190 overlay without changing an existing archive.
 
 The payload is the reviewed v82 baseline plus the explicit rally-190 overlay.
-v190 keeps the v189 manifest and changes two files of it, ``lua/runtime.lua``
-and ``mod_info.lua``: the lone-SACU rule of v157 (``lua/sacu.lua``,
+v190 keeps the v189 manifest and changes three files of it, ``lua/runtime.lua``,
+``mod_info.lua`` and the manual ``README.md``: the lone-SACU rule of v157 (``lua/sacu.lua``,
 TRAJECTORY.md 10) runs for the first time.  Until v189 ``TickSacu`` returned
 on its first line for every group, because it read the batch counter
 ``g.sent`` (0 from creation, and a number is true in Lua) as a flag; the
