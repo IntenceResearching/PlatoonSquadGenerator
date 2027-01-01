@@ -30,19 +30,19 @@ jobs:
       - name: Desync pattern gate
         run: >
           python3 tools/nondet_scan.py
-          experiments/rally-191/PlatoonSquadGenerator/lua/runtime.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/service.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/succession.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/composition.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/experimental.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/heavy.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/sacu.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/trajectory.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/chain_diagnostics.lua
-          experiments/rally-191/PlatoonSquadGenerator/lua/perf.lua
-          experiments/rally-191/PlatoonSquadGenerator/hook/lua/SimCallbacks.lua
-          experiments/rally-191/PlatoonSquadGenerator/hook/lua/SimSync.lua
-          experiments/rally-191/PlatoonSquadGenerator/hook/lua/sim
+          experiments/rally-192/PlatoonSquadGenerator/lua/runtime.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/service.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/succession.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/composition.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/experimental.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/heavy.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/sacu.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/trajectory.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/chain_diagnostics.lua
+          experiments/rally-192/PlatoonSquadGenerator/lua/perf.lua
+          experiments/rally-192/PlatoonSquadGenerator/hook/lua/SimCallbacks.lua
+          experiments/rally-192/PlatoonSquadGenerator/hook/lua/SimSync.lua
+          experiments/rally-192/PlatoonSquadGenerator/hook/lua/sim
           mods/current/PlatoonSquadGenerator/lua/probe.lua
           --allowlist tools/nondet_allowlist.txt --fail-on=all --strict-allowlist
           --out "$RUNNER_TEMP/nondet"
