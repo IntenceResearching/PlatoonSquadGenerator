@@ -27,6 +27,41 @@ mock-тест не заменяет проверку в FAF. Полный раз
 - [ ] До отчёта правило прежнее: всё новое в `Create` — на `S`; диагностика
   `python3 tools/check_lua51_upvalues.py <ui.lua>`.
 
+### v193 — мод работает за армию, на которую игрок переключился через читы (код в `experiments/rally-193`; в игре не проверялось)
+
+Запрос владельца: при включённых читах и переключении на другую армию (меню читов → `SetFocusArmy`,
+в том числе на ИИ или противника) панель и сим PSG должны работать за неё — как в Supreme Commander
+Domain v71 (`GetRequestingArmy`, работало в недолгом тесте). До v193 мешала только авторизация: хук
+брал `GetCurrentCommandSourceArmy()` (карта источников строится FAF один раз по `Human`, фокус её не
+меняет), `service.Authorized` принимал только `Human==true`, тик ронял не-Human рантайм
+`human_army_changed`. Разбор и протокол — `docs/evidence/version-193-cheat-army.md`.
+
+Оверлей v193 — копия v192; отличаются `lua/ui.lua`, `lua/service.lua`, `hook/lua/SimCallbacks.lua`,
+`mod_info.lua`, `README.md` (§7); `lua/runtime.lua` — строкой версии:
+- **Панель** кладёт `focusArmy=GetFocusArmy()` в каждый запрос (`S.WithFocusArmy`: `Send`, `orderHint`,
+  `map_visibility`, отзыв, `route_view`; наблюдатель — без поля); строка `send action=…` получила `army=`.
+- **Хук** (`RequestArmy`): названная армия принимается, если это целое ≥ 1, не армия источника и
+  `OkayToMessWithArmy(focusArmy)` (своя армия или читы); иначе источник команды, как раньше. Одна строка
+  на армию и исход: `focus_army army=N source=M status=admitted|refused`.
+- **Сервис**: `Authorized` (Human) не тронут; второй путь `CheatAuthorized` — `OkayToMessWithArmy(source)`
+  в `pcall` (без функции — отказ); все записи через `NewEntry(Runtime,army,cheat)`, принятая вторым путём
+  помечена `cheat=true` (`cheat_army army=N runtime=created`); тик `Authorized(army) or e.cheat`.
+- Десинк-безопасность: решение принимается в колбэке по источнику команды и опции сессии — одинаково у всех
+  клиентов; `CheatsEnabled()` не вызывается (движок логирует каждый вызов), `ScenarioInfo.Options` не читается.
+Проверки: `tests/test_v193_cheat_army.py` (34), `test_v193_package.py` (25), `test_v193_render.py` (139),
+`test_v193_regression.py` (584, `REPLACED` пуст); гейт nondet и CI — пути v193. Архив
+`releases/PlatoonSquadGenerator-193.zip`.
+
+- [ ] **[в игре не проверялось]** Песочница с читами: после переключения на армию ИИ выделение её завода
+  даёт `focus_army … status=admitted` и `cheat_army … runtime=created`, панель показывает её группы,
+  отряд собирается и уходит под её флагом; после возврата к своей армии рантайм той армии продолжает
+  работать.
+- [ ] **[в игре не проверялось]** Партия на двоих с читами — без `Desync` при переключении одного из
+  игроков; партия без читов — `focus_army` в логе не появляется, поведение прежнее.
+- [ ] **[решение владельца]** Должен ли рантайм чит-армии останавливаться при возврате к своей армии
+  (сейчас продолжает, как SCD) и нужно ли что-то делать с ИИ той армии, который командует теми же
+  заводами параллельно (сейчас — нет).
+
 ### v192 — аудит UI по партии 28353737: `ui_summary` и `source=` у `focus` (код в `experiments/rally-192`; в игре не проверялось)
 
 Запрос агента CAO: у клиента MacJoystick за `[00:40, 01:00)` 263 `send action=focus` против 51 у
